@@ -67,7 +67,7 @@ ipcMain.handle('save:dialog', async (_e, suggestedName, extensions) => {
   return res.canceled || !res.filePath ? null : allowWrite(res.filePath)
 })
 
-// The `.sbd` SEED: a real SeqBuilder file shipped beside this script, which the save path patches
+// The `.sbd` SEED: pUC19 carrying a SeqBuilder file's view state, shipped beside this script, which the save path patches
 // into whatever construct is being written. Read here, in main, because the renderer runs from
 // file:// in the packaged app and fetching an asset from there is precisely the failure of #139.
 ipcMain.handle('sbd:seed', async () => {

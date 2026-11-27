@@ -3,10 +3,11 @@
 // The container, the block trees and the annotation records of the format are written from their
 // parts (`sbdContainer.ts`, `sbdBlockTree.ts`, `sbdRecordLayout.ts`). What is NOT written from
 // nothing is the view state: fonts, window layout, enzyme lists, type palette, some 250 kB of
-// settings SeqBuilder expects to find. Those are taken from a SEED, a real SeqBuilder file shipped
-// with the app (`electron/sbd-seed.sbd`), and the seed is turned into the target as a document of
-// parts (`sbdDocument.ts`): its annotations are removed, its sequence is replaced, the target's
-// annotations are added, the topology is stated.
+// settings SeqBuilder expects to find. Those are taken from a SEED shipped with the app
+// (`electron/sbd-seed.sbd`: pUC19 without annotations, written on 2026-11-27 by this route from a
+// SeqBuilder-saved file, whose view state it carries unchanged; dev/sbd-re/sbd-seed-from-pUC19.mjs),
+// and the seed is turned into the target as a document of parts (`sbdDocument.ts`): its annotations
+// are removed, its sequence is replaced, the target's annotations are added, the topology is stated.
 //
 // WHAT CHANGED ON 2026-11-22, each a limit this module used to state as one of the format:
 //   - a JOIN is written with all its segments (it was flattened to its outer span);

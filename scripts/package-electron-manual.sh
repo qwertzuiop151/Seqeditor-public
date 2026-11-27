@@ -42,7 +42,7 @@ mkdir -p "$APP/electron"
 cp electron/*.cjs "$APP/electron/"
 # #61: the window/taskbar icon must travel WITH the app (main.cjs looks for it next to itself).
 cp build/icon.ico "$APP/electron/icon.ico"
-# #136: the `.sbd` SEED — a real SeqBuilder file that "Save as .sbd" patches into whatever construct
+# #136: the `.sbd` SEED (pUC19 carrying a SeqBuilder file's view state) that "Save as .sbd" patches into whatever construct
 # is being saved. Without it the app can still OPEN .sbd files and still save one back to the file it
 # came from, but it cannot make a NEW one, so the copy is not optional.
 cp electron/sbd-seed.sbd "$APP/electron/sbd-seed.sbd"

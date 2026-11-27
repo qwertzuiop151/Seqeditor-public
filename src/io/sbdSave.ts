@@ -168,7 +168,7 @@ export function isSbdPath(p: string): boolean {
  *
  * This is what makes "Save as .sbd" available for a GenBank construct, a FASTA, a blank window,
  * anything (issue #136). It maps the editor's own sequenceData onto `createSbdFromSeed`, which
- * patches a real SeqBuilder file shipped with the app into the construct being saved. Both
+ * patches the seed shipped with the app (pUC19 with a SeqBuilder file's view state) into the construct being saved. Both
  * annotation buckets go in, because a `.sbd` has ONE kind of record and the reader routes a
  * primer-typed one into `.primers` — writing `.features` alone would drop every primer on the map.
  */
