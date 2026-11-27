@@ -1,0 +1,178 @@
+// One junction as one line for the embedded sequence view: the end of the PCR product on the left of the junction, N between, the end of the
+// PCR product on the right, in the sequence they have as products (tails included). Each oligo is drawn over its whole length and cut into
+// what its stretches are for (clamp, recognition site, spacer, overhang, overlap, the part that anneals), so that the two ends that
+// complement each other can be read next to each other and the enzyme's cut sites, drawn by the view itself, fall where they should.
+// Pure: the view that shows it is EmbeddedSequenceView.
+import { revComp } from '../../util/dna'
+import { APPEARANCE_PALETTE } from '../../editor/appearance'
+import type { CloningPlan, DesignedPrimer, Junction } from './cloningTypes'
+import { primersOfAmplicon } from './ampliconPrimers'
+import { OLIGO_ROLE_COLOR, oligoSegmentLabel, oligoSegments, oligoTailNote, type OligoSegment } from './cloningViewModel'
+
+/** The N between the two ends. */
+export const JUNCTION_GAP = 10
+/** The letter size of the Custom cloning window: its own and fixed, whatever the app-wide size is (02.11.2026: 15; the maps work at 7). */
+export const CLONING_CHAR_WIDTH = 15
+
+/** Bases of the annealing part shown behind the tail: enough to see where the tail ends and the oligo begins to pair, short enough for one row. */
+const ANNEAL_SHOWN = 10
+
+/** The colour of the stretch of an oligo that pairs with the template. */
+export const ANNEAL_COLOR = '#d6dbe6'
+
+export interface JunctionFeature {
+  id: string
+  name: string
+  type: string
+  /** 0-based inclusive, in the line. */
+  start: number
+  end: number
+  strand: 1 | -1
+  forward: boolean
+  color: string
+  arrowheadType: 'TOP' | 'BOTTOM' | 'BOTH' | 'NONE'
+  notes?: Record<string, string[]>
+}
+
+export interface JunctionLine {
+  name: string
+  sequence: string
+  circular: false
+  features: Record<string, JunctionFeature>
+  /** The enzyme of the junction (Type IIS), whose cut sites the view shows; none for an overlap. */
+  enzyme?: string
+  /** Whether a stretch of the construct's own bases is drawn on it (named after its part or "native"): the window then explains it once (OWN_BASES_LEGEND). */
+  ownBases: boolean
+}
+
+export type JunctionLineResult = { ok: true; line: JunctionLine } | { ok: false; reason: string }
+
+/**
+ * The name of the oligo whose drawing is exactly the range `sel` (a primer clicked on the line selects its whole stretch), or null. A line draws only
+ * the 5' part of each oligo, so the bases of that stretch are NOT the oligo: whoever copies a clicked primer has to be handed the whole oligo of the
+ * plan by this name.
+ */
+export function primerAtRange(line: JunctionLine, sel: { start: number; end: number }): string | null {
+  const hit = Object.values(line.features).find((f) => f.type === 'PCR_primer' && f.start === sel.start && f.end === sel.end)
+  return hit ? hit.name : null
+}
+
+/**
+ * The oligo of the plan that a double-clicked bar of a junction line stands for, when it can be renamed: a primer bar (its name is the oligo's), and
+ * an oligo the plan designed. An oligo that is one of the lab's tables keeps the name it has there, and a stretch of an oligo (site, overhang,
+ * annealed) is no oligo.
+ */
+export function renamableOligoOfBar(plan: CloningPlan, bar: { name: string; type: string }): DesignedPrimer | null {
+  if (bar.type !== 'PCR_primer') return null
+  const oligo = plan.primers.find((p) => p.name === bar.name)
+  return oligo && !oligo.existing ? oligo : null
+}
+
+export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string, number>): JunctionLineResult {
+  const left = plan.amplicons.find((a) => a.name === j.leftPart)
+  const right = plan.amplicons.find((a) => a.name === j.rightPart)
+  if (!left || !right) return { ok: false, reason: 'No PCR product ends here: this junction forms inside a reaction (see Steps).' }
+  // the two oligos of the junction as the products say they are (two oligos may carry one name: ampliconPrimers.ts)
+  const rev = primersOfAmplicon(plan, left).reverse
+  const fwd = primersOfAmplicon(plan, right).forward
+  if (!rev || !fwd) return { ok: false, reason: 'The oligos of this junction are not part of the plan.' }
+  const la = left.sequence.toUpperCase()
+  const ra = right.sequence.toUpperCase()
+  const revTop = revComp(rev.sequence.toUpperCase())
+  const fwdSeq = fwd.sequence.toUpperCase()
+  if (!la.endsWith(revTop)) return { ok: false, reason: `${rev.name} is not at the end of the PCR product ${left.name}.` }
+  if (!ra.startsWith(fwdSeq)) return { ok: false, reason: `${fwd.name} is not at the start of the PCR product ${right.name}.` }
+
+  // each end is the 5' part of its oligo: the tail and the first bases of the annealing part (the oligo is named whole, its sequence is in the note)
+  // an overlap is the start of the part on the right of the junction, so that end shows at least the whole overlap
+  const shownOf = (p: DesignedPrimer) => Math.min(p.sequence.length, Math.max(p.tail.length + ANNEAL_SHOWN, j.kind === 'overlap' ? j.sequence.length + 4 : 0))
+  const leftShown = shownOf(rev)
+  const rightShown = shownOf(fwd)
+  const leftEnd = la.slice(la.length - leftShown)
+  const rightEnd = ra.slice(0, rightShown)
+  const rightAt = leftEnd.length + JUNCTION_GAP
+  const enzyme = j.enzyme ?? left.enzyme ?? right.enzyme
+
+  const features: Record<string, JunctionFeature> = {}
+  let ownBases = false
+  let k = 0
+  const add = (f: Omit<JunctionFeature, 'id' | 'forward'>) => {
+    const id = `junction-${k++}`
+    features[id] = { ...f, id, forward: f.strand === 1 }
+  }
+  // the oligo as far as it is shown, in the colour the app gives a forward / reverse primer, then its stretches by what they are for
+  // `own` is the part this oligo anneals to, `neighbour` the part on the other side of the junction: the bases of a "tail" stretch are the construct's own, and the label says whose
+  const draw = (p: DesignedPrimer, footprintAt: number, strand: 1 | -1, n: number, own: string, neighbour: string) => {
+    add({
+      name: p.name,
+      type: 'PCR_primer',
+      start: footprintAt,
+      end: footprintAt + n - 1,
+      strand,
+      color: strand === 1 ? APPEARANCE_PALETTE.primerForward : APPEARANCE_PALETTE.primerReverse,
+      // one arrowhead, at the 3' end: to the right for a forward oligo, to the left for a reverse one (an oligo has one direction)
+      arrowheadType: strand === 1 ? 'TOP' : 'BOTTOM',
+      notes: { note: [`${p.sequence.length} nt, 5' to 3': ${p.sequence.toUpperCase()}`] },
+    })
+    // runs of one role are one stretch here, whether or not all of their bases pair with the template (the oligo list shows that in bold); a "tail" is cut where the pairing begins,
+    // because its two halves come from two parts (the bases that pair from the oligo's own part, the bases beyond them from the neighbour)
+    const stretches: OligoSegment[] = []
+    const whole = oligoSegments(p, enzyme, binding.get(p.name) ?? p.annealing.length)
+    const withSite = whole.some((w) => w.role === 'site')
+    let seen = 0
+    for (const piece of whole) {
+      if (seen >= n) break
+      const seg = seen + piece.text.length > n ? { ...piece, text: piece.text.slice(0, n - seen) } : piece
+      seen += piece.text.length
+      const last = stretches[stretches.length - 1]
+      if (last && last.role === seg.role && (seg.role !== 'tail' || last.binds === seg.binds)) stretches[stretches.length - 1] = { text: last.text + seg.text, role: seg.role, binds: last.binds || seg.binds }
+      else stretches.push(seg)
+    }
+    let s = 0
+    for (const seg of stretches) {
+      const len = seg.text.length
+      // on the top strand a reverse oligo is read the other way round: its 5' end is at the right
+      const from = strand === 1 ? footprintAt + s : footprintAt + (n - (s + len))
+      // the clamp and the spacer are not drawn, and the annealing part is drawn from what really pairs (below), not from the design
+      if (seg.role !== 'clamp' && seg.role !== 'spacer' && seg.role !== 'template') {
+        // where the oligo carries a recognition site, the bases after the overhang are the oligo's own part (where they pair) or the neighbour's (beyond the template); otherwise they are a carried short part
+        const origin = seg.role === 'tail' && withSite ? (seg.binds ? own : neighbour) : undefined
+        if (seg.role === 'tail') ownBases = true
+        add({
+          name: oligoSegmentLabel(seg, enzyme, origin),
+          type: 'misc_feature',
+          start: from,
+          end: from + len - 1,
+          strand,
+          color: OLIGO_ROLE_COLOR[seg.role],
+          arrowheadType: 'NONE',
+          ...(seg.role === 'tail' ? { notes: { note: [oligoTailNote(len, origin, seg.binds)] } } : {}),
+        })
+      }
+      s += len
+    }
+    // The bases of the oligo that really pair with the template, from its 3' end back: the annealing part the design chose plus the native bases of
+    // the tail (a window of the junction inside this part is read off the part, so its bases pair too). Where nothing of it is shown, nothing is drawn.
+    const paired = binding.get(p.name) ?? p.annealing.length
+    const a = Math.max(0, p.sequence.length - paired)
+    if (a < n) {
+      add({
+        name: 'annealed',
+        type: 'misc_feature',
+        start: strand === 1 ? footprintAt + a : footprintAt,
+        end: strand === 1 ? footprintAt + n - 1 : footprintAt + (n - 1 - a),
+        strand,
+        color: ANNEAL_COLOR,
+        arrowheadType: 'NONE',
+        notes: { note: [`${paired} nt of ${p.name} pair with the template`] },
+      })
+    }
+  }
+  draw(rev, 0, -1, leftShown, j.leftPart, j.rightPart)
+  draw(fwd, rightAt, 1, rightShown, j.rightPart, j.leftPart)
+
+  return {
+    ok: true,
+    line: { name: `${j.leftPart} | ${j.rightPart}`, sequence: leftEnd + 'N'.repeat(JUNCTION_GAP) + rightEnd, circular: false, features, enzyme, ownBases },
+  }
+}

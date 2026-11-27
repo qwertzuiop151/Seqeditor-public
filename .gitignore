@@ -1,0 +1,101 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build output
+dist/
+# `build/*` rather than `build/`: git cannot re-include a file inside an EXCLUDED DIRECTORY, so
+# the negations below would silently do nothing.
+build/*
+# …except the app icon (#61). `build/` is also electron-builder's BUILD RESOURCES directory, and
+# the icon is a source asset, not output: without it in the repo a fresh clone (cloud agent, the
+# institute machine) would package an exe wearing the default Electron logo again.
+!build/icon.ico
+!build/icon.png
+*.egg-info/
+
+# Electron packaging output (large; built on demand via electron:build / scripts/package-electron-manual.sh)
+release/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Env
+.env
+.env.local
+
+# Persoenliche Doku (siehe globale Git-Hygiene-Regel)
+MEMORY.md
+METAPLAN.md
+
+# Dev watchdog live-event log (not shipped)
+.watchdog/
+
+# Harness output (logs + screenshots from dev/harness runs) — evidence, not source
+dev/harness/.out/
+
+# user-dropped plasmid test files in root (fixtures live in backend/fixtures/)
+/*.sbd
+/*.gbk
+
+# Self-signed code-signing cert (private key — never commit)
+build-cert/
+
+# Agent worktrees / local state under .claude (never commit) + dropped screenshots.
+# EXCEPTION: track the checked-in SessionStart hook + settings so remote/web sessions
+# auto-install deps. (settings.local.json stays ignored — it's for local overrides.)
+.claude/*
+!.claude/hooks/
+!.claude/settings.json
+Screenshot*.png
+
+# .sbd reverse-engineering working fixtures (large, local only; canonical copies live in backend/fixtures/sbd-re/)
+SBD RVERSE ENGENEERING/
+
+# Delivery/build artifacts (the packaged web build sent to the user on demand)
+seqeditor-dist.zip
+/*.zip
+
+# throwaway live-verification scripts (never commit)
+scratch-*
+
+# Icon candidates: regenerable from scripts/rescale-app-icon.py while a scale is being chosen.
+# The chosen result lives in build/icon.png + build/icon.ico, the untouched original in
+# build/icon.source.png.
+build/icon-variants/
+
+# Institute transport bundle (.sbd binaries staged for a Dropbox upload; the instructions are
+# versioned as docs/plans/SeqEditor_SBD-Read-Crack-Worklist_*.md)
+SeqEditor_SBD-Lesen_Institut/
+
+# GenBank fidelity audit: the round-tripped copies (regenerable, hundreds of MB)
+dev/gb-fidelity/.out/
+
+# Alignment fixtures (2026-08-16): real .ab1 reads + a stored alignment, copied from the seqaligner
+# project. Served at /spike-align/ by a DEV-ONLY vite plugin — they lived in public/ for an hour,
+# which copies them into every packaged exe. Large binaries; the golden master beside them is not
+# ignored, because the vitest gate reads it.
+dev/align-spike/fixtures/*.ab1
+dev/align-spike/fixtures/*.gbk
+dev/align-spike/fixtures/*.json
+
+# Scratch output of the alignment verification instruments (regenerated on demand)
+dev/align-verify/.wps-variants.json
+
+# Issue #114's case: the six real pDC134 .ab1 traces (from a Dropbox folder) plus the JSON the
+# harness feeds to the worker. ~2 MB of lab binaries, re-fetchable from Dropbox; the scripts that
+# read them ARE versioned, so the measurement can be repeated once the files are back.
+dev/align-verify/pdc134/
+*Institutsrunde_*/
+
+# scratch output of the object-style gate
+dev/sbd-re/.verify_*.sbd
+dev/cloning/.out/
+# OGDRAW port gate: oracle PostScript/PNG and the port's SVG/PNG (dev/ogdraw/ogdraw-vs-original-perl-gate.mjs)
+dev/ogdraw/.out/

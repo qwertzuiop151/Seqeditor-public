@@ -1,0 +1,229 @@
+// What the Custom cloning window reads off a plan, as plain functions (so they are tested without mounting anything): which junction sits
+// after which part of the user's list, which parts the plan carries in a primer and by whom, the Tm gap inside a PCR's primer pair, and what
+// a PCR runs on. The window is a view of these; none of it is decided in the component.
+import type { CloningPlan, DesignedPrimer, Junction } from './cloningTypes'
+import { enzymeGeometry } from './typeIISDesign'
+import type { AssemblyPart } from './assemblyParts'
+import { revComp } from '../../util/dna'
+import type { PlanTemplate } from './planTemplates'
+import { primersOfAmplicon } from './ampliconPrimers'
+
+/** The junction that follows part `index` of the user's list (the last one closes the circle), or undefined where none is physical there (inside a carried run). */
+export function junctionsByPart(plan: CloningPlan | null): Map<number, Junction> {
+  const out = new Map<number, Junction>()
+  if (!plan) return out
+  for (const j of plan.junctions) if (j.afterPart !== undefined && !out.has(j.afterPart)) out.set(j.afterPart, j)
+  return out
+}
+
+/** Part id to the name of the molecule whose primer carries it, for the parts the plan does not amplify. */
+export function carriedBy(plan: CloningPlan | null): Map<string, string> {
+  const out = new Map<string, string>()
+  if (!plan) return out
+  for (const span of plan.parts) {
+    const host = span.members?.find((m) => !m.carried)
+    if (!host) continue
+    for (const m of span.members ?? []) if (m.carried) out.set(m.id, host.name)
+  }
+  return out
+}
+
+/** The overhangs the user chose, keyed by the id of the part the junction follows, as the planners read them: keyed by that part's index in the list. */
+export function pinsByIndex(parts: AssemblyPart[], pins: Record<string, string>): Record<number, string> {
+  const out: Record<number, string> = {}
+  for (const [i, p] of parts.entries()) if (pins[p.id]) out[i] = pins[p.id]
+  return out
+}
+
+/**
+ * The key of the junction between two neighbouring parts. A choice made for a junction (an overhang, an enzyme) belongs to THIS pair: the overhang is read off the native bases where these two
+ * parts meet, so when one of them is moved away the junction is gone and the choice is not carried to the new neighbour (cui1-04). Moved back, the pair is the junction again.
+ */
+export const junctionKey = (leftId: string, rightId: string): string => `${leftId}|${rightId}`
+
+/**
+ * The choices kept by junction as the window and the planners read them: by the id of the part the junction follows, for the junctions this list has (the last part follows the first).
+ */
+export function choicesByPart(choices: Readonly<Record<string, string>>, parts: readonly { id: string }[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  parts.forEach((p, i) => {
+    const chosen = choices[junctionKey(p.id, parts[(i + 1) % parts.length].id)]
+    if (chosen) out[p.id] = chosen
+  })
+  return out
+}
+
+/** The same choices without those of a part that is no longer in the list (a part that was removed takes its junctions' choices with it). */
+export function choicesOfPartsThatStay(choices: Readonly<Record<string, string>>, parts: readonly { id: string }[]): Record<string, string> {
+  const ids = new Set(parts.map((p) => p.id))
+  return Object.fromEntries(Object.entries(choices).filter(([key]) => key.split('|').every((id) => ids.has(id))))
+}
+
+/**
+ * Whether a plan made for the list `made` still says something about the list `now`. A junction is told apart by the place of the part it follows, so it does only
+ * while the same parts stand in the same order: a part added, removed or moved makes it a plan for another list; a rename or a changed choice does not.
+ */
+export function planIsOfThisList(made: readonly { id: string }[] | null | undefined, now: readonly { id: string }[]): boolean {
+  return !!made && made.length === now.length && made.every((p, i) => p.id === now[i].id)
+}
+
+/** For every oligo of a plan that is half of a PCR pair: how far its Tm lies from its partner's (null where either has none). */
+export function tmGaps(plan: CloningPlan): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const a of plan.amplicons) {
+    const [f, r] = a.primers
+    const ends = primersOfAmplicon(plan, a)
+    const tf = ends.forward?.tm
+    const tr = ends.reverse?.tm
+    if (tf == null || tr == null) continue
+    out.set(f, Math.abs(tf - tr))
+    out.set(r, Math.abs(tf - tr))
+  }
+  return out
+}
+
+/**
+ * How many of an oligo's 3' bases pair with the template it is used on: the annealing part the design chose, plus the bases of the tail that
+ * are native to the template as well (a window of the junction that lies inside the part is read off the part, so its bases pair too). Where
+ * the annealing part has several sites on the template the longest stretch counts. Never less than the annealing part.
+ */
+export function bindingLength(sequence: string, annealingLength: number, forward: boolean, template: PlanTemplate): number {
+  const seq = sequence.toUpperCase()
+  const strand = (forward ? template.seq : revComp(template.seq)).toUpperCase()
+  const anneal = seq.slice(seq.length - annealingLength)
+  const n = strand.length
+  const hay = template.circular ? strand + strand.slice(0, Math.max(0, anneal.length - 1)) : strand
+  let best = annealingLength
+  for (let at = hay.indexOf(anneal); at >= 0; at = hay.indexOf(anneal, at + 1)) {
+    if (at >= n) break
+    let k = annealingLength
+    while (k < seq.length) {
+      const i = at - (k - annealingLength) - 1
+      const j = template.circular ? ((i % n) + n) % n : i
+      if (j < 0 || strand[j] !== seq[seq.length - k - 1]) break
+      k++
+    }
+    if (k > best) best = k
+  }
+  return best
+}
+
+/** For every oligo of a plan, its binding length on the template of the PCR it belongs to (see bindingLength). */
+export function bindingLengths(plan: CloningPlan, templates: Map<string, PlanTemplate>): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const a of plan.amplicons) {
+    const t = templates.get(a.moleculeId)
+    if (!t) continue
+    const ends = primersOfAmplicon(plan, a)
+    for (const [p, forward] of [[ends.forward, true], [ends.reverse, false]] as const) {
+      if (p) out.set(p.name, bindingLength(p.sequence, p.annealing.length, forward, t))
+    }
+  }
+  return out
+}
+
+/** A PCR gap of this size (deg C) between the two primers of a pair is flagged on the primer with the lower Tm. */
+export const TM_GAP_FLAG = 8
+
+/**
+ * What a PCR of the plan runs on, in words: the source construct of a part, or the product of an earlier reaction. A part that has no template
+ * (its source was too large to keep, or could not be stored) is its own template, whatever its source says: the source is where it came from.
+ */
+export function templateLabel(plan: CloningPlan, parts: AssemblyPart[], amplicon: CloningPlan['amplicons'][number]): string {
+  const part = parts.find((p) => p.id === amplicon.moleculeId)
+  if (part) return (part.template && part.source) || 'the part itself'
+  const product = plan.products.find((p) => p.outputId === amplicon.moleculeId)
+  return product ? `product of ${product.tube}` : amplicon.template
+}
+
+/** What a stretch of an oligo is for. */
+export type OligoRole = 'clamp' | 'site' | 'spacer' | 'overhang' | 'overlap' | 'tail' | 'template'
+
+export interface OligoSegment {
+  text: string
+  role: OligoRole
+  /** Whether these bases pair with the template (the binding length of the oligo reaches them). */
+  binds: boolean
+}
+
+/**
+ * An oligo cut into runs by what each base is for, 5' to 3': clamp, recognition site, spacer and overhang of a Type IIS tail, the overlap of a
+ * Gibson tail, bases a tail carries otherwise, and the part that anneals. Where the enzyme's site is in the oligo the tail is read from it;
+ * a tail without one is an overlap. `binding` is the number of 3' bases that pair with the template (bindingLength), which can reach back
+ * into the overhang: those bases keep their role and are marked as pairing.
+ */
+export function oligoSegments(primer: DesignedPrimer, enzymeName: string | undefined, binding: number): OligoSegment[] {
+  const seq = primer.sequence.toUpperCase()
+  const n = seq.length
+  const tailLen = n - primer.annealing.length
+  const roles: OligoRole[] = Array.from({ length: n }, (_, i) => (i >= tailLen ? 'template' : 'overlap'))
+  const g = enzymeName ? enzymeGeometry(enzymeName) : null
+  const at = g ? seq.slice(0, tailLen).indexOf(g.site) : -1
+  if (g && at >= 0) {
+    let i = 0
+    const run = (len: number, role: OligoRole) => {
+      for (let k = 0; k < len && i < tailLen; k++) roles[i++] = role
+    }
+    run(at, 'clamp')
+    run(g.site.length, 'site')
+    run(g.spacerLen, 'spacer')
+    run(g.overhangLen, 'overhang')
+    run(tailLen - i, 'tail')
+  } else if (primer.carried) {
+    // a tail without a site is an overlap, except the bases at its 3' end that are a short part the primer carries: the molecule's own bases, "tail" here
+    for (let i = Math.max(0, tailLen - primer.carried); i < tailLen; i++) roles[i] = 'tail'
+  }
+  const out: OligoSegment[] = []
+  for (let i = 0; i < n; i++) {
+    const binds = i >= n - binding
+    const last = out[out.length - 1]
+    if (last && last.role === roles[i] && last.binds === binds) last.text += seq[i]
+    else out.push({ text: seq[i], role: roles[i], binds })
+  }
+  return out
+}
+
+/**
+ * The words under a stretch of an oligo in its diagram: what it is for, with the length where the length is the point.
+ * A "tail" stretch is made of the construct's OWN bases, not of added ones (clamp, spacer and recognition site are the added bases, and the enzyme cuts them off): it is named after the
+ * part its bases come from (`origin`, "P1, 3 nt"), or "native" where the part is not known. The word "tail" alone read as random nucleotides put in by faulty code (25.11.2026).
+ */
+export function oligoSegmentLabel(s: OligoSegment, enzyme: string | undefined, origin?: string): string {
+  const n = s.text.length
+  switch (s.role) {
+    case 'clamp':
+      return 'clamp'
+    case 'site':
+      return `${enzyme ?? 'enzyme'} site`
+    case 'spacer':
+      return 'spacer'
+    case 'overhang':
+      return 'overhang'
+    case 'overlap':
+      return `overlap ${n} nt`
+    case 'tail':
+      return origin ? `${origin}, ${n} nt` : `native, ${n} nt`
+    case 'template':
+      return `anneals ${n} nt`
+  }
+}
+
+/**
+ * What the note of a "tail" stretch says: whose bases they are and why the oligo carries them. `origin` is the part they come from (unknown for a short part an oligo carries),
+ * `pairs` whether they also pair with the template (the oligo's own part) or lie beyond it (the neighbouring part).
+ */
+export function oligoTailNote(n: number, origin: string | undefined, pairs: boolean): string {
+  if (!origin) return `${n} nt of the construct's own sequence (a short part this oligo carries), not added bases.`
+  if (pairs) return `${n} nt of ${origin}: bases of the construct itself that also pair with the template.`
+  return `${n} nt of ${origin}: bases of the construct itself, not added bases. The overhang lies inside ${origin}, so the oligo carries the bases in front of it.`
+}
+
+/**
+ * The line above the junction lines that says what a stretch named after a part is (the hover note of the stretch is not shown by the embedded sequence view, so the explanation has to stand on
+ * the screen): bases of the construct itself, not added ones. Shown only where a junction line draws such a stretch (`JunctionLine.ownBases`).
+ */
+export const OWN_BASES_LEGEND =
+  'Stretches named after a part (for example P1, 3 nt) or marked native are bases of the construct itself, not added bases. Where the overhang lies inside the neighbouring part, the oligo carries the bases in front of it.'
+
+/** The colour of each role, for the text of an oligo and for the features drawn on the junction lines. */
+export const OLIGO_ROLE_COLOR: Record<OligoRole, string> = { clamp: '#8b93a1', site: '#e4a15c', spacer: '#6aa9ff', overhang: '#6fcf97', overlap: '#6fcf97', tail: '#c792ea', template: '#9fb0cc' }

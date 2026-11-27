@@ -1,0 +1,38 @@
+/* The "Linear map" window: a bar on top, the sequence view on the whole left side, the annotation list over the slide on the right.
+   Both borders are dragged. Scoped to .lmap-root: nothing here reaches another window. */
+.lmap-root { overflow: hidden; }
+.lmap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.lmap-field { display: inline-flex; align-items: center; gap: 6px; }
+.lmap-message { color: #ffcf8a; }
+.lmap-main { flex: 1 1 0; min-height: 0; display: flex; }
+.lmap-view { position: relative; min-width: 0; height: 100%; display: flex; flex-direction: column; background: #fff; }
+.lmap-right { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.lmap-list { min-height: 0; display: flex; flex-direction: column; }
+.lmap-list-head { display: flex; gap: 12px; align-items: center; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.lmap-search { width: 200px; }
+.lmap-check { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.lmap-table-wrap { flex: 1 1 0; overflow: auto; }
+.lmap-table { border-collapse: collapse; width: 100%; }
+.lmap-table th { position: sticky; top: 0; z-index: 1; background: #1b2028; text-align: left; font-weight: 600; padding: 5px 6px; white-space: nowrap; }
+.lmap-table td { padding: 3px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: middle; }
+.lmap-table tr:not(.is-on) td { opacity: .55; }
+.lmap-table tr.is-on td:first-child { box-shadow: inset 3px 0 0 #2d72d2; }
+.lmap-sortable { cursor: pointer; user-select: none; }
+.lmap-sortable:hover { background: #262d38 !important; }
+.lmap-sort-mark { font-size: 10px; color: #8ab4f8; }
+.lmap-name { width: 100%; min-width: 120px; box-sizing: border-box; }
+.lmap-dim { opacity: .75; white-space: nowrap; }
+.lmap-num { font-variant-numeric: tabular-nums; }
+.lmap-swatch { display: inline-block; width: 12px; height: 12px; margin-left: 6px; vertical-align: middle; border: 1px solid #1a1a1a; }
+.lmap-why { color: #ffcf8a; font-size: 12px; margin-top: 2px; }
+.lmap-preview { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; background: #0e1116; }
+.lmap-slide { width: 100%; height: 100%; }
+/* the OGDRAW drawing (an SVG as image): fits the pane whole, on the white of its page */
+.lmap-ogdraw { object-fit: contain; min-width: 0; min-height: 0; }
+.lmap-divider { flex: 0 0 auto; background: rgba(255,255,255,0.12); }
+.lmap-divider:hover { background: #2d72d2; }
+.lmap-divider--col { width: 5px; cursor: col-resize; }
+.lmap-divider--row { height: 5px; cursor: row-resize; }
+/* the sequence view is there for its look only (2026-11-19): no status bar, no "Jump to end" */
+.lmap-view .veStatusBar,
+.lmap-view .veRowItemWrapper > div:has(> button.bp3-intent-primary) { display: none !important; }

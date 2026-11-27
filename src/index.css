@@ -1,0 +1,1556 @@
+/* SeqEditor M0 validation harness — deterministic DARK theme (default on).
+   Not driven by prefers-color-scheme: the OS/browser dark setting was leaking
+   into the old Vite-template CSS and producing a broken half-dark look over
+   OVE's light Blueprint UI. Here the theme is fixed dark regardless of browser. */
+
+:root {
+  color-scheme: dark;
+
+  --app-bg: #16171d;
+  --app-panel: #1f2028;
+  --app-panel-2: #24262f;
+  --app-text: #e5e7eb;
+  --app-muted: #9ca3af;
+  --app-border: #2e303a;
+  --accent: #c084fc;
+  /* Every field one types into or picks from (module review 2026-10-11: all of them
+     share one design). The values are the start page's, already accepted. */
+  --field-bg: #0e1116;
+  --field-border: #3c5065;
+  --field-border-focus: #48aff0;
+  --field-border-invalid: #ff7373;
+  --field-placeholder: #6b7280;
+  /* EVERY BUTTON HAS ONE LOOK (2026-11-19): the values of Blueprint's own dark button, which File and
+     Save always had. The rule that applies them is at the end of this file. */
+  --button-bg: #394b59;
+  --button-bg-hover: #30404d;
+  --button-bg-active: #202b33;
+  --button-sheen: linear-gradient(to bottom, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0));
+  --button-edge: 0 0 0 1px rgba(16, 22, 26, 0.4);
+  --button-edge-active: 0 0 0 1px rgba(16, 22, 26, 0.6), inset 0 1px 2px rgba(16, 22, 26, 0.2);
+  --button-text: #f5f8fa;
+
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-size: 16px;
+  color: var(--app-text);
+  background: var(--app-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--app-bg);
+  /* The page itself never scrolls — this is a desktop-style shell whose panes own their own
+     scrolling. Without this, a popover that reaches past the viewport (the Tools ▾ library menu is
+     tall) GROWS THE DOCUMENT and pops up horizontal and vertical scrollbars on the whole app. That
+     was hidden until the top bar stopped clipping its children; the clipping was the wrong cure. */
+  overflow: hidden;
+}
+
+/* Full-bleed app shell — the old template boxed #root to 1126px with side
+   borders, which cramped the editor. The validation harness wants full width. */
+#root {
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  border: 0;
+  text-align: left;
+  background: var(--app-bg);
+}
+
+/* --- OVE dark frame --------------------------------------------------------
+   OVE 0.8.x (Blueprint v3) ships a light-themed editor. Wrapping it in
+   `.bp3-dark` darkens all Blueprint chrome (menu bar, toolbar, buttons,
+   popovers, dialogs, inputs). The sequence/circular map canvas is OVE's own
+   render and stays light — we frame it on a dark surface so the app reads as a
+   deliberate dark tool rather than a half-broken light one. */
+.app-dark {
+  background: var(--app-bg);
+  color: var(--app-text);
+}
+
+/* Multi-window (BL-01): make the OVE editor tree FILL a DocWindow pane's height, so
+   OVE's ResizeObserver sees height changes and reflows when the window is resized.
+   By default OVE fills width but is content-height, leaving empty space when the pane
+   is taller than the content. */
+.dw-pane,
+.dw-pane > div,
+.dw-pane .veEditor,
+.dw-pane .tg-editor,
+.dw-pane .veVectorInteractionWrapper {
+  height: 100% !important;
+}
+
+/* Same reason for the EMBEDDED Sequence View inside a dialog (the real component,
+   not a look-alike) — the container has a fixed pixel height, and OVE's tree has to fill it or its
+   ResizeObserver never fires and the row view stays unmeasured (which also breaks scroll-to-
+   selection, see workspace/revealRange.ts).
+
+   `min-height: 0` is the load-bearing half, and it is NOT optional: OVE gives `.veEditor` a
+   `min-height: 400px` (its default editor height), and min-height BEATS height — so `height: 100%`
+   alone left the tree 400 px tall inside a 300 px box, spilling 100 px over the enzyme list below it
+   and swallowing clicks meant for the chips (measured 2026-07-26: `elementFromPoint` on a chip
+   returned `.veRowItemSpacer`). It looked like a z-index problem and was a min-height problem.
+   Our container decides the height; the row view scrolls inside it. */
+.enzsel-seqview > div,
+.enzsel-seqview .veEditor,
+.enzsel-seqview .tg-editor,
+.enzsel-seqview .tg-editor-container,
+.enzsel-seqview .veVectorInteractionWrapper {
+  height: 100% !important;
+  min-height: 0 !important;
+}
+
+/* The embedded view shows ONE panel, so OVE's tab strip ("Sequence Map", 34 px = OVE's tabHeight)
+   offers nothing to switch (module review 2026-10-11). It is lifted out of sight rather than
+   hidden: OVE sizes the panel as "editor height - 34", so the editor is made 34 px taller and moved
+   up by the same amount, and the panel ends up exactly as tall as our box. No popover lives in this
+   box (OVE's menus are portals), so clipping it is safe here. */
+.enzsel-seqview {
+  overflow: hidden;
+}
+.enzsel-seqview > div {
+  margin-top: -34px;
+  height: calc(100% + 34px) !important;
+}
+
+/* The cut of an enzyme, as a view that is about the cut wants it (the junction lines of the Custom cloning window; 02.11.2026: the line that
+   hints at the cut clearer, and centred: it felt shifted downwards). OVE draws each cut as two 2 px vertical strokes (one per strand; the overhang lies
+   between them) and a 2 px connector, grey, and lays them on the BAND of the row, while the letters sit at 3/4 of that band: measured, the stroke of the
+   upper strand began 1.8 px below the tops of the letters and ran 4.7 px past their baseline, and the connector lay across the tops of the lower
+   letters. Here the strokes cover the letters of their strand (cap height 0.72 of the font, 1.5 px above and below) and the connector lies in the gap
+   between the two rows, all computed from the glyph size and the band so that it holds at every size. The width is `--cut-w`, so the look (colour,
+   thickness) is one place. Scoped to the views that ask (`strongCuts`): a map and the other dialogs keep OVE's own look. */
+.seqview-strong-cuts {
+  --cut-w: 2px;
+  --cut-color: #e8ecf2;
+}
+.seqview-strong-cuts .veRowViewCutsite.snip {
+  /* OVE sets width and height on the element itself, so only !important wins */
+  width: var(--cut-w) !important;
+  height: calc(var(--seq-char-font, 16.7) * 0.72px + 3px) !important;
+  margin-left: calc(var(--cut-w) / -2);
+  top: calc(var(--seq-row-band, 15) * 0.75px - var(--seq-char-font, 16.7) * 0.72px - 1.5px);
+  background: var(--cut-color) !important;
+  z-index: 3;
+}
+.seqview-strong-cuts .veRowViewCutsite.snipConnector {
+  /* the connector runs from the OUTER edge of the left stroke to the OUTER edge of the right one, so the three pieces meet flush at both corners (OVE gives
+     it the distance between the two cut positions as its width and lays it from the left edge of the left stroke: with centred strokes that left a nub
+     on one side and a gap on the other). Its width is inline, so the extra comes from padding. */
+  box-sizing: content-box !important;
+  margin-left: calc(var(--cut-w) / -2) !important;
+  padding-right: var(--cut-w);
+  height: var(--cut-w) !important;
+  top: calc(1.5px - var(--seq-row-band, 15) * 0.25px - var(--cut-w) / 2) !important;
+  background: var(--cut-color) !important;
+  z-index: 3;
+}
+
+/* Give OVE's editor container a dark backdrop so gaps/margins around the
+   light map don't flash the default white. */
+.app-dark .veEditor,
+.app-dark .tg-editor,
+.app-dark .veVectorInteractionWrapper {
+  background: var(--app-bg);
+}
+
+/* Blueprint v3 dark surfaces sometimes render near-black; nudge OVE's menu/
+   toolbar onto our panel tone for cohesion. */
+.app-dark .bp3-navbar,
+.app-dark .veToolbar,
+.app-dark .veStatusBar {
+  background: var(--app-panel) !important;
+  color: var(--app-text);
+}
+
+/* --- Top chrome bar --------------------------------------------------------
+   Slim dark bar above OVE's editor holding the author-requested explicit
+   affordances: Open (system picker) + a paste field on the left, and a
+   GenBank-prominent export control (FASTA/plaintext secondary) on the right.
+   OVE's own toolbar importTool/downloadTool remain underneath — this is layered
+   on top, not a replacement. */
+.app-chrome {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The bar itself is one line of ZONES and does not wrap; only the pinned modules inside it do
+     (.app-chrome__pinned, since 2026-11-19). Its height therefore changes when a module is pinned
+     or unpinned and never with the focus: every item that needs a sequence window is rendered
+     disabled, not removed, so focusing a window cannot push the canvas down and swallow the first
+     map click (that was the fault of the old bar, which grew a button per module on focus).
+     overflow MUST stay visible: this bar hosts popovers (Quick-open, View, Translation, File,
+     Tools) that open BELOW it, and an overflow:hidden here silently cuts every one of them off at
+     the bar's edge — it shipped that way in v1.15.0 and looked like the menus were stacked behind
+     the windows. */
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  overflow: visible;
+  padding: 8px 12px;
+  background: var(--app-panel);
+  border-bottom: 1px solid var(--app-border);
+}
+
+/* The pinned MODULES. The zone takes the room that is left (flex-basis 0, so its width comes from
+   the space and not from its contents) and, when its buttons do not fit one row, continues in a
+   further row instead of leaving any out (19.11.2026; the window tabs do the same since
+   2.16.76). No clipping: the zone hosts no popover of its own today, but the bar's rule holds. */
+.app-chrome__pinned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 30px;
+  overflow: visible;
+}
+.app-chrome__item {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+/* Anchors keep their size; only the pinned zone gives way. As tall as one row of buttons, so they
+   stay on the first line when the pinned zone has a second one. */
+.app-chrome__core,
+.app-chrome__right {
+  flex: 0 0 auto;
+  min-height: 30px;
+}
+
+/* The build, in the right anchors (issue #122 — it used to live in the sequence window's status
+   bar, so it was missing on the empty canvas). Dim and small: never what the bar is read for, but
+   readable without asking, so a report can name the version it came from. A fixed width keeps the
+   cost to the measured pinned zone predictable — that zone is what shrinks when the bar overflows. */
+.app-chrome__version {
+  flex: 0 0 auto;
+  min-width: 52px;
+  text-align: right;
+  margin-right: 4px;
+  color: var(--app-muted);
+  font-size: 11px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Library menu rows: action on the left, pin toggle on the right. */
+/* Anchored to its trigger's RIGHT edge: the Tools button sits at the far right of the bar, so a
+   left-anchored menu runs straight off the screen. Two classes on purpose — `.app-view-menu` sets
+   `left: 0` and is declared further down this file, so a single-class rule here would lose the
+   cascade and the menu would still hang off the edge (measured: 57 px past the viewport). */
+.app-view-menu.app-bar-library {
+  left: auto;
+  right: 0;
+  /* A panel wide enough that every module is on screen without scrolling (09.10.).
+     Sized to the viewport, never past it; the groups flow into columns below. */
+  width: min(940px, calc(100vw - 24px));
+  max-height: calc(100vh - 70px);
+  overflow: visible;
+}
+/* Issue #79 — the module search. Sticky, because the menu is the scrollport: with 20 modules the
+   field would otherwise scroll out of reach exactly when it starts to matter. */
+.app-bar-library__search {
+  display: block;
+  width: calc(100% - 12px);
+  margin: 6px;
+  padding: 5px 8px;
+  font: 12px system-ui, sans-serif;
+  color: var(--app-text);
+  background: #0d1014;
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+}
+.app-bar-library__search:focus {
+  outline: none;
+  border-color: rgba(127, 178, 229, 0.6);
+}
+.app-bar-library__head {
+  padding: 6px 10px 8px;
+  font-size: 11px;
+  border-bottom: 1px solid var(--app-border);
+}
+/* WHAT IS IN THE TOOLBAR, in one place and in the order of the bar (19.11.2026: nothing showed
+   what is pinned). Each module is a chip with a cross that takes it out. */
+.app-bar-library__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.app-bar-library__toolbarlabel {
+  font-weight: 600;
+  color: var(--app-muted);
+  margin-right: 2px;
+}
+.app-bar-library__toolbarnone {
+  color: var(--app-muted);
+}
+.app-bar-library__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 8px;
+  font-size: 12px;
+  color: var(--app-text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.app-bar-library__chipremove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--app-text);
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.app-bar-library__chipremove:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.app-bar-library__empty {
+  padding: 10px;
+  font-size: 12px;
+  opacity: 0.5;
+}
+/* The keyword that explained a hit — dimmed, because the module name is the primary unit of the
+   list and this is the footnote that says why it is here. */
+.app-bar-library__via {
+  margin-left: 6px;
+  font-size: 10px;
+  opacity: 0.5;
+  white-space: nowrap;
+}
+.app-bar-library__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.app-bar-library__row .app-view-menu__action {
+  flex: 1 1 auto;
+}
+.app-bar-library__icon {
+  opacity: 0.75;
+}
+/* Says what a CONTROL row does, because it does not "run" like the others: it puts the control in
+   the toolbar, where its own dropdown has room to open (the menu itself is a scrollport and would
+   clip it). Without this the row looked identical to a launcher and clicking it appeared dead. */
+.app-bar-library__needs {
+  margin-left: 8px;
+  font-size: 10px;
+  opacity: 0.45;
+  white-space: nowrap;
+}
+/* A missing condition is not a dimmer label, it is the one thing on the row worth reading. */
+.app-bar-library__needs.is-missing {
+  opacity: 0.9;
+  color: #d9822b;
+}
+/* The pin marker of a module row: 24 px, a pin and nothing else. The SHAPE says the state: pinned =
+   the pin in a button box, not pinned = a faint pin WITHOUT a box (look "A", chosen on
+   2026-11-19 from five rendered in the same build, dev/harness/ui-review-pin-marker-variants.mjs).
+   History: an emoji, red when pinned and grey at 45 % when not (colour alone, which did not show
+   what is pinned); then for one version a 74 px button with the word Pin / Unpin
+   (rejected as far too big).
+   The unpinned marker is the ONE button of the app without a box: here the box IS
+   the statement "this one is in the toolbar", by decision. It gets one under the pointer. */
+.bp3-dark .bp3-button.app-bar-library__pin {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  margin-top: 1px;
+  padding: 0;
+  justify-content: center;
+}
+.bp3-dark .bp3-button.app-bar-library__pin::before {
+  margin: 0;
+  font-size: 16px;
+}
+.bp3-dark .bp3-button.app-bar-library__pin:not(.is-pinned):not(:hover) {
+  background: none;
+  box-shadow: none;
+}
+.bp3-dark .bp3-button.app-bar-library__pin:not(.is-pinned)::before {
+  opacity: 0.35;
+}
+.bp3-dark .bp3-button.app-bar-library__pin:not(.is-pinned):hover::before {
+  opacity: 0.8;
+}
+.app-view-menu__action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.app-view-menu__action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.app-view-menu__hint {
+  margin-left: auto;
+  opacity: 0.45;
+  font-size: 11px;
+}
+
+.app-chrome__group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.app-chrome__group--export,
+.app-chrome__group--seqview {
+  margin-left: auto;
+}
+
+/* View dropdown (BL-10 ref 4) — our replacement for OVE's native View menu. */
+.app-view-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  /* FB-9 (2026-07-15): was 30 — the MDI DocWindows (z-index = topZ, climbs unbounded on
+     focus) covered the open dropdown, so "View" looked dead. Sit above any window. */
+  z-index: 100000;
+  min-width: 160px;
+  padding: 6px;
+  background: var(--app-panel);
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-view-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 3px;
+}
+
+.app-view-menu__item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Action-item variant (Edit / Tools dropdowns via BarDropdown).
+   display:flex, NOT block: block here overrode the flex rows declared earlier in the cascade and
+   glued label and hint together ("New sequenceCtrl+N", UX review 09.10.2026, S1-16). */
+.app-view-menu__action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  font-size: 13px;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.app-view-menu__action:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.app-view-menu__action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.app-paste {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app-paste__input {
+  min-width: 12rem;
+  max-width: 22rem;
+  resize: vertical;
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.app-paste__message {
+  font-size: 0.8rem;
+  color: var(--accent);
+  max-width: 16rem;
+}
+
+/* --- Start screen (no window open) ------------------------------------------
+   Four element kinds, one look each (see WorkspaceEmptyState.tsx): action = Blueprint button,
+   explanation = muted text under its subject, condition = orange, reference = the real control.
+   Two sections. No decoration: no boxes, gradients, shadows, or coloured text.
+   Absolutely positioned so it covers the editor area without disturbing OVE's own layout. */
+.app-start {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--app-bg);
+  padding: 28px 32px 40px;
+  overflow: auto;
+  pointer-events: none; /* let clicks fall through to the toolbar; the page opts back in */
+}
+/* `margin: auto` centres the page vertically while it fits and degrades to top-aligned, scrollable
+   content when it does not — `align-items: center` would cut the top off instead (review S1-02). */
+.app-start__page {
+  pointer-events: auto;
+  margin: auto 0;
+  width: 100%;
+  max-width: 76rem;
+}
+.app-start__block + .app-start__block {
+  margin-top: 44px;
+}
+.app-start__h {
+  margin: 0 0 14px;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--app-text);
+}
+.app-start__hrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.app-start__hrow .app-start__h {
+  margin-bottom: 0;
+}
+.app-start__hint {
+  margin: 8px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--app-muted);
+}
+.app-start__hint b {
+  color: var(--app-text);
+  font-weight: 600;
+}
+.app-start__steps {
+  margin: 8px 0 0;
+  padding-left: 1.4em;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--app-muted);
+}
+.app-start__steps li::marker {
+  color: var(--app-text);
+  font-weight: 650;
+}
+.app-start__buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* The real Quick-open field, large. Its frame is the primary blue (issue #141): it is the main way
+   to open a construct, and the start page says so the way it says it for buttons, by colour. */
+.app-quickopen--hero > div {
+  position: relative;
+}
+.app-quickopen--hero .app-quickopen__heroicon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--app-muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  pointer-events: none;
+}
+.app-quickopen__heroinput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px 12px 40px;
+  font: inherit;
+  font-size: 1.05rem;
+  color: var(--app-text);
+  background: #10111a;
+  border: 2px solid #2d72d2;
+  border-radius: 4px;
+  outline: none;
+}
+.app-quickopen__heroinput::placeholder {
+  color: #6b7280;
+}
+.app-quickopen__heroinput:focus {
+  border-color: #48aff0;
+}
+.app-start__queued {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  color: var(--app-text);
+  border-left: 2px solid #d9822b;
+}
+
+/* The modules (30.10.2026): one COLUMN per group, side by side, so the groups are seen before
+   anything is read. Size order = reading order: section heading > group heading > module name >
+   sentence. A module is one button (name + sentence); hover and focus show it is one. */
+.app-start__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 28px 32px;
+  align-items: start;
+}
+.app-start__grouphead {
+  margin: 0;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--app-border);
+  font-size: 1.05rem;
+  font-weight: 650;
+  color: var(--app-text);
+}
+/* What every module of the group shares, said once (the simulated gel, 30.10.2026). */
+.app-start__groupnote {
+  margin: 7px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--app-muted);
+}
+.app-start__list {
+  list-style: none;
+  margin: 6px -10px 0;
+  padding: 0;
+}
+.app-start__module {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.app-start__module:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.app-start__module:focus-visible {
+  outline: 2px solid #48aff0;
+  outline-offset: -2px;
+}
+.app-start__name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--app-text);
+}
+.app-start__what {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--app-muted);
+}
+
+/* --- Tools button and menu groups (2026-10-09) --- */
+.app-tools-button {
+  font-weight: 600;
+}
+/* The groups as COLUMNS, balanced by the browser; a group never breaks across two columns. */
+.app-bar-library__groups {
+  column-count: 3;
+  column-gap: 18px;
+  padding: 4px 6px 8px;
+}
+.app-bar-library__group {
+  break-inside: avoid;
+  padding-bottom: 10px;
+}
+.app-bar-library__results {
+  max-width: 480px;
+  padding: 4px 6px 8px;
+}
+@media (max-width: 900px) {
+  .app-bar-library__groups {
+    column-count: 2;
+  }
+}
+.app-bar-library__grouphead {
+  padding: 4px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--app-muted);
+}
+.app-bar-library__action {
+  align-items: flex-start;
+  white-space: normal;
+}
+.app-bar-library__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.app-bar-library__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+.app-bar-library__what {
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0.6;
+}
+
+/* ── BL-04: Circular Map label declutter ─────────────────────────────────────
+   The Circular Map is an overview. OVE draws feature/primer/cutsite names as
+   EXTERNAL labels with connector lines (a thin arc can't hold text), which is
+   heavy clutter on dense plasmids (pDC128 = 51 features). Hide them here; names
+   remain available on hover/click. Scoped to .veCircularView so the Linear and
+   Sequence views keep their labels. (Curved on-arc labels are a future item.) */
+.veCircularView .veLabels,
+.veCircularView .veLabelLine {
+  display: none !important;
+}
+
+/* ── BL-04: Linear Map labels — NOTE ──────────────────────────────────────────
+   The "Linear Map" is OVE's compact RAIL: the whole plasmid on one line, so
+   features are tiny glyphs that are only legible via their labels. Hiding those
+   labels leaves a bare row, so we do NOT declutter the rail the way we do the
+   circular map. (Pending: decide the right linear feature-map treatment — the
+   rail may not be the view the author wants for linear work; the Sequence Map
+   already shows feature bars with in-feature names.) */
+
+/* ── Sequence Map: hide EXTERNAL feature/primer labels (author 2026-07-12) ─────
+   The Sequence Map drew free-floating EXTERNAL labels (with the full, untruncated
+   feature/primer names) above/around the bars — heavy clutter. Hide them; the
+   INLINE in-bar labels stay (they live in .veRowItem, NOT the labels container),
+   so each feature still shows its truncated name, and full info is on hover.
+   Cutsite labels are kept. This matches the custom Circular/Linear maps, which
+   don't draw external feature labels either. */
+.veRowView .veRowViewLabelsContainer .veLabelText:not(.veCutsiteLabel),
+/* ...and its dangling leader line (the connector <div class="veLabelLine"> is the
+   immediate next sibling of the label text; without this it hangs in mid-air).
+   Cutsite labels + their lines are kept. */
+.veRowView .veRowViewLabelsContainer .veLabelText:not(.veCutsiteLabel) + .veLabelLine {
+  display: none !important;
+}
+
+/* Labels must NOT restyle on hover (author 2026-07-12: the in-bar label got a bit
+   bolder + underlined on hover, distracting). On hover OVE adds `veAnnotationHovered`
+   to the annotation <g>, which carries text-decoration:underline + font-weight:bold.
+   CRUCIAL: text-decoration PROPAGATES from an ancestor to descendant text and a
+   child's own `text-decoration:none` can NOT cancel it — so it must be killed on
+   the `.veAnnotationHovered` element itself (ground truth from the watchdog scan).
+   Hover info now lives in our styled tooltip, not in a label restyle. */
+.veAnnotationHovered {
+  text-decoration: none !important;
+  font-weight: normal !important;
+}
+
+/* Collapse the now-empty feature/primer label band — hiding the labels left their
+   container's reserved height as a big vertical GAP between the feature and primer
+   rows. Each label type has its own .veRowViewLabelsContainer; collapse only those
+   that hold non-cutsite (feature/primer/part) labels, leaving cutsite bands intact.
+   :has() is supported in the Electron/Chromium runtime. */
+.veRowView .veRowViewLabelsContainer:has(.veLabelText:not(.veCutsiteLabel)) {
+  height: 0 !important;
+  min-height: 0 !important;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   BL-10 refinement 2: ONE top bar.
+   After refinement 2 the app renders exactly TWO chrome strips: (1) our custom
+   .app-chrome Quickbar (Open / Copy Rev-Comp / Enzymes | seqview controls |
+   Export GenBank / FASTA / Plaintext) and (2) OVE's slim menu strip — now only
+   [View | Tools | More], where "More" is the relabeled Edit overflow. OVE's
+   toolbar-icon row is GONE (focusedToolList = []); its residual empty wrapper is
+   collapsed below. Both strips share --app-panel, so with the seams removed and
+   the menu strip compacted they read as ONE continuous chrome bar, closed by a
+   SINGLE hairline dividing chrome from the map area.
+
+   NOTE: a full *physical* single row would require restructuring OVE's DOM (the
+   menu bar is a separate rendered row inside .veToolbar) — an OVE-bundle change,
+   out of scope. This unifies them VISUALLY into one bar, the coherence goal.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Remove the seam under our Quickbar so it flows into OVE's menu strip. */
+.app-dark .app-chrome {
+  border-bottom: none;
+}
+
+/* Kill OVE's top border/shadow on the menu strip so it doesn't double-line
+   against our Quickbar above it. (Do NOT hide .veToolbar itself — OVE renders
+   the View/Tools/More MENU BAR inside .veToolbar.) */
+.app-dark .veToolbar,
+.app-dark .bp3-navbar {
+  border-top: none !important;
+  box-shadow: none !important;
+}
+
+/* #28 / #40: hide OVE's toolbar strip ENTIRELY. It used to hold the View/Tools/More
+   menu bar, so earlier we only collapsed the empty tool-icon wrapper (`:empty`) and
+   kept .veToolbar for the menu bar. Since #28 turned the menu bar off (showMenuBar=false)
+   AND focusedToolList is [], the strip holds nothing.
+   #40: hiding only `.veToolbar` was NOT enough — OVE wraps it in `.veToolbar-outer`
+   (a flex row) which ALSO contains a top-right button holder `<div style="height:tabHeight">`
+   (for the fullscreen-close / additional buttons we don't use). That holder keeps its
+   fixed height, so an EMPTY grey strip stayed in every window where "Edit" used to be.
+   Hide the whole OUTER wrapper — it only holds the (empty) toolbar, an unused contentLeft
+   slot, and that empty button holder — so the strip and its space are fully reclaimed. */
+.app-dark .veToolbar-outer {
+  display: none !important;
+}
+
+/* #57 — DURABLE root fix for the vanishing map-tab strip (Sequence/Circular/Linear).
+   The tab strip and the active map panel are SIBLINGS inside one `.reflex-element` box that
+   OVE styles `overflow: hidden !important` (ove.css). `overflow:hidden` still creates a
+   PROGRAMMATICALLY-scrollable scrollport — so ANY `.focus()` (browser auto-scrollIntoView),
+   `scrollIntoView`, or `scrollTop` write on content BELOW the 34px tab header scrolls that box
+   down by ~34px and the strip slides up out of the clip, with no scrollbar. Dozens of actions do
+   this (clipboard copy/cut/paste, clicking a feature, right-click, refocus after a dialog/menu
+   closes, Find→jump, zoom, caret move), which is why the Ctrl+C-only scroll-pin (DocPane) never
+   covered "some action" (#57). `overflow: clip` clips IDENTICALLY but creates NO scrollport, so
+   scrollTop is stuck at 0 and nothing can ever scroll the strip out — the root, not a per-action
+   band-aid. The map's OWN inner scrollers (RowView/Linear) still scroll, so caret-follow is
+   unaffected. 3-class specificity beats OVE's 2-class `!important` rule. */
+.veEditor .reflex-layout > .reflex-element {
+  overflow: clip !important;
+}
+
+/* #55 — open-constructs bar: one pill per window under the top chrome. */
+/* Issue #201 (17.11.2026, "Loesung A"): pills that do not fit go on into further rows, the bar
+   never scrolls sideways. With 15 to 20 windows open the scrolling row hid most of them, and the name
+   is the only thing that tells two windows apart. Each further row takes its height from the canvas. */
+.app-window-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: center;
+  padding: 4px 8px;
+  background: var(--app-panel, #1a2029);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.app-window-pill {
+  flex: 0 0 auto;
+  max-width: 220px;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #cfd6df;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 3px 12px;
+  cursor: pointer;
+}
+/* The NAME is what gets cut with "…", so the unsaved dot after it always stays visible (K39). */
+.app-window-pill__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Unsaved changes — a symbol, not words (2026-10-10: a "— unsaved" suffix would not fit). */
+.app-dirty-dot {
+  flex: 0 0 auto;
+  margin-left: 5px;
+  font-size: 9px;
+  line-height: 1;
+  color: #f0c987;
+}
+.app-window-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+/* The pill carries a `bp3-icon-*` class, but Blueprint gives the icon FONT only to
+   `.bp3-button[class*="bp3-icon-"]::before` — so every pill drew an empty box in front of its name
+   (UX review 09.10.2026). Same font, sized to the 12 px label. */
+.app-window-pill[class*='bp3-icon-']::before {
+  font-family: 'Icons16', sans-serif;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1;
+  margin-right: 5px;
+  vertical-align: -1px;
+  -webkit-font-smoothing: antialiased;
+}
+/* Issue #183: the cloning modules carry a stylised plasmid (a ring with one feature arrow), not the
+   two crossed arrows of Random sequence. Blueprint has no such icon, so it is drawn as a mask over
+   currentColor: it takes the button's text colour like the icon font does, in a button and in a
+   menu row alike. The class deliberately avoids the `bp3-icon-` prefix, whose font rules would
+   apply to it. */
+.app-icon-plasmid::before {
+  content: '';
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.5' fill='none' stroke='black' stroke-width='1.2'/%3E%3Cpath d='M6.12 2.83 A5.5 5.5 0 0 1 13.17 6.12' fill='none' stroke='black' stroke-width='3'/%3E%3Cpath d='M11.38 6.77 L14.96 5.47 L13.79 7.81 Z' fill='black'/%3E%3Cpath d='M10.75 12.76 A5.5 5.5 0 0 1 3.79 11.54' fill='none' stroke='black' stroke-width='3'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.5' fill='none' stroke='black' stroke-width='1.2'/%3E%3Cpath d='M6.12 2.83 A5.5 5.5 0 0 1 13.17 6.12' fill='none' stroke='black' stroke-width='3'/%3E%3Cpath d='M11.38 6.77 L14.96 5.47 L13.79 7.81 Z' fill='black'/%3E%3Cpath d='M10.75 12.76 A5.5 5.5 0 0 1 3.79 11.54' fill='none' stroke='black' stroke-width='3'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.app-window-pill.is-active {
+  background: rgba(74, 144, 217, 0.35);
+  border-color: rgba(120, 170, 255, 0.6);
+  color: #fff;
+}
+.app-window-pill.is-min {
+  opacity: 0.5;
+  font-style: italic;
+}
+
+/* Compact OVE's menu strip so [View | Tools | More] sits tight under the
+   Quickbar and the two strips read as one bar rather than two stacked rows.
+   The menu bar is a Blueprint navbar; trim its default 50px height + padding. */
+.app-dark .veMenuBarContainer,
+.app-dark .veToolbar .bp3-navbar {
+  min-height: 0;
+  height: auto;
+  padding: 0 4px;
+  background: var(--app-panel) !important;
+}
+.app-dark .veToolbar .bp3-navbar-group {
+  height: 32px;
+}
+
+/* ── Sequence-view controls & readouts (BL-15/17/20/12) ──────────────────────
+   The middle chrome group holds the loaded-sequence name, the translation/
+   reading-frame menu and the base-font stepper. A slim bottom strip shows the
+   selection's AT/GC. All are dark-theme, keyboard-reachable, and self-contained. */
+.app-chrome__group--seqview {
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+}
+
+/* BL-15 — loaded sequence name */
+.sv-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 22rem;
+}
+.sv-name__label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--app-muted);
+}
+.sv-name__value {
+  font-weight: 600;
+  color: var(--app-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* BL-17 — the translation switches (seqview/TranslationControls.tsx). Until 2026-11-19 a dropdown of the top bar with its own
+   trigger and popover; now a section of the display options below, so only the rows are styled here. */
+/* ── The display options behind the gear (workspace/DisplayOptions.tsx, 2026-11-19) ──────────
+   One panel, three sections: which tracks are shown, the translations, the font size. Anchored to
+   the gear's RIGHT edge: the gear stands at the right of the bar, a left-anchored panel would run
+   off the window (two classes on purpose, as for the Tools menu: `.app-view-menu` sets `left: 0`). */
+.app-view-menu.app-display-options__panel {
+  left: auto;
+  right: 0;
+  min-width: 300px;
+  padding: 10px 12px 12px;
+  gap: 12px;
+}
+.app-display-options__section + .app-display-options__section {
+  padding-top: 10px;
+  border-top: 1px solid var(--app-border);
+}
+.app-display-options__head {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--app-muted);
+}
+/* The eight tracks in two columns: the list is short and the panel is wide enough for the
+   translation rows anyway. */
+.app-display-options__tracks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+.sv-tr__group {
+  margin-bottom: 10px;
+}
+.sv-tr__grouptoggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--app-text);
+  cursor: pointer;
+}
+.sv-tr__frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 6px 0 0 20px;
+}
+.sv-tr__frame {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: var(--app-muted);
+  cursor: pointer;
+}
+.sv-tr__frame input:checked + span {
+  color: var(--app-text);
+}
+.sv-tr__orf {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--app-text);
+  cursor: pointer;
+}
+.sv-tr__clear {
+  margin-top: 10px;
+}
+
+/* BL-20 — base font-size stepper */
+.sv-font {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sv-font__glyph {
+  font-weight: 700;
+  color: var(--app-muted);
+  margin-right: 2px;
+}
+.sv-font__value {
+  min-width: 1.4rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text);
+  font-size: 0.85rem;
+}
+
+/* #21 — make the base LETTERS scale with the size control, not just the spacing. OVE's
+   `charWidth` only sets the base CELL WIDTH (x-spacing), so raising it spread the letters apart
+   without enlarging them. The row-view bases are SVG `<text class="ve-monospace-font …">` at a
+   FIXED 10px (ove.css .ve-monospace-font) — the earlier `.veSequence` selector matched NOTHING
+   (no such element exists), so letters never scaled. `:not(.veLabelText)` spares annotation
+   labels, which reuse the same monospace class. Scoped to .veRowView so the circular/linear
+   custom maps are untouched.
+
+   The SIZE ITSELF is no longer computed here. It is `letterFontSize(charWidth)` in
+   src/seqview/fontSize.ts, mirrored into --seq-char-font by applyCharWidthCssVar. The rule used to
+   be `max(floor, charWidth * scale)` in this file, which above charWidth 10 was a UNIFORM ZOOM:
+   the cell stayed 63.2 % filled at every stage, so making the letters bigger never gave them more
+   room (reported 2026-08-26). Expressing it in TS instead of calc() is what makes the ramp — and
+   the row height that has to follow it — measurable in a unit test rather than only on screen.
+
+   The fallback 15 is only for a document rendered before the first applyCharWidthCssVar call. */
+.veRowView text.ve-monospace-font:not(.veLabelText) {
+  font-size: calc(var(--seq-char-font, 15) * 1px) !important;
+}
+
+/* The "Edit feature" dialog (OVE's own add/edit annotation dialog), 2026-08-27.
+
+   Three reports in one evening, all about the Notes list at the bottom of it:
+
+   1. The KEY is no longer an input at all (patched in the bundle) — it is the GenBank qualifier the
+      line will be written as, and typing over it silently changes what the annotation claims.
+   2. Clicking into a VALUE made it shrink and pushed the whole dialog upward. Blueprint's
+      EditableText swaps a span for a textarea on focus and each measures ITSELF, so the row's width
+      changed under the pointer and the dialog grew a scrollbar. The cell owns the width now, so the
+      swap is invisible.
+   3. The dialog is twice as wide, because these values are free text out of a GenBank file and were
+      wrapping after a few words. That one is NOT here and cannot be: the dialog is draggable, so
+      OVE renders it inside an Rnd box sized from a `width` PROP, and OVE's own
+      `.tg-bp3-dialog-resizable-draggable .bp3-dialog-container .bp3-dialog { width: 100% }` outranks
+      any single class of ours anyway. A `width: 1000px` rule stood here from 2026-08-27 to
+      2026-08-28 and did nothing (issue #124); the width now lives in the ove patch beside the title.
+
+   Widths are set on the CELLS, never on the Blueprint internals, so a future Blueprint version that
+   renders the editable text differently cannot bring the jump back. */
+.addAnnNoteKey--readonly {
+  flex: 0 0 150px;
+  padding: 2px 6px 2px 0;
+  color: var(--app-muted, #94a3b8);
+  font-family: Menlo, Monaco, monospace;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.addAnnNoteValueCell {
+  flex: 1 1 auto;
+  min-width: 0; /* or a long value pushes the row wider instead of wrapping inside it */
+}
+.addAnnNoteValueCell .bp3-editable-text,
+.addAnnNoteValueCell .bp3-editable-text-content,
+.addAnnNoteValueCell .bp3-editable-text-input {
+  width: 100%;
+  max-width: 100%;
+  min-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* BL-12 — selection AT/GC bottom strip */
+/* OVE's native bottom status bar is fully hidden — its info (total length, caret
+   position) is consolidated into OUR single .sv-status strip below (author
+   2026-07-14: "DNA / Caret Between Bases / Select Inverse / Length" was clutter). */
+.veStatusBar {
+  display: none !important;
+}
+
+/* Confirmation dialog (unsaved-close + destructive actions). */
+/* Shared modal overlay (Section D) — the one backdrop behind every dialog (Overlay.tsx).
+   z-index 100000: a modal must always beat the MDI window topZ, which climbs unbounded. */
+.app-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+/* Large panels (the Enzyme panel) anchor near the top rather than vertically centering. */
+.app-overlay--top {
+  align-items: flex-start;
+  padding: 6vh 16px;
+}
+
+/* .confirm-dialog is now rendered inside the shared <Overlay> (Section D); the backdrop
+   lives in .app-overlay above. */
+.confirm-dialog {
+  min-width: 340px;
+  max-width: 460px;
+  padding: 20px 22px 16px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-panel);
+  color: var(--app-text);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+/* #47: a dialog whose content is a MAP needs room — the 460px cap turns the sub-range map into a
+   sliver with a scrollbar. Same chrome, wider cap; used by the enzymes-in-selection view. */
+.confirm-dialog--wide {
+  max-width: min(1180px, 94vw);
+  width: min(1180px, 94vw);
+}
+.confirm-dialog__title {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+}
+.confirm-dialog__message {
+  margin-bottom: 18px;
+  line-height: 1.45;
+  color: var(--app-text);
+}
+.confirm-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* FB-29 find bar — a small non-modal search popup floating in the top-right of the
+   editor pane (the pane is position:relative). Replaces OVE's toolbar magnifier; drives
+   OVE's search highlighting via the slice (findController.ts). Must NOT cover the
+   sequence, so it is compact and anchored to the corner. */
+.find-bar {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: var(--app-panel);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  /* Wider since 2026-09-27 (the window was too small); never wider than the pane. */
+  max-width: calc(100% - 12px);
+}
+.find-bar__input {
+  width: 340px;
+  min-width: 0;
+  flex: 1 1 340px;
+  font-size: 14px;
+}
+.find-bar__strand {
+  flex-shrink: 0;
+}
+.find-bar__active {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.find-bar__count {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--app-text);
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Our ONE status strip. Sized up modestly now that it is the only bottom bar
+   (author 2026-07-14: bigger than the original 0.8rem, but dialed back from 1.2). */
+.sv-status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 5px 18px;
+  background: var(--app-panel);
+  border-top: 1px solid var(--app-border);
+  font-size: 1rem;
+  color: var(--app-text);
+  font-variant-numeric: tabular-nums;
+}
+/* Total sequence length — pushed to the far right. */
+.sv-status__total {
+  margin-left: auto;
+  color: var(--app-text);
+  font-weight: 600;
+}
+/* Caret / selection position. */
+.sv-status__pos {
+  color: var(--app-muted);
+}
+.sv-status__muted {
+  color: var(--app-muted);
+}
+.sv-status__sep {
+  color: var(--app-border);
+}
+.sv-status__len {
+  color: var(--app-muted);
+}
+.sv-status__at {
+  color: #f59e0b;
+}
+.sv-status__gc {
+  color: #38bdf8;
+}
+.sv-status__pct {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* FB-16 (real request, 2026-07-15): the author has RED-GREEN colour-vision deficiency and
+   cannot separate OVE's default hydrophobicity amino-acid palette (nor tell start/stop from
+   the rest). So: render normal codons in ONE neutral colour, and make START codons (ATG =
+   Met "M") and STOP codons ("*") stand out on the BLUE–YELLOW axis — which is preserved
+   under red-green CVD — with an outline as a redundant (non-hue) "this is special" cue.
+   Never use red/green to encode meaning here. Slivers are <path class="<AA letter>"> inside
+   g.translationLayer; the inline hsl() fill is overridden with !important. */
+.veRowViewTranslationsContainer .translationLayer path {
+  fill: hsl(220, 12%, 76%) !important; /* normal codons: flat neutral, low salience */
+}
+.veRowViewTranslationsContainer .translationLayer path.M {
+  fill: hsl(208, 88%, 60%) !important; /* START (ATG/Met): blue */
+  stroke: #0a1c3d !important;
+  stroke-width: 1.1px !important;
+}
+.veRowViewTranslationsContainer .translationLayer path[class="*"] {
+  fill: hsl(44, 96%, 57%) !important; /* STOP: amber/yellow */
+  stroke: #4a2e00 !important;
+  stroke-width: 1.1px !important;
+}
+
+/* #52 — where two panels sit side by side (Sequence Map next to Circular Map, etc.) the divider
+   between them was a 2px hairline that ALSO stopped short of both ends: OVE ships
+   `height: 95%; margin-top: 33px` for the vertical splitter, so at the top and bottom of the
+   window nothing marked the boundary at all (partly hard to see). Now it runs the
+   full height, is wide enough to see AND to grab, and takes the focus accent while hovered or
+   dragged, so it reads as a handle rather than as a rendering seam. The `!important`s override
+   OVE's own rules for these exact selectors. */
+.reflex-layout.vertical > .reflex-splitter {
+  position: relative;
+  width: 6px !important;
+  height: 100% !important;
+  margin-top: 0 !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.34) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.34) !important;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.reflex-layout.horizontal > .reflex-splitter {
+  position: relative;
+  height: 6px !important;
+  width: 100% !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.34) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.34) !important;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+/* A centred grip, so the divider announces that it can be dragged (it always could — nothing
+   said so). */
+.reflex-layout > .reflex-splitter::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.reflex-layout.vertical > .reflex-splitter::after {
+  width: 2px;
+  height: 28px;
+}
+.reflex-layout.horizontal > .reflex-splitter::after {
+  width: 28px;
+  height: 2px;
+}
+.reflex-layout.vertical > .reflex-splitter:hover,
+.reflex-layout.vertical > .reflex-splitter.active,
+.reflex-layout.horizontal > .reflex-splitter:hover,
+.reflex-layout.horizontal > .reflex-splitter.active {
+  background: rgba(74, 144, 217, 0.5) !important;
+  border-color: #4a90d9 !important;
+}
+
+/* #52 (the actual request, clarified 2026-07-25): inside the SEQUENCE VIEW, one row — its bases,
+   its features, its translations, its ruler — ran into the next with nothing but 10px of empty
+   space between them, so on a busy construct it was genuinely hard to tell where a row ended and
+   which track belonged to which row. OVE renders a `.veRowItemSpacer` between rows and leaves it
+   blank; we draw a hairline through the MIDDLE of that gap (a gradient rather than a border, so the
+   line sits centred in the gap instead of hugging the next row) and give it a little more air.
+   Scoped to the row view so the custom circular/linear maps are untouched. */
+.veRowView .veRowItemSpacer {
+  height: 16px;
+  background: linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 7px,
+    rgba(255, 255, 255, 0.22) 7px,
+    rgba(255, 255, 255, 0.22) 8px,
+    rgba(0, 0, 0, 0.45) 8px,
+    rgba(0, 0, 0, 0.45) 9px,
+    transparent 9px,
+    transparent 100%
+  );
+}
+
+/* --- The help window (F1) -----------------------------------------------------------------
+   Two tables under one Overlay: the keyboard paths (which existed nowhere in the app before,
+   and for Find is the ONLY route — there is no menu bar, issue #28) and what each module acts
+   on. Sized to be read at a glance, not to be a manual. */
+.app-help {
+  width: min(920px, 94vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: #12151a;
+  color: #e8ecf2;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+.app-help__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.app-help__head > :last-child {
+  margin-left: auto;
+}
+/* Two columns while there is room, one when there is not; each scrolls on its own so a long
+   module list cannot push the shortcuts off the screen. */
+.app-help__body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 22px;
+  padding: 16px;
+  overflow: auto;
+}
+.app-help__section-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #9fb2c8;
+}
+.app-help__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.app-help__table td {
+  padding: 3px 8px 3px 0;
+  vertical-align: top;
+}
+.app-help__keys {
+  white-space: nowrap;
+  font-family: Menlo, Monaco, monospace;
+  font-size: 11.5px;
+  color: #cfe0f5;
+}
+.app-help__module {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* ONE LOOK FOR EVERY FIELD (2026-10-11). Blueprint's dark `.bp3-input` is a 30 %-alpha fill with an
+   inset shadow, which on this background is invisible: a first user did not recognise the enzyme
+   search in the manual digest as a field at all and scrolled the list instead, and the library
+   search had the same fault. One rule instead of a style per window, and !important because many
+   fields carried their own inline border; that is exactly the drift this replaces. Opt out with
+   `.field-bare` (text that is edited in place: the design title, a block's name on the canvas).
+   A select with chips (OVE's Type field, any Blueprint tag input) is ONE field: the frame goes on the
+   `.bp3-tag-input` container, never on the ghost input inside it, which otherwise sat as a dark box
+   over the chosen value (issue #159: "misc_feature" read as "ture"). */
+.bp3-dark input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not(.field-bare):not(.app-quickopen__heroinput):not(.bp3-input-ghost),
+.bp3-dark select:not(.field-bare),
+.bp3-dark textarea:not(.field-bare),
+.bp3-dark .bp3-input.bp3-tag-input {
+  background-color: var(--field-bg) !important;
+  color: var(--app-text) !important;
+  border: 1px solid var(--field-border) !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+.bp3-dark input:not([type='checkbox']):not([type='radio']):not(.field-bare):not(.bp3-input-ghost):focus,
+.bp3-dark select:not(.field-bare):focus,
+.bp3-dark textarea:not(.field-bare):focus,
+.bp3-dark .bp3-input.bp3-tag-input.bp3-active {
+  border-color: var(--field-border-focus) !important;
+  outline: none !important;
+}
+/* A field whose text cannot be used (`aria-invalid`, e.g. a Length bound that is not a number, 23.11.2026): a red frame of
+   double strength, in focus too. The selector repeats the chain of the one-look rule above so that it outranks it; the reason is the
+   field's tooltip, so the colour is not the only thing that says it. */
+.bp3-dark input[aria-invalid='true']:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not(.field-bare):not(.app-quickopen__heroinput):not(.bp3-input-ghost),
+.bp3-dark input[aria-invalid='true']:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not(.field-bare):not(.app-quickopen__heroinput):not(.bp3-input-ghost):focus {
+  border-color: var(--field-border-invalid) !important;
+  box-shadow: inset 0 0 0 1px var(--field-border-invalid) !important;
+}
+.bp3-dark input::placeholder,
+.bp3-dark textarea::placeholder {
+  color: var(--field-placeholder) !important;
+}
+/* A select shows that it opens. Blueprint's `.bp3-input` on a bare <select> draws no arrow, so the system choice of the Golden Gate window read as
+   a text field. One chevron for every select. */
+.bp3-dark select:not(.field-bare) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 24px !important;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23a7b3c2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 8px center !important;
+  background-size: 10px 6px !important;
+}
+/* A table row that does something when it is clicked (the fragment list of the Golden Gate window adds the part) shows that on hover and on
+   keyboard focus. A row that has done its work (is-picked) shows neither. */
+.pick-row:not(.is-picked) {
+  cursor: pointer;
+}
+.pick-row:not(.is-picked):hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.pick-row:focus-visible {
+  outline: 1px solid var(--field-border-focus);
+  outline-offset: -1px;
+}
+
+/* a module that is released but not finished (src/ui/WipBadge.tsx; which modules: `wip` in moduleCatalog.ts) */
+.wip-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid #e4a15c;
+  border-radius: 3px;
+  color: #e4a15c;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 15px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* ── EVERY BUTTON HAS ONE LOOK ────────────────────────────────────────────────
+   19.11.2026, on "Change plasmids", Feedback, the question mark and the module buttons of
+   the bar: nothing showed that they were buttons one can press. They were
+   Blueprint's `bp3-minimal`: no background and no edge until the pointer is over them, and the bar
+   alone had three looks side by side (File and Save filled, Translation darker, the rest bare). The
+   choice from five looks rendered in the same build (dev/harness/ui-review-button-look-variants.mjs)
+   was the one that is no new look at all: "D", like File and Save.
+
+   So `bp3-minimal` has NO look of its own in this app: a minimal button is drawn as Blueprint's
+   ordinary dark button. Set once, here, like the fields ("EVERY FIELD HAS ONE LOOK"), with
+   !important because the minimal rules it replaces are more specific. What keeps its own look: a
+   button with an intent (blue is the main action, a project rule) and the close cross of a
+   Blueprint dialog. A new button needs nothing: with or without `bp3-minimal` it looks the same. */
+.bp3-dark .bp3-button.bp3-minimal:not([class*='bp3-intent-']):not(.bp3-dialog-close-button) {
+  background-color: var(--button-bg) !important;
+  background-image: var(--button-sheen) !important;
+  box-shadow: var(--button-edge) !important;
+  color: var(--button-text) !important;
+}
+.bp3-dark .bp3-button.bp3-minimal:not([class*='bp3-intent-']):not(.bp3-dialog-close-button):hover {
+  background-color: var(--button-bg-hover) !important;
+}
+.bp3-dark .bp3-button.bp3-minimal:not([class*='bp3-intent-']):not(.bp3-dialog-close-button):active,
+.bp3-dark .bp3-button.bp3-minimal.bp3-active:not([class*='bp3-intent-']):not(.bp3-dialog-close-button) {
+  background-color: var(--button-bg-active) !important;
+  background-image: none !important;
+  box-shadow: var(--button-edge-active) !important;
+}
+.bp3-dark .bp3-button.bp3-minimal:not([class*='bp3-intent-']):not(.bp3-dialog-close-button):disabled,
+.bp3-dark .bp3-button.bp3-minimal.bp3-disabled:not([class*='bp3-intent-']):not(.bp3-dialog-close-button) {
+  background-color: rgba(57, 75, 89, 0.5) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: rgba(167, 182, 194, 0.6) !important;
+}

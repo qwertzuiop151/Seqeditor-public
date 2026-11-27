@@ -1,0 +1,15 @@
+{
+  "name": "@teselagen/ove",
+  "version": "0.8.42-seqeditor.1",
+  "description": "SeqEditor's fork of Open Vector Editor 0.8.42 (TeselaGen, MIT): the published ES bundle with SeqEditor's patches applied, maintained in this repository. See FORK.md.",
+  "type": "module",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.es.js"
+    },
+    "./*": "./*"
+  },
+  "sideEffects": ["*.css"]
+}

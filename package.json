@@ -1,0 +1,79 @@
+{
+  "name": "seqeditor",
+  "private": true,
+  "version": "2.16.109",
+  "license": "MIT",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "verify-single-react": "node scripts/verify-single-react.mjs",
+    "test": "vitest run",
+    "electron": "electron .",
+    "electron:build": "npm run build && electron-builder",
+    "postinstall": "patch-package"
+  },
+  "dependencies": {
+    "@blueprintjs/core": "3.54.0",
+    "@blueprintjs/datetime": "3.24.1",
+    "@blueprintjs/icons": "3.33.0",
+    "@blueprintjs/select": "3.18.11",
+    "@teselagen/bio-parsers": "^0.4.38",
+    "@teselagen/ove": "file:vendor/ove",
+    "@teselagen/range-utils": "0.3.20",
+    "@teselagen/sequence-utils": "0.3.42",
+    "@teselagen/ui": "^0.10.24",
+    "fflate": "^0.8.3",
+    "file-saver": "2.0.5",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-redux": "^8.1.3",
+    "redux": "^4.2.1",
+    "redux-form": "^8.3.10",
+    "redux-thunk": "^2.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.2",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@types/redux-form": "^8.3.11",
+    "@vitejs/plugin-react": "^6.0.3",
+    "electron": "^43.1.0",
+    "electron-builder": "^26.15.3",
+    "oxlint": "^1.71.0",
+    "patch-package": "^8.0.1",
+    "postinstall-postinstall": "^2.1.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.1",
+    "vitest": "^4.1.10"
+  },
+  "overrides": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "build": {
+    "appId": "de.seqeditor.app",
+    "productName": "SeqEditor",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "portable"
+      ]
+    },
+    "portable": {
+      "artifactName": "SeqEditor-portable.exe",
+      "useZip": true,
+      "unpackDirName": true
+    }
+  }
+}

@@ -1,0 +1,205 @@
+/* Scoped styles for the discoverable Enzymes panel (BL-06). Kept co-located so
+   the feature stays self-contained and does not touch shared chrome CSS.
+   The backdrop is now the shared <Overlay variant="top"> (Section D). */
+
+.enzyme-panel {
+  background: #30404d;
+  color: #f5f8fa;
+  width: min(560px, 100%);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(16, 22, 26, 0.4), 0 8px 24px rgba(16, 22, 26, 0.5);
+  overflow: hidden;
+}
+
+.enzyme-panel__header,
+.enzyme-panel__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: #293742;
+}
+
+.enzyme-panel__header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.enzyme-panel__footer {
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.enzyme-panel__body {
+  padding: 12px 16px;
+  overflow-y: auto;
+}
+
+.enzyme-panel__body section {
+  padding: 8px 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.enzyme-panel__body section:last-of-type {
+  border-bottom: none;
+}
+
+.enzyme-panel__body h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.enzyme-panel__hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  opacity: 0.65;
+  line-height: 1.4;
+}
+
+.enzyme-panel__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.enzyme-panel__row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.enzyme-panel__row .bp3-input {
+  flex: 1;
+}
+
+.enzyme-panel__textarea {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+/* ── searchable enzyme checklist (author request 2026-07-12) ───────────────── */
+
+.enzyme-panel__groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 4px 0 10px;
+}
+
+.enzyme-panel__group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 3px 8px;
+  background: #394b59;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.enzyme-panel__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.enzyme-panel__search {
+  flex: 1;
+}
+
+.enzyme-panel__count {
+  font-size: 12px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.enzyme-panel__list {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  padding: 4px 0;
+  /* FB-35: single column so the ~267-enzyme list scrolls VERTICALLY and the
+     selected-first ordering reads top-to-bottom (columns scattered the selected
+     group across two flows). */
+}
+
+.enzyme-panel__listrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  break-inside: avoid;
+}
+
+.enzyme-panel__listrow:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.enzyme-panel__empty {
+  padding: 12px;
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.enzyme-panel__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.enzyme-panel__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #394b59;
+  border-radius: 3px;
+  padding: 2px 4px 2px 8px;
+  font-size: 12px;
+}
+
+.enzyme-panel__status {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: #202b33;
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* FB-6a: narrow cut-offset inputs in the Add-custom-enzyme form. */
+.enzyme-panel__offset {
+  width: 90px;
+  flex: 0 0 auto;
+}
+
+/* FB-6c: per-enzyme cut-site count + labelled custom-enzyme offset fields. */
+.enzyme-panel__cutcount { opacity: 0.55; font-variant-numeric: tabular-nums; }
+.enzyme-panel__field { display: flex; flex-direction: column; gap: 3px; }
+.enzyme-panel__fieldlabel { font-size: 11px; opacity: 0.6; white-space: nowrap; }
+
+.enzyme-panel__only-cutters {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  opacity: 0.8;
+  margin: 2px 0 6px;
+}

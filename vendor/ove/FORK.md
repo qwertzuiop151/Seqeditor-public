@@ -1,0 +1,38 @@
+# SeqEditor's fork of Open Vector Editor (OVE)
+
+This folder is the editor engine of SeqEditor: **Open Vector Editor 0.8.42** by TeselaGen Biotechnology Inc. (https://github.com/TeselaGen/tg-oss, MIT License), forked on 2026-10-26 and maintained here as source.
+
+## Why a fork
+
+Until v2.15.5 OVE was an npm dependency with a 1387-line `patch-package` patch on top (45 marked interventions: hidden size and count thresholds removed, focus-dependent dialogs fixed, per-editor selector cache, cut sites on row boundaries, and more). On 2026-10-26 it was decided to stop depending on the package: keep the good parts and throw out the bad ones. A first attempt rebuilt the editor from scratch around OVE's row renderer. It looked identical in the Sequence Map but not in the right-click menus, dialogs or Properties, and it behaved differently, for example a right-click did not select. His requirement was "dass man als Nutzer überhaupt nicht merkt, dass wir den Motor gewechselt haben" ("that a user does not notice at all that we changed the engine") and "1:1 eine Kopie … wir haben doch den Source Code" ("a 1:1 copy … we do have the source code"). A fork meets that requirement by construction: it is the same code.
+
+## What is in here
+
+- `index.es.js`: the published ES bundle of @teselagen/ove 0.8.42 with `patches/@teselagen+ove+0.8.42.patch` (the last version of the patch, git history up to v2.15.5) applied. All `SeqEditor patch` / `SEQEDITOR PATCH` comments in it mark our changes. From now on, changes are made HERE, directly, with the same kind of comment. There is no patch file any more.
+- `html2canvas.esm-*.js`: the chunk the bundle imports dynamically (unchanged).
+- `ove.css`: unchanged.
+- `*.d.ts`: the package's type declarations (unchanged).
+- Not taken over: `index.cjs.js` and `index.umd.js` (the app imports only the ES build).
+
+The bundle inlines its own copies of `@teselagen/sequence-utils`, `@teselagen/range-utils`, `@teselagen/ui`, `bio-parsers` and the rest. It imports only Blueprint (core, select, datetime), React, react-dom, redux, react-redux and redux-form from outside, and those are direct dependencies of the app (`package.json`).
+
+## How it is wired
+
+The app's `package.json` has `"@teselagen/ove": "file:vendor/ove"`, so every `import … from '@teselagen/ove'` and `@teselagen/ove/ove.css` resolves here, and `node_modules/@teselagen/ove` is a link to this folder. Tests that read `node_modules/@teselagen/ove/index.es.js` read this file.
+
+## Changes after the fork
+
+- 2026-11-24, issue #215 (Ctrl+Z after showing an enzyme took back the sequence edit before it), test `src/ove/oveUndoableCutsiteFilter.test.ts`: `seqEditorUndoableCutsiteFilter` in `vectorEditorMiddleware`. A `FILTERED_RESTRICTION_ENZYMES_UPDATE` marked `meta.seqEditorUndoable` (the app's `applyFilter`, i.e. the user's ticks) that changes the shown set pushes an undo entry `{ seqEditorFilterOnly, filteredRestrictionEnzymes }`; undo/redo of such an entry restores only the filter (no sequence update, no `VE_SEQUENCE_CHANGED`, selection untouched). Undo with an empty stack does nothing instead of throwing.
+- 2026-11-23, issue #211 (the status-strip Circular / Linear switch removed; Properties is the place), test `src/ove/oveCircularLinearUndoable.test.ts`: `updateCircular` sends the topology change with `batchUndoEnd` only after a truncation (which opens the batch); on its own it carries no batch flag. Before, a change without annotations across the origin made no undo entry, and Ctrl+Z did not bring the ring back.
+- 2026-11-23, issue #210 (background maps jumped when a feature was named in the front window), test `src/ove/oveDialogPreviewOnlyInItsEditor.test.ts`: in `mapStateToProps` an editor turns the global annotation-dialog form values into its preview selection only when `dialogHolder.editorName` names that editor. Before, while no dialog editor was named (hideDialog forgets it before the form is destroyed), every editor previewed and its row view scrolled to the annotation.
+- 2026-11-22, no Parts, test `src/ove/oveNoParts.test.ts`: `initialSupportedTypes.parts` is `false`. The app does not work with Parts (nobody uses them; 0 of 181 corpus files hold one). OVE then hides "New Part" and "Make a Part from Feature" and draws no Parts track; `sequenceData.parts` of a file that brings Parts is untouched and written back on save (`src/io/preserveSourceText.parts.test.ts`).
+Changes made directly in this folder after 2026-10-26 are listed here, newest first:
+
+- 2026-11-02, rename in a read-only view, test `src/editor/renameOnlyAnnotation.test.ts`: the Edit Feature dialog greyed out every field, Name included, in a read-only editor (the junction lines of Custom cloning), so the name of a primer bar could not be changed. Now the dialog asks `window.__seqEditorRenameOnlyAnnotation(initialValues)` (only while read-only, `src/editor/renameOnlyAnnotation.ts`); with an offer the Name field and Save are live, everything else stays greyed out, and Save hands the new name to the host instead of writing the annotation. No offer: unchanged.
+- 2026-11-02, Ctrl+B did nothing and said nothing ("Rotate to caret"), test `src/ove/oveRotateHotkeyExplains.test.ts`: the command is blocked on a linear construct and while a range is marked (no caret), and the reason was only ever a menu tooltip. Now (a) `rotateToCaretPosition` words its reasons for the user ("Only a circular construct can be rotated to the caret", "Place the caret first: the origin moves to the caret") and checks circular BEFORE the caret (placing a caret does not help on a linear construct), (b) a command can set `hotkeyExplainsWhenDisabled`, which `genericCommandFactory` keeps and `getCommandHotkeyHandlers` honours: the pressed key shows the reason as a warning toast. Only this command opts in.
+- 2026-11-02, issue #185 (Delete deleted like Backspace), test `src/ove/oveDeleteKeyDeletesRight.test.ts`: `["backspace", "del"]` shared one handler, so Delete removed the base LEFT of the caret. Now `del` has its own handler `handleDnaDeleteForward` and `_tgDeleteN(count, forward)` takes the bases RIGHT of the caret (never past the end; a marked range goes in the first press, as with Backspace). The held-key batching is shared, with its own pending kind `delf`; typing and Backspace flush a pending forward delete first.
+- 2026-10-26, the four findings of the OVE audit (`.planning/BACKLOG.md`, "ERGEBNIS OVE-Pruefung"), test `src/ove/oveAuditFindingsF2toF5.test.ts`:
+  - F2 `seqEditorBasesFromPastedText` + `handlePaste`: pasted text drops a FASTA header line, white space and digits. Any other character than an IUPAC DNA letter refuses the paste and names that character. Before, the header's IUPAC letters were pasted as bases.
+  - F3 annotation dialog submit: the colour stays unless the type or the strand changes. Then it is the app's colour (`window.__seqEditorAnnotationColor`, `src/editor/appearance.ts`). It used to be `getFeatureToColorMap[type]`, a function indexed like an object, which reset every feature's colour.
+  - F4 `seqEditorWarnAnnotationsOutOfRange` in `updateEditor`: annotations outside the sequence are named in a warning. They are still clamped, but no longer silently. This covers data that reaches the editor without the parser. A FILE is moved earlier, by bio-parsers' own tidy-up, and the app names those annotations in its open path (`src/io/parseSequenceFile.ts` `annotationsMovedOnOpen`, `src/io/openFile.ts`). That happens in 2 of 181 GenBank files here (`dev/gb-fidelity/clamped-coordinates-census.mjs`).
+  - F5 `translationsSelector` and `tidyUpSequenceData`: /codon_start shortens a minus-strand translation at its end (its 5' end). It used to shorten at the start.

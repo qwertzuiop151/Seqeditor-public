@@ -1,0 +1,181 @@
+// The pure rules of the PCR window (2026-11-19): ONE module for what "PCR specificity check" and "Find PCR primers"
+// were two modules for (it makes sense to integrate both into one module). A PCR is template x
+// primers -> products. The template, the oligo tables, the 3' match and the topology are the same for both questions;
+// what differs is where the primers come from: suggested from the oligo tables for a selected region, newly designed for exactly that
+// region (issue #208, 2026-11-20), or chosen by hand.
+// The same shape as the Digest window (digest/digestWorkbench.ts).
+//
+// No React here, so the rules are tested without mounting anything.
+import { normalizeSeq, uniquePrimerNames, type PcrPrimer } from './inSilicoPcr'
+import { withOligoTail } from './mapPrimerTail'
+import type { ParsedPrimer } from './parsePrimers'
+import { pairPrimers, type RegionPair, type RegionPrimerOptions } from './primersForRegion'
+import type { MatchMode } from '../../io/oligoMatch'
+
+/** Where the primers of the shown PCR come from. */
+export type PrimerSource = 'suggested' | 'design' | 'manual'
+
+/**
+ * The bounds of the two number fields of the window. They stand here, not in the components, so that the field and the test of
+ * its typing read the same numbers (review finding pcr1-05 / pcr1-07: both fields forced every keystroke into their bounds).
+ * The 3' match floor of 10 is explained at the field (PcrMatchControl.tsx).
+ */
+export const PRODUCT_UP_TO_MIN = 100
+export { MATCH_K_MIN } from './inSilicoPcr' // the floor is the engine's too (a primer below it is not analysed), so it is defined there
+export const MATCH_K_MAX = 20
+
+/**
+ * The options of the search for suggested pairs. The header's exact 3' match drives the LIST as well as the PCR check of each pair: the list used to ask for a hidden
+ * 3' anchor of 15 nt (the matcher's default) while the check followed the header, so a pair was listed that its own check did not find at k = 17..20, and an oligo that
+ * anneals with 12..14 nt, which the check at k = 12 finds, was never listed (review findings pcr1-09 / pcr2-01).
+ */
+export function pairSearchOptions(k: number, mode: MatchMode, maxProduct: number): RegionPrimerOptions {
+  return { mode, minAnchor: k, maxProduct }
+}
+
+/**
+ * The view the window opens on. Primers handed over by the launching gesture (a primer's context menu, a PCR of a
+ * cloning plan) ARE the reaction, so the window opens on them. Otherwise a region that was selected is the question
+ * "which primers amplify this", and without one only chosen primers can be simulated.
+ */
+export function initialPrimerSource(hasRegion: boolean, hasSeedPrimers: boolean): PrimerSource {
+  if (hasSeedPrimers) return 'manual'
+  return hasRegion ? 'suggested' : 'manual'
+}
+
+/**
+ * A suggested pair as the primers of a reaction, to be simulated and changed by hand. An oligo that carries
+ * several names in the tables (a re-ordered oligo) keeps all of them in its name, as the pair's row shows it; a pair of ONE oligo is one primer.
+ * The names and the primers are those the Suggested view simulates the pair under (`pairPrimers`).
+ */
+export function primersOfPair(pair: Pick<RegionPair, 'fwd' | 'rev'>): PcrPrimer[] {
+  return pairPrimers(pair)
+}
+
+/**
+ * Names for the primers of a typed or pasted entry that came without one. A bare sequence is called "P1", "P2", ... by `parsePrimers`, which marks the names it
+ * gave itself (`autoNamed`); in the reaction such a primer becomes "Primer N", N the lowest number that no primer of the reaction (nor an earlier one of this
+ * entry) carries. A name the user wrote stays as written, also one of the shape "P2" (review finding pcr1-13: the shape alone was the test, so "P2 <sequence>"
+ * and ">P2" came out as "Primer 1"). It was a counter that started at 0 each time the Manual view was opened and never looked at the reaction, so a sequence
+ * typed after the "Primer 1" and "Primer 2" of a cloning plan was called "Primer 1" again (review finding pcr2-02).
+ * A sequence without a name is identified by its bases alone: one that the reaction holds already (under whatever name), or that the entry holds twice, is no
+ * new primer and is left out, where it would have become a second "Primer N" of the same bases.
+ */
+export function nameTypedPrimers(typed: readonly ParsedPrimer[], inReaction: readonly PcrPrimer[]): PcrPrimer[] {
+  const taken = new Set(inReaction.map((p) => p.name))
+  const basesHeld = new Set(inReaction.map((p) => normalizeSeq(p.sequence)))
+  let n = 0
+  const out: PcrPrimer[] = []
+  for (const { autoNamed, ...p } of typed) {
+    if (!autoNamed) {
+      out.push(p)
+      continue
+    }
+    const bases = normalizeSeq(p.sequence)
+    if (basesHeld.has(bases)) continue
+    basesHeld.add(bases)
+    do n++
+    while (taken.has(`Primer ${n}`))
+    const name = `Primer ${n}`
+    taken.add(name)
+    out.push({ ...p, name })
+  }
+  return out
+}
+
+/**
+ * The most primers one reaction holds: the products of a PCR are every forward site paired with every reverse site, so the work grows with the square of the
+ * primers. The live search of the oligo tables is how a larger set is brought under it.
+ */
+export const MAX_REACTION_PRIMERS = 400
+
+/** The key under which two entries of a reaction are ONE primer: its name and its bases, whatever the case, the spacing or the 5'-...-3' notation of the cell it came from. */
+export const primerKey = (p: PcrPrimer): string => `${p.name.trim().toUpperCase()} ${normalizeSeq(p.sequence)}`
+
+/** How many bases the primer has, as the PCR simulates it: the cell of a table may carry notation and spaces ("5'-...-3'", blocks), which are no bases. */
+export const primerLength = (p: PcrPrimer): number => normalizeSeq(p.sequence).length
+
+export interface ReactionAdd {
+  /** The reaction after the add: the same entries when nothing went in. */
+  next: PcrPrimer[]
+  /** The new primers that went in. */
+  added: PcrPrimer[]
+  /** The new primers that did NOT go in because the reaction would hold more than the cap. All or none: the first part of a list is never taken and the rest dropped. */
+  refused: PcrPrimer[]
+}
+
+/**
+ * Add primers to a reaction. A primer that is already in it, or that the list holds twice (a pasted block with one record twice), is added once: the same oligo twice
+ * doubled every site and product of the PCR. When the new primers do not all fit under `cap` NONE is added and `refused` names them, where the cut used to take the
+ * first ones that fit and drop the rest without a word (review findings pcr1-08 / pcr2-08).
+ */
+export function addToReaction(current: readonly PcrPrimer[], incoming: readonly PcrPrimer[], cap = MAX_REACTION_PRIMERS): ReactionAdd {
+  const held = new Set(current.map(primerKey))
+  const fresh: PcrPrimer[] = []
+  for (const p of incoming) {
+    const key = primerKey(p)
+    if (held.has(key)) continue
+    held.add(key)
+    fresh.push(p)
+  }
+  if (current.length + fresh.length > cap) return { next: [...current], added: [], refused: fresh }
+  return { next: [...current, ...fresh], added: fresh, refused: [] }
+}
+
+/** Why `count` more primers cannot go into a reaction that holds `held`, or null when they can (what a disabled "add" says in its tooltip). */
+export function whyNotAdded(held: number, count: number, cap = MAX_REACTION_PRIMERS): string | null {
+  if (held + count <= cap) return null
+  return `The reaction holds at most ${cap} primers. It holds ${held}; ${count} more would exceed that.`
+}
+
+/** One primer of the reaction as it is listed and simulated, the entries of `selected` it stands for, and its `primerKey` before two of one name were told apart. */
+export interface ReactionEntry {
+  primer: PcrPrimer
+  sources: PcrPrimer[]
+  key: string
+}
+
+/**
+ * The reaction as it is simulated AND listed. A primer picked from the map holds only its binding bases and is completed from the oligo table by name (issue #142,
+ * mapPrimerTail.ts), live, so a table loaded later still completes it; after that it can be the very primer the table already gave (the same name over the same
+ * bases), and such entries are ONE primer: two of them doubled its sites and products (review finding pcr2-07). Two different primers under one name are told apart by name
+ * (inSilicoPcr keys its result by name, `uniquePrimerNames`).
+ */
+export function reactionOf(selected: readonly PcrPrimer[], fromMap: ReadonlySet<string>, tableOligos: ReadonlyArray<{ name: string; sequence: string }>): ReactionEntry[] {
+  const byKey = new Map<string, ReactionEntry>()
+  for (const p of selected) {
+    const primer = fromMap.has(p.name) ? withOligoTail(p, tableOligos) : p
+    const key = primerKey(primer)
+    const held = byKey.get(key)
+    if (held) held.sources.push(p)
+    else byKey.set(key, { primer, sources: [p], key })
+  }
+  const entries = [...byKey.values()]
+  const named = uniquePrimerNames(entries.map((e) => e.primer))
+  return entries.map((e, i) => ({ ...e, primer: named[i] }))
+}
+
+/**
+ * How many products the result draws, as gel lanes AND table rows. Every forward site pairs with every reverse site, so 400 primers that bind make some 40,000
+ * products, all drawn in one synchronous render (23 MB of markup, a gel 3.8 million px wide: review finding pcr1-06). The SHORTEST ones are drawn: a short product is
+ * the one that out-competes the intended one, which is what the window is for. Nothing is dropped from the RESULT: `amplicons` holds every product, the heading
+ * counts them all, and its tooltip says how many are drawn.
+ */
+export const MAX_PRODUCTS_DRAWN = 500
+
+/** The products that are drawn, shortest first (see MAX_PRODUCTS_DRAWN); `total` is the number of products the PCR made. */
+export function productsDrawn<T extends { length: number }>(amplicons: readonly T[], limit = MAX_PRODUCTS_DRAWN): { drawn: T[]; total: number } {
+  const drawn = [...amplicons].sort((a, b) => a.length - b.length).slice(0, limit)
+  return { drawn, total: amplicons.length }
+}
+
+/** The region as it was handed over, if it is a range of the template (0-based inclusive; start > end spans the origin). */
+export function validRegion(region: { start?: unknown; end?: unknown } | null | undefined, templateLength: number): { start: number; end: number } | null {
+  if (!region) return null
+  const { start, end } = region
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return null
+  const s = start as number
+  const e = end as number
+  if (s < 0 || e < 0 || s >= templateLength || e >= templateLength) return null
+  return { start: s, end: e }
+}

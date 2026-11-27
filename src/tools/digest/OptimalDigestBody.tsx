@@ -1,0 +1,138 @@
+// The ranked digests of ONE plasmid: the gel of the shortlist and its table.
+//
+// The result part of the former Optimal digest window, shown by the Digest window for one plasmid
+// (issue #206, 2026-11-19). The window around it supplies the header, the topology and the settings;
+// this part owns only which row the gel shows.
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useUniverseCutsitesReady } from '../../enzymes/universeCutsites'
+import CutsitesPending from '../../enzymes/CutsitesPending'
+import { cutPositionsByEnzyme, type DigestCombo, type DigestOptions, type DigestResult } from './digestModel'
+import type { DigestJob } from './digestJob'
+import { useDigestJob } from './useDigestJob'
+import { fastDigestEnzymeDefs } from './fastDigestSet'
+import VirtualGel, { type GelLane } from './VirtualGel'
+import { bandsLargestFirst } from './gelModel'
+import { MethylationBadges } from '../../enzymes/MethylationBadge'
+import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
+import { toolBody, toolTable, toolTh, toolTd } from '../toolWindowStyles'
+
+/** The plan for one construct, or null while its cut sites are still being read in the background
+ *  (issue #150: the window is up with its settings and a spinner instead of freezing on a genome),
+ *  and while a large search over the enzyme combinations is still running (`useDigestJob.ts`). */
+export function useOptimalDigestPlan(sequence: string, circular: boolean, opts: DigestOptions): DigestResult | null {
+  const cutsReady = useUniverseCutsitesReady(sequence, circular)
+  // The cut positions come from the shared cut-site cache and are read here; the search over the
+  // combinations is the job, which runs at once when small and in a worker when large.
+  const positions = useMemo(() => (cutsReady ? cutPositionsByEnzyme(sequence, circular, fastDigestEnzymeDefs()) : null), [cutsReady, sequence, circular])
+  const seqLen = sequence.length
+  const job = useMemo<DigestJob | null>(() => (positions ? { kind: 'plan', positions, seqLen, circular, opts } : null), [positions, seqLen, circular, opts])
+  const combos = useDigestJob<DigestCombo[]>(job)
+  return useMemo(
+    () => (positions && combos ? { seqLen, combos, cutters: Object.keys(positions).filter((e) => positions[e].length > 0) } : null),
+    [positions, combos, seqLen],
+  )
+}
+
+export default function OptimalDigestBody({
+  planned,
+  onOpenInManual,
+}: {
+  planned: DigestResult | null
+  /** Offered on a row shown alone: take its enzymes into a digest that can be changed by hand. */
+  onOpenInManual?: (enzymes: string[]) => void
+}) {
+  // Which combination the gel shows: null = all of them (the default — the whole shortlist side by
+  // side is what makes it a shortlist), a number = that one alone. Issue #98: with ten lanes the
+  // ladder sits at the far left, so reading combination 9 against it means measuring across the
+  // whole gel. Clicking a row puts that lane next to the ladder; clicking it again returns to all.
+  const [sel, setSel] = useState<number | null>(null)
+  // A fresh plan re-ranks the list, so combination 7 is no longer the same digest. Drop back to all.
+  useEffect(() => setSel(null), [planned])
+
+  if (!planned) return <CutsitesPending />
+  const result = planned
+  if (result.combos.length === 0) return <div style={{ opacity: 0.6, padding: 16 }}>No digest meets these settings.</div>
+  const selIdx = sel !== null && sel < result.combos.length ? sel : null
+
+  // The lane label carries the KIT NUMBER, because that label is what you read while picking the
+  // tube off the shelf (2026-07-28). VirtualGel wraps a long label onto several lines.
+  const laneOf = (c: (typeof result.combos)[number]): GelLane => ({
+    label: c.enzymes.map(enzymeNameWithKitNumber).join(' + '),
+    fragments: c.fragments,
+  })
+  const lanes: GelLane[] = selIdx === null ? result.combos.map(laneOf) : [laneOf(result.combos[selIdx])]
+
+  return (
+    <div style={body} data-fit-scroll>
+      <div style={gelHead}>
+        <span style={{ fontSize: 13, fontWeight: 600 }}>
+          {selIdx === null
+            ? `Gel: all ${result.combos.length} combinations`
+            : `Gel #${selIdx + 1}: ${result.combos[selIdx].enzymes.map(enzymeNameWithKitNumber).join(' + ')}`}
+        </span>
+        {selIdx !== null && (
+          <button type="button" className="bp3-button bp3-minimal bp3-small" onClick={() => setSel(null)}>
+            Show all
+          </button>
+        )}
+        {selIdx !== null && onOpenInManual && (
+          <button
+            type="button"
+            className="bp3-button bp3-small"
+            title="Shows this digest under Manual, where enzymes can be added or removed"
+            onClick={() => onOpenInManual(result.combos[selIdx].enzymes)}
+          >
+            Open in Manual
+          </button>
+        )}
+        {/* The one instruction this view has, where the eye is — it stood under the table, off
+            screen (UX review 09.10., S3-11). */}
+        <span style={{ fontSize: 12, opacity: 0.6, marginLeft: 'auto' }}>Click a row to show that digest alone.</span>
+      </div>
+      <VirtualGel lanes={lanes} seqLen={result.seqLen} />
+      <table style={table}>
+        <thead>
+          <tr>
+            <th style={th}></th>
+            <th style={th}>#</th>
+            <th style={th}>Enzymes</th>
+            <th style={th}>Bands</th>
+            <th style={th}>Fragment sizes (bp)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.combos.map((c, i) => (
+            <tr
+              key={c.enzymes.join('+')}
+              onClick={() => setSel(i === selIdx ? null : i)}
+              tabIndex={0}
+              aria-selected={i === selIdx}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(i === selIdx ? null : i) } }}
+              title={i === selIdx ? 'Show all combinations' : 'Show this combination alone'}
+              style={{ cursor: 'pointer', background: i === selIdx ? 'rgba(74,144,217,0.28)' : 'transparent' }}
+            >
+              <td style={{ ...td, color: '#4a90d9', fontWeight: 700 }}>{i === selIdx ? '▶' : ''}</td>
+              <td style={td}>{i + 1}</td>
+              <td style={{ ...td, fontWeight: 600 }}>
+                {c.enzymes.map(enzymeNameWithKitNumber).join(' + ')}
+                {/* A recommended combination can contain an enzyme that will not cut
+                    plasmid from a standard dam+ strain — say so where the recommendation is. */}
+                <MethylationBadges enzymes={c.enzymes} />
+              </td>
+              <td style={td}>{c.n}</td>
+              <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{bandsLargestFirst(c.fragments).join(', ')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// Shared tool-window chrome (../toolWindowStyles) — this view uses it unchanged.
+const body = toolBody
+const table = toolTable
+const th = toolTh
+const td = toolTd
+// The line above the gel: what it is showing, and the way back to all of it (issue #98).
+const gelHead: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, marginBottom: -4 }

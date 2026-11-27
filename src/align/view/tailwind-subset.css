@@ -1,0 +1,150 @@
+/* The Tailwind utilities the ported alignment components use — hand-written, so that porting
+ * SeqAligner's view does NOT drag Tailwind into this app.
+ *
+ * That was the whole worry about this port on the styling side, and this file is its answer: 110
+ * rules for four components, no build step, no dependency, no global reset. Every rule is scoped
+ * under `.align-view`, so nothing here can reach the app's own chrome — Tailwind's preflight
+ * (which would fight OVE/Blueprint) is deliberately absent.
+ *
+ * Values are Tailwind v3 defaults (slate palette, 0.25rem spacing scale), because that is what the
+ * components were written against. If a component starts using a class, its rule has to be added
+ * here by hand; there is no generator that would notice for you.
+ */
+
+.align-view,
+.align-view * {
+  box-sizing: border-box;
+}
+.align-view button {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.align-view input[type='range'],
+.align-view input[type='checkbox'] {
+  cursor: pointer;
+}
+
+/* layout */
+.align-view .flex { display: flex; }
+.align-view .inline-block { display: inline-block; }
+.align-view .flex-col { flex-direction: column; }
+.align-view .flex-1 { flex: 1 1 0%; }
+.align-view .shrink-0 { flex-shrink: 0; }
+.align-view .items-center { align-items: center; }
+.align-view .justify-center { justify-content: center; }
+.align-view .relative { position: relative; }
+.align-view .h-full { height: 100%; }
+.align-view .min-h-0 { min-height: 0; }
+.align-view .min-w-0 { min-width: 0; }
+.align-view .min-w-\[160px\] { min-width: 160px; }
+.align-view .min-w-\[180px\] { min-width: 180px; }
+.align-view .max-w-\[220px\] { max-width: 220px; }
+.align-view .max-w-\[300px\] { max-width: 300px; }
+.align-view .w-4 { width: 1rem; }
+.align-view .w-5 { width: 1.25rem; }
+.align-view .w-20 { width: 5rem; }
+.align-view .h-3 { height: 0.75rem; }
+.align-view .h-5 { height: 1.25rem; }
+.align-view .overflow-hidden { overflow: hidden; }
+.align-view .overflow-auto { overflow: auto; }
+.align-view .overflow-x-auto { overflow-x: auto; }
+
+/* gaps + spacing */
+.align-view .gap-0\.5 { gap: 0.125rem; }
+.align-view .gap-1 { gap: 0.25rem; }
+.align-view .gap-1\.5 { gap: 0.375rem; }
+.align-view .gap-2 { gap: 0.5rem; }
+.align-view .gap-3 { gap: 0.75rem; }
+.align-view .gap-4 { gap: 1rem; }
+.align-view .px-0\.5 { padding-left: 0.125rem; padding-right: 0.125rem; }
+.align-view .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
+.align-view .px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
+.align-view .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+.align-view .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+.align-view .px-4 { padding-left: 1rem; padding-right: 1rem; }
+.align-view .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+.align-view .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.align-view .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.align-view .mb-1 { margin-bottom: 0.25rem; }
+.align-view .mb-1\.5 { margin-bottom: 0.375rem; }
+.align-view .ml-1 { margin-left: 0.25rem; }
+.align-view .-ml-1 { margin-left: -0.25rem; }
+.align-view .ml-1\.5 { margin-left: 0.375rem; }
+.align-view .ml-2 { margin-left: 0.5rem; }
+.align-view .ml-3 { margin-left: 0.75rem; }
+.align-view .mx-1 { margin-left: 0.25rem; margin-right: 0.25rem; }
+.align-view .last\:mb-0:last-child { margin-bottom: 0; }
+
+/* type */
+.align-view .text-\[10px\] { font-size: 10px; }
+.align-view .text-\[11px\] { font-size: 11px; }
+.align-view .text-xs { font-size: 0.75rem; line-height: 1rem; }
+.align-view .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+.align-view .text-xl { font-size: 1.25rem; line-height: 1.75rem; }
+.align-view .font-medium { font-weight: 500; }
+.align-view .font-semibold { font-weight: 600; }
+.align-view .font-bold { font-weight: 700; }
+.align-view .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.align-view .leading-none { line-height: 1; }
+.align-view .tracking-widest { letter-spacing: 0.1em; }
+.align-view .uppercase { text-transform: uppercase; }
+.align-view .truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.align-view .select-none { user-select: none; }
+.align-view .cursor-pointer { cursor: pointer; }
+
+/* colour — Tailwind v3 slate + accents */
+.align-view .text-white { color: #fff; }
+.align-view .text-slate-200 { color: #e2e8f0; }
+.align-view .text-slate-300 { color: #cbd5e1; }
+.align-view .text-slate-400 { color: #94a3b8; }
+.align-view .text-slate-500 { color: #64748b; }
+.align-view .text-slate-600 { color: #475569; }
+.align-view .text-orange-300 { color: #fdba74; }
+.align-view .bg-slate-700 { background-color: #334155; }
+.align-view .bg-\[\#1e2235\] { background-color: #1e2235; }
+.align-view .bg-orange-900\/60 { background-color: rgba(124, 45, 18, 0.6); }
+.align-view .hover\:bg-slate-800:hover { background-color: #1e293b; }
+.align-view .hover\:text-slate-300:hover { color: #cbd5e1; }
+.align-view .hover\:text-red-400:hover { color: #f87171; }
+.align-view .hover\:border-slate-500:hover { border-color: #64748b; }
+.align-view .accent-indigo-500 { accent-color: #6366f1; }
+
+/* borders + rounding */
+.align-view .border { border-width: 1px; border-style: solid; }
+.align-view .border-t { border-top-width: 1px; border-top-style: solid; }
+.align-view .border-b { border-bottom-width: 1px; border-bottom-style: solid; }
+.align-view .border-r { border-right-width: 1px; border-right-style: solid; }
+.align-view .border-slate-700 { border-color: #334155; }
+.align-view .border-slate-800 { border-color: #1e293b; }
+.align-view .border-slate-800\/50 { border-color: rgba(30, 41, 59, 0.5); }
+.align-view .rounded-sm { border-radius: 0.125rem; }
+.align-view .rounded { border-radius: 0.25rem; }
+.align-view .rounded-lg { border-radius: 0.5rem; }
+.align-view .shadow-xl {
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+}
+.align-view .transition-colors {
+  transition-property: color, background-color, border-color;
+  transition-duration: 150ms;
+}
+
+/* STRUCTURAL STRETCHES (anchor-chain core, 2026-11-03): an inverted stretch, or read bases matching
+ * the construct elsewhere. The marker sits behind the letters of its stretch (AlignmentPanel draws it
+ * first); the Overview gets one band per stretch. Their look was chosen from variants
+ * rendered on the real panel; these rules are the only place it is decided. */
+.align-view .align-seg { pointer-events: auto; border-radius: 2px; }
+.align-view .align-seg__label { display: none; }
+/* Variant B, chosen 2026-11-03 from three rendered on the real panel: a band BEHIND the
+ * stretch, letters unchanged (grey where they agree, orange where they do not). */
+.align-view .align-seg--inverted,
+.align-view .align-seg--elsewhere { background: rgba(167, 139, 250, 0.24); }
+.align-view .align-seg-mm--inverted,
+.align-view .align-seg-mm--elsewhere { fill: rgba(167, 139, 250, 0.55); }

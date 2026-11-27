@@ -1,0 +1,34 @@
+diff --git a/node_modules/@teselagen/bio-parsers/index.js b/node_modules/@teselagen/bio-parsers/index.js
+index 9c2e24b..246a0e4 100644
+--- a/node_modules/@teselagen/bio-parsers/index.js
++++ b/node_modules/@teselagen/bio-parsers/index.js
+@@ -3769,6 +3769,7 @@ let makeToast = /* @__PURE__ */ __name(() => {
+ }, "makeToast");
+ makeToast = debounce(makeToast, 200);
+ function showWarnings(warnings) {
++  if (typeof window !== "undefined" && window.__seqEditorQuietParse > 0) return;
+   allWarnings = allWarnings.concat(warnings);
+   makeToast.cancel();
+   makeToast();
+@@ -23733,10 +23734,10 @@ function jsonToGenbank(_serSeq, options) {
+       );
+     }
+     if (serSeq.accession) {
+-      lines.push("ACCESSION  " + serSeq.accession);
++      lines.push("ACCESSION   " + serSeq.accession);
+     }
+     if (serSeq.version) {
+-      lines.push("VERSION  " + serSeq.version);
++      lines.push("VERSION     " + serSeq.version);
+     }
+     if (serSeq.extraLines) {
+       lines = lines.concat(serSeq.extraLines);
+@@ -23871,7 +23872,7 @@ function featureNoteInDataToGenbankString(name, value, options) {
+           currentIndex + standardLineLength - name.length - 24
+         );
+         lines.push(
+-          StringUtil.lpad("/", " ", 22) + name + '="' + chunk + (currentIndex + standardLineLength - 22 - name.length >= valueString.length ? '"' : "")
++          StringUtil.lpad("/", " ", 22) + name + '="' + chunk + (currentIndex + chunk.length >= valueString.length ? '"' : "")
+         );
+         currentIndex += standardLineLength - name.length - 24;
+       } else {

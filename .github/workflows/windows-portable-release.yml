@@ -1,0 +1,84 @@
+# Builds the Windows portable exe on a GitHub-hosted Windows runner and publishes it as the GitHub
+# release v<package.json version>, for when the home machine cannot build (2026-11-03, v2.16.32).
+# Same script as at home (scripts/package-electron-manual.sh), same single exe, no -dev build.
+# Release notes come from .github/release-notes/v<version>.md; without that file the exe is only
+# kept as a workflow artifact and no release is made.
+name: Windows portable release
+
+on:
+  workflow_dispatch:
+  push:
+    # any agent branch and master, not one branch name: the next session works on another branch. A release is only made when the notes of
+    # the version in package.json exist and that release does not yet.
+    branches: ['claude/**', master]
+    paths: [.github/workflows/windows-portable-release.yml, .github/release-notes/**]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # Electron 43 has no postinstall: the runtime (node_modules/electron/dist) is fetched by its
+      # own install script, which the packaging script copies from.
+      - name: Download Electron runtime
+        run: node node_modules/electron/install.js && test -f node_modules/electron/dist/electron.exe
+
+      # The Feedback button's token, when the repository has the secret (the app asks for one otherwise).
+      - name: Feedback token
+        env:
+          TOKEN: ${{ secrets.SEQEDITOR_FEEDBACK_TOKEN }}
+        run: if [ -n "$TOKEN" ]; then printf 'SEQEDITOR_FEEDBACK_TOKEN=%s\n' "$TOKEN" > .env.local; fi
+
+      - name: Package portable exe
+        run: bash scripts/package-electron-manual.sh
+
+      - name: Read version
+        id: ver
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          if [ -f ".github/release-notes/v${VERSION}.md" ]; then echo "notes=true" >> "$GITHUB_OUTPUT"; else echo "notes=false" >> "$GITHUB_OUTPUT"; fi
+
+      # Only when no release is made (the release holds the exe otherwise), kept 3 days, and never blocking the publish: on 11.11.2026 the
+      # artifact storage quota was full (one ~147 MB copy per run) and the failed upload skipped the publish of v2.16.59.
+      - name: Keep exe as workflow artifact
+        if: steps.ver.outputs.notes != 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: SeqEditor-${{ steps.ver.outputs.version }}-portable
+          path: release/SeqEditor-portable.exe
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          NOTES=".github/release-notes/v${VERSION}.md"
+          if [ ! -f "$NOTES" ]; then
+            echo "No $NOTES, release not published (exe is in the workflow artifact)."
+            exit 0
+          fi
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "Release v${VERSION} exists already, nothing published."
+            exit 0
+          fi
+          gh release create "v${VERSION}" release/SeqEditor-portable.exe \
+            --target "$GITHUB_SHA" --title "SeqEditor ${VERSION}" --notes-file "$NOTES" --latest

@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": [
+    "_legacy_handbuilt/**",
+    "dist/**",
+    "release/**",
+    "node_modules/**",
+    "backend/**"
+  ],
+  "rules": {
+    "unicorn/no-new-array": "off"
+  }
+}

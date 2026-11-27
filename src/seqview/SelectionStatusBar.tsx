@@ -1,0 +1,70 @@
+// BL-12 — the ONE bottom status strip. Consolidates everything the app shows at
+// the bottom now that OVE's native status bar is hidden (index.css): the total
+// sequence length, the caret / selection POSITION, and — when a range is
+// selected — its length + A+T/G+C composition (primer-design GC content).
+//
+// Reads selectionLayer + caretPosition + sequence from OVE's slice and reuses the
+// origin-wrap slicing from rangeGeometry.selectedBases.
+import type { ReactNode } from 'react'
+import { selectedBases } from '../util/rangeGeometry'
+import { countAtGc } from './atgcContent'
+import { primerTm } from './primerTm'
+import { useEditorSlice } from './useEditorSlice'
+
+/** Shortest selection that gets a melting temperature in the status bar. */
+export const TM_MIN_BASES = 10
+
+export default function SelectionStatusBar() {
+  const { sequenceData, selectionLayer, caretPosition } = useEditorSlice()
+  const sequence = sequenceData?.sequence ?? ''
+  if (!sequence) return null
+
+  const total = sequence.length
+  const sel = selectionLayer ?? { start: -1, end: -1 }
+  const bases = selectedBases(sequence, sel)
+  const hasSelection = bases.length > 0
+  const caret = caretPosition ?? -1
+
+  // Left cluster: selection composition (if a range) or caret position (if a click).
+  let left: ReactNode
+  if (hasSelection) {
+    const { at, gc, gcPercent } = countAtGc(bases)
+    // issue #62: for a primer-length selection also show the nearest-neighbor melting temperature (Tm).
+    // Skipped for very long selections where an oligo Tm is not meaningful.
+    // From 10 nt (09.10.2026): below that a selection is a motif, not something that anneals —
+    // a 6 bp EcoRI site read "Tm -17.4°C" on every site search. 10 is also the floor the PCR check's
+    // 3' match uses, for the same reason (module catalog, "Melting temperature").
+    const tm = bases.length >= TM_MIN_BASES && bases.length <= 60 ? primerTm(bases) : null
+    // Length + 1-based inclusive range together, e.g. "39 bp (300-338)".
+    left = (
+      <>
+        <span className="sv-status__pos">
+          {bases.length} bp ({sel.start + 1}-{sel.end + 1})
+        </span>
+        <span className="sv-status__sep">·</span>
+        <span className="sv-status__at">A+T {at}</span>
+        <span className="sv-status__gc">G+C {gc}</span>
+        {gcPercent != null && <span className="sv-status__pct">GC {gcPercent.toFixed(1)}%</span>}
+        {tm != null && (
+          <span className="sv-status__tm" title="Tm, nearest-neighbor (SantaLucia 1998); 50 mM Na⁺, 0.25 µM oligo">
+            Tm {tm.toFixed(1)}°C
+          </span>
+        )}
+      </>
+    )
+  } else if (caret >= 0) {
+    // OVE caret is a 0-based gap: caretPosition N sits between 1-based bases N and N+1.
+    left = <span className="sv-status__pos">Caret between {caret} and {caret + 1}</span>
+  } else {
+    left = <span className="sv-status__muted">No selection</span>
+  }
+
+  // issue #211: no Circular / Linear switch here. A construct opens circular (io/openTopology.ts, issues #199/#200)
+  // and is made linear in Properties, whose own command asks first and truncates what crosses the origin.
+  return (
+    <div className="sv-status">
+      {left}
+      <span className="sv-status__total">{total} bp</span>
+    </div>
+  )
+}

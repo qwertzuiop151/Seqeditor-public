@@ -1,0 +1,64 @@
+LOCUS       dense_fixture           2000 bp    DNA     circular UNA 06-JUL-2026
+DEFINITION  Hand-authored annotation-dense fixture for SeqEditor M0 validation
+            (Phase 1, VALID-02). Exercises every OVE round-trip edge case:
+            multiple feature types, primers, both strands, two color-qualifier
+            styles, multi-note features, and an origin-spanning circular
+            feature. NOT a real biological sequence.
+ACCESSION   dense_fixture
+VERSION     dense_fixture.1
+KEYWORDS    .
+SOURCE      synthetic construct
+  ORGANISM  synthetic construct
+FEATURES             Location/Qualifiers
+     primer_bind     50..70
+                     /note="Forward sequencing primer"
+     primer_bind     complement(1200..1220)
+                     /note="Reverse sequencing primer"
+     CDS             100..600
+                     /note="Encodes reporter protein"
+                     /color="#FF0000"
+     promoter        complement(700..750)
+                     /note="Constitutive promoter upstream of insert"
+     terminator      800..850
+                     /ApEinfo_fwdcolor="#00FF00"
+     misc_feature    complement(900..950)
+                     /note="First note on this feature"
+                     /note="Second note on this feature"
+     misc_feature    join(1980..2000,1..50)
+                     /note="Origin-spanning marker feature"
+ORIGIN
+        1 gttgtacgct atcgaattac ctcgacgctg tcggctcctt gtggtgctgc ctagaagacc
+       61 ttgattcgct ggaccccgga ctcggcaata cttacattgc aacattggtt caaaaatgtg
+      121 tggtcgaagc ctgtgcgagg ccaagctgcg gggaaaaccc aactatacct gggcatgccc
+      181 cgctgcgaca acatgtaacg atcatttaac caaagtatca tttcgtgcca aaccgagcct
+      241 agccgtagtc ttgaattaga gctaactagc gcttctacca tcctaccgcg ccccaacccc
+      301 taaaagccat ataggcttgt ctctggaaca aagaagtggt agttgacgtg tgataggtta
+      361 ggctcattcc tagtttagct cttggggaca tgttgcgctt gacgtgcgtt caaacttttg
+      421 agtactgaaa tgaatcgtat ctagttacag ctgcaccata gtggcaccta tgtttcggag
+      481 acaaatagta actctccgaa gcctactagc gggatgtagg cccctataag ccctcaagac
+      541 gtcaccgcaa catagatttt tagggcagta cctgttgcgg gggagcccta agcgaggtgt
+      601 atgtagcgtc gacgcggcac taatttcggt aaggacaaga gtggaccaac tctcaaacat
+      661 ggttcggctg gctccactcg ggtggctgcg gatcacagga tattccctta gctttctaag
+      721 acgacgctgg cacaccgtaa gatgaaatgc gaaacccctc accgctatga ccgcaccatc
+      781 gtgcatacag tgttcggatg agttgggtct atgccgtgcc gggcgtttgt ggcgtccaac
+      841 gaatatgttc gcgcactgcc acacaccggt atacatagga catcaattat caccgcggtc
+      901 aacacatgcg caacttagtg gcaactaaac gaaccaggtc ctggactatt gttgcagtcg
+      961 cccccggaag actaacagtc agttctacat caacctgatg gtcgaagccg cccgcgcaga
+     1021 ccggagtcgc cacagagtag ataggcctat gtggggactg cgggatttat gcgacgacca
+     1081 gctcgttccc actgatagac tagcccctgt acaatcgtgc agggagacat acggctagat
+     1141 gcggcaagtc cgtctcttta cctcattgcg aacggatata tctcgcttgt tctcaccagt
+     1201 ttttctaatt ccgtatctgt ccatcctaag ctaagatcgc tgatacgctg cactcccatg
+     1261 ggcgtctgaa aggttaacaa ccatagatgt gtaggttgtc ttacgtctat cataagggct
+     1321 cacgtggaga gcagctacca catctcattg gtgattcgga cagtattgtg tcttgacacg
+     1381 aaatgtgtag tctaatttat gcatatactt gatttgtttg cgtacctagt gcagttcgga
+     1441 ctttgagacg gccttgatca tgcataggac tattttttta tgttgatctt gatttgcgag
+     1501 ccccgagatg gtgagcttat gtagtaatgt catagttcga cgagaacaca ttttaacatg
+     1561 gtgggaaacc actctgcggc tatctctact gcggcatgct attgtatgtt gacgcgcatt
+     1621 tcatactgtg cctagtaatg aagaattaat ttcccttccc tctaagtata ttggtattgc
+     1681 cctgcaccca aatgttcaac tagccatggc cactcgcgga tctccccaca ccgccctttc
+     1741 gtgagccaac cggcccagcg cgtcggcgag gtgaggtagc actgtagacg cggtattctg
+     1801 tcgagaagct caatcccacg ttgcgaggtt aaattcccgc taaactgcga ggcttggtgg
+     1861 cgcccggcag accctcactt cacatgggta cttgagaaca aggcggctta accggtaatg
+     1921 ccacggacac tctccgtgta ctgatgctgc ataaggcggt tgtcttagga tttcctccgt
+     1981 tacaactgtt actgttggtt
+//

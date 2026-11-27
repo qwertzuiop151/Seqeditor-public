@@ -1,0 +1,49 @@
+diff --git a/node_modules/@teselagen/sequence-utils/index.js b/node_modules/@teselagen/sequence-utils/index.js
+index b1c4068..d401cff 100644
+--- a/node_modules/@teselagen/sequence-utils/index.js
++++ b/node_modules/@teselagen/sequence-utils/index.js
+@@ -3802,9 +3802,41 @@ function requireRandomByteBrowser() {
+       return bytes;
+     }, "randomByte");
+   } else {
+-    randomByte = /* @__PURE__ */ __name(function(size) {
+-      return crypto.getRandomValues(new Uint8Array(size));
+-    }, "randomByte");
++  // SEQEDITOR PATCH (issue #121, 2026-08-27): DRAW THESE BYTES FROM A FAST PRNG, NOT THE CSPRNG.
++  //
++  // shortid's ids are DOM keys. OVE's `cutsitesSelector` mints one for every cut site on every
++  // sequence change, and pDC011 has 5191 of them across the 353-enzyme universe — measured in the
++  // packaged build, that is 193 078 calls to crypto.getRandomValues per keystroke, 4.8 MB of random
++  // bytes, and 37.8 % of all CPU time while typing. Nothing here needs to be unguessable: the ids
++  // live for one render of an object that is rebuilt on the next edit, and none of them is written
++  // to a file (the .sbd writer keys on byte offsets, GenBank has no id field at all).
++  //
++  // The FORMAT is untouched — same alphabet, same length, same call shape — so anything that reads
++  // an id cannot tell the difference. Only the source of the bytes changes: one crypto call at
++  // startup seeds an xorshift32, and every id after that is arithmetic.
++  //
++  // Bits 8-15 are used rather than the low bits, which are the weak ones in xorshift.
++  var seqEditorRngState = 0;
++  try {
++    var seedArr = new Uint32Array(1);
++    if (typeof crypto !== "undefined" && crypto && crypto.getRandomValues) crypto.getRandomValues(seedArr);
++    seqEditorRngState = seedArr[0] || 0;
++  } catch (e) {
++    seqEditorRngState = 0;
++  }
++  if (!seqEditorRngState) seqEditorRngState = 0x9e3779b9;
++  randomByte = /* @__PURE__ */ __name(function(size) {
++    var out = new Uint8Array(size);
++    var x = seqEditorRngState;
++    for (var i = 0; i < size; i++) {
++      x ^= x << 13; x >>>= 0;
++      x ^= x >> 17;
++      x ^= x << 5; x >>>= 0;
++      out[i] = (x >>> 8) & 255;
++    }
++    seqEditorRngState = x;
++    return out;
++  }, "randomByte");
+   }
+   randomByteBrowser = randomByte;
+   return randomByteBrowser;

@@ -1,0 +1,273 @@
+// A Gibson plan for an ordered set of parts that close into a circle.
+//
+// Every junction gets an OVERLAP: a stretch of the native sequence that two neighbouring amplicons share. The whole overlap
+// is carried by ONE primer (the lab's rule: two primers pointing the same way over the same sequence are a waste): either
+// the last L bases of the left part ride on the 5' tail of the right part's forward primer, or the first L bases of the right
+// part ride on the tail of the left part's reverse primer. The overlap is as short as the rules allow:
+//   - at least `minOverlapGc` G/C (the lab's rule; length alone does not satisfy it),
+//   - at least `minOverlapLen` nt, at most `maxOverlapLen`,
+//   - unique in the pool of the reaction (one-pot: the whole finished circle, both strands; staged: only the arc being
+//     joined, which can rescue an overlap no length can fix).
+// The template-binding part of each primer follows primerDesign.ts. Everything is then simulated (planTubes.ts) and compared
+// with the intended construct.
+import { circSlice, circularCopies, findAll, gcOf, nearCopies, type NearCopy } from './cloningMath'
+import { asTpl, forwardAnnealing, reverseAnnealing, type Tpl } from './primerDesign'
+import { carryOf, groupingCount, groupingsInOrder, partTpl, prepareParts } from './typeIISPlan'
+import { MIN_OVERLAP, buildPlanFromTubes, type GMolecule, type GPrimer, type GibsonTube, type OverlapChoice, type PlannedTube, type PreparedParts } from './planTubes'
+import { betterPlan, isClean } from './planPreference'
+import { revComp } from '../../util/dna'
+import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure } from './cloningTypes'
+
+export interface GibsonOptions {
+  rules?: Partial<CloningRules>
+  stages?: 'auto' | 'single' | 'two-step'
+  /** Two-step: the arcs as lists of part indices (neighbours, covering all parts). Default: searched. */
+  groups?: number[][]
+  /** Stop searching groupings after this many milliseconds and say so (default 30 s). */
+  timeBudgetMs?: number
+}
+
+export const linearCopies = (seq: string, q: string): number => findAll(seq, q).length + (revComp(q) === q ? 0 : findAll(seq, revComp(q)).length)
+
+/** How many times an overlap occurs in the pool of the reaction (1 = unique); `near` lists the sites that match it with a few mismatches. */
+export type Pool = ((overlap: string) => number) & { near?: (overlap: string, maxMismatches: number) => NearCopy[] }
+
+/** The pool of a one-pot reaction: the finished circle, both strands. */
+export const circularPool = (circle: string): Pool => Object.assign((o: string) => circularCopies(circle, o), { near: (o: string, m: number) => nearCopies(circle, true, o, m) })
+/**
+ * The pool of a staged reaction: the linear molecule being joined, both strands. `startsAt` is where its first base lies in the construct (of `circleLength`
+ * bases), so that a near copy is reported where it lies in the construct and not in the arc, as the one-reaction plan of the same parts reports it.
+ */
+export const linearPool = (seq: string, startsAt = 0, circleLength = 0): Pool =>
+  Object.assign((o: string) => linearCopies(seq, o), {
+    near: (o: string, m: number) => nearCopies(seq, false, o, m).map((c) => (circleLength ? { ...c, position: (c.position + startsAt) % circleLength } : c)),
+  })
+
+/** The shortest valid overlap for one junction, both carriers, or why none. */
+export function chooseOverlap(target: string, left: GMolecule, right: GMolecule, pool: Pool, rules: CloningRules): OverlapChoice | string {
+  const n = target.length
+  const J = right.start % n
+  const found: OverlapChoice[] = []
+  const why: string[] = []
+  for (const carrier of ['left', 'right'] as const) {
+    const max = Math.min(rules.maxOverlapLen, carrier === 'left' ? left.length : right.length)
+    let best: OverlapChoice | null = null
+    let sawGc = false
+    for (let L = rules.minOverlapLen; L <= max; L++) {
+      const start = carrier === 'left' ? J - L : J
+      const seq = circSlice(target, start, L)
+      if (gcOf(seq) < rules.minOverlapGc) continue
+      sawGc = true
+      if (pool(seq) !== 1) continue
+      best = { carrier, length: L, sequence: seq, start: ((start % n) + n) % n, gc: gcOf(seq) }
+      break
+    }
+    // the G/C and length rules choose between overlaps: where none passes them, the unique one that misses them least is taken and says so
+    if (!best && rules.allowRuleMisses) {
+      let deficit = Infinity
+      for (let L = MIN_OVERLAP; L <= max; L++) {
+        const start = carrier === 'left' ? J - L : J
+        const seq = circSlice(target, start, L)
+        if (pool(seq) !== 1) continue
+        const gc = gcOf(seq)
+        const d = Math.max(0, rules.minOverlapGc - gc) + Math.max(0, rules.minOverlapLen - L)
+        if (d >= deficit) continue
+        deficit = d
+        const notes: string[] = []
+        if (gc < rules.minOverlapGc) notes.push(`the overlap carries ${gc} G/C (minimum ${rules.minOverlapGc})`)
+        if (L < rules.minOverlapLen) notes.push(`the overlap is ${L} nt (minimum ${rules.minOverlapLen})`)
+        best = { carrier, length: L, sequence: seq, start: ((start % n) + n) % n, gc, notes }
+      }
+    }
+    if (best) found.push(best)
+    else why.push(`${carrier === 'left' ? 'last bases of ' + left.name : 'first bases of ' + right.name}: ${sawGc ? 'no unique overlap up to ' + max + ' nt' : 'fewer than ' + rules.minOverlapGc + ' G/C up to ' + max + ' nt'}`)
+  }
+  if (!found.length) return `no overlap at ${left.name} | ${right.name} (${why.join('; ')})`
+  // shortest first; on a tie the right carrier (the tail rides on the reverse primer of the left molecule)
+  found.sort((a, b) => a.length - b.length || (a.carrier === 'right' ? -1 : 1))
+  return found[0]
+}
+
+const primerOf = (tail: string, a: { annealing: string; annealingGc: number; clampGc: number; tm: number | null; relaxedTo?: number; notes?: string[] }, carried = 0): GPrimer => ({
+  sequence: tail + a.annealing,
+  tail,
+  annealing: a.annealing,
+  annealingGc: a.annealingGc,
+  clampGc: a.clampGc,
+  tm: a.tm,
+  relaxedTo: a.relaxedTo,
+  notes: a.notes,
+  ...(carried ? { carried } : {}),
+})
+
+/**
+ * The primer pair of one molecule from its tails (an overlap another primer would carry, or '' for a plain end). `carry` is what the
+ * molecule's primers carry besides: the short parts in front of and behind its template part, which stand between the overlap and the
+ * annealing part (5' to 3' on the forward primer: overlap, carried bases, annealing part; the reverse primer mirrors it).
+ */
+export function gibsonPrimers(name: string, template: string | Tpl, tailLeft: string, tailRight: string, rules: CloningRules, reasons: string[], carry?: { left: string; right: string }): { forward: GPrimer; reverse: GPrimer } | null {
+  const t = asTpl(template)
+  const lo = t.lo ?? 0
+  const hi = t.hi ?? t.length
+  const carryLeft = carry?.left ?? ''
+  const carryRight = carry?.right ?? ''
+  const f = forwardAnnealing(t, lo, tailLeft.length + carryLeft.length, rules)
+  const r = reverseAnnealing(t, hi, tailRight.length + carryRight.length, rules)
+  if (!f.ok) {
+    reasons.push(`${name}, forward primer: ${f.reason}`)
+    return null
+  }
+  if (!r.ok) {
+    reasons.push(`${name}, reverse primer: ${r.reason}`)
+    return null
+  }
+  return { forward: primerOf(tailLeft + carryLeft, f.choice, carryLeft.length), reverse: primerOf(tailRight + revComp(carryRight), r.choice, carryRight.length) }
+}
+
+export function designGibsonTube(
+  prepared: PreparedParts,
+  stage: 1 | 2,
+  label: string,
+  molecules: GMolecule[],
+  templates: (string | Tpl)[],
+  closed: boolean,
+  pool: Pool,
+  outer: { left: string; right: string }[],
+  rules: CloningRules,
+  outputId: string | null,
+  reasons: string[],
+): GibsonTube | null {
+  const g = molecules.length
+  const count = closed ? g : g - 1
+  const junctions: OverlapChoice[] = []
+  for (let i = 0; i < count; i++) {
+    const res = chooseOverlap(prepared.target, molecules[i], molecules[(i + 1) % g], pool, rules)
+    if (typeof res === 'string') {
+      reasons.push(res)
+      return null
+    }
+    // a second site in the pool that matches the overlap with a few mismatches could pair with it: reported, never a reason to stop
+    if (pool.near) {
+      const near = pool.near(res.sequence, Math.floor(rules.nearCopyMismatch * res.length))
+      if (near.length) {
+        const best = near[0]
+        res.notes = [...(res.notes ?? []), `the pool holds ${near.length} near cop${near.length === 1 ? 'y' : 'ies'} of the overlap (closest: ${best.mismatches} mismatch${best.mismatches === 1 ? '' : 'es'} of ${res.length} nt, position ${best.position + 1}, ${best.strand === 1 ? 'same' : 'opposite'} strand)`]
+      }
+    }
+    junctions.push(res)
+  }
+  const primers: GibsonTube['primers'] = []
+  for (let i = 0; i < g; i++) {
+    const jl = closed || i > 0 ? junctions[(i - 1 + count) % count] : null
+    const jr = closed || i < g - 1 ? junctions[i % count] : null
+    const tailF = jl ? (jl.carrier === 'left' ? jl.sequence : '') : (outer[i]?.left ?? '')
+    const tailR = jr ? (jr.carrier === 'right' ? revComp(jr.sequence) : '') : (outer[i]?.right ?? '')
+    const pair = gibsonPrimers(molecules[i].name, templates[i], tailF, tailR, rules, reasons, carryOf(prepared, molecules[i].id))
+    if (!pair) return null
+    primers.push(pair)
+  }
+  return { kind: 'gibson', stage, label, closed, molecules, templates, junctions, primers, outputId }
+}
+
+const LABELS = 'ABCDEFGH'
+
+/** The tails the arcs of a closing Gibson tube need on their outer ends: the overlap each junction's carrier primer brings. */
+export function outerTailsOf(finalTube: GibsonTube): { left: string; right: string }[] {
+  const g = finalTube.molecules.length
+  return finalTube.molecules.map((_, ai) => {
+    const jPrev = finalTube.junctions[(ai - 1 + g) % g]
+    const jNext = finalTube.junctions[ai]
+    return { left: jPrev.carrier === 'left' ? jPrev.sequence : '', right: jNext.carrier === 'right' ? revComp(jNext.sequence) : '' }
+  })
+}
+
+export function planGibson(input: CloningPart[], options: GibsonOptions = {}): CloningPlan | PlanFailure {
+  const prepared = prepareParts(input)
+  if ('failed' in prepared) return prepared
+  const rules: CloningRules = { ...DEFAULT_RULES, ...(options.rules ?? {}) }
+  const reasons: string[] = []
+  const stages = options.stages ?? 'auto'
+  const { spans, parts, target } = prepared
+  // a plan the simulation reproduces but flags something unintended in is kept while a clean one is looked for
+  let fallback: CloningPlan | null = null
+
+  if (stages !== 'two-step') {
+    const molecules = spans.map((s) => ({ id: s.id, name: s.name, start: s.start, length: s.length }))
+    const tube = designGibsonTube(prepared, 1, 'Tube A', molecules, parts.map((_, i) => partTpl(prepared, i)), true, circularPool(target), [], rules, null, reasons)
+    if (tube) {
+      const plan = buildPlanFromTubes(prepared, [tube], [], [])
+      if (stages === 'single' || isClean(plan)) return plan
+      if (plan.verification.circleEqualsTarget) fallback = betterPlan(fallback, plan)
+      reasons.push(`one reaction: ${plan.verification.circleEqualsTarget ? 'the simulation finds something unintended' : 'the simulation does not reproduce the construct'} (${plan.verification.problems.join('; ')})`)
+    }
+  }
+
+  if (stages !== 'single') {
+    const candidates: Iterable<number[][]> = options.groups ? [options.groups] : groupingsInOrder(parts.length)
+    const deadline = Date.now() + (options.timeBudgetMs ?? 30000)
+    let tried = 0
+    for (const arcs of candidates) {
+      if (Date.now() > deadline) {
+        reasons.push(`stopped after ${tried} of ${options.groups ? 1 : groupingCount(parts.length)} ways to group the parts (time budget)`)
+        break
+      }
+      tried++
+      const tubes: PlannedTube[] = []
+      const arcMolecules: GMolecule[] = arcs.map((arc, ai) => ({
+        id: arc.length === 1 ? spans[arc[0]].id : `arc ${ai + 1}`,
+        name: arc.length === 1 ? spans[arc[0]].name : arc.map((i) => spans[i].name).join(' + '),
+        start: spans[arc[0]].start,
+        length: arc.reduce((s, i) => s + spans[i].length, 0),
+      }))
+      const arcSeqs = arcs.map((arc) => arc.map((i) => parts[i].sequence).join(''))
+      // the reaction that closes the circle first: its overlaps ride on the outer primers of the arcs
+      const arcTemplates: (string | Tpl)[] = arcs.map((arc, ai) => (arc.length === 1 ? partTpl(prepared, arc[0]) : arcSeqs[ai]))
+      const finalTube = designGibsonTube(prepared, 2, 'Tube C', arcMolecules, arcTemplates, true, circularPool(target), [], rules, null, reasons)
+      if (!finalTube) continue
+      const outer = outerTailsOf(finalTube)
+      let ok = true
+      let label = 0
+      for (const [ai, arc] of arcs.entries()) {
+        if (arc.length === 1) {
+          // a single part is amplified by the final reaction's own primers, which carry the overlaps
+          const pair = gibsonPrimers(spans[arc[0]].name, partTpl(prepared, arc[0]), outer[ai].left, outer[ai].right, rules, reasons, carryOf(prepared, spans[arc[0]].id))
+          if (!pair) {
+            ok = false
+            break
+          }
+          finalTube.primers[ai] = pair
+          continue
+        }
+        const arcSeq = arcSeqs[ai]
+        const tube = designGibsonTube(
+          prepared,
+          1,
+          `Tube ${LABELS[label++]}`,
+          arc.map((i) => ({ id: spans[i].id, name: spans[i].name, start: spans[i].start, length: spans[i].length })),
+          arc.map((i) => partTpl(prepared, i)),
+          false,
+          linearPool(arcSeq, arcMolecules[ai].start, target.length),
+          arc.map((_, k) => ({ left: k === 0 ? outer[ai].left : '', right: k === arc.length - 1 ? outer[ai].right : '' })),
+          rules,
+          arcMolecules[ai].id,
+          reasons,
+        )
+        if (!tube) {
+          ok = false
+          break
+        }
+        tubes.push(tube)
+      }
+      if (!ok) continue
+      finalTube.label = `Tube ${LABELS[label]}`
+      tubes.push(finalTube)
+      const plan = buildPlanFromTubes(prepared, tubes, [], [])
+      if (isClean(plan)) return plan
+      if (plan.verification.circleEqualsTarget) fallback = betterPlan(fallback, plan)
+      reasons.push(`arcs ${arcs.map((a) => `(${a.map((i) => spans[i].name).join(' + ')})`).join(' | ')}: ${plan.verification.circleEqualsTarget ? 'the simulation finds something unintended' : 'the simulation does not reproduce the construct'} (${plan.verification.problems.join('; ')})`)
+      if (options.groups) return plan
+    }
+  }
+  if (fallback) return fallback
+  return { failed: true, reason: 'no Gibson plan reproduces the construct', details: [...new Set(reasons)].slice(0, 12) }
+}
