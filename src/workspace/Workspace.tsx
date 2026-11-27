@@ -1055,7 +1055,7 @@ export default function Workspace() {
           window.toastr?.error('This build cannot write .sbd files (bundled template missing).', 'Cannot save as .sbd')
           return false
         }
-        const made = sbdBytesFromSeed(seed, seq)
+        const made = sbdBytesFromSeed(seed, seq, path)
         bytes = made.buffer
         note = `${made.wrote} annotation${made.wrote === 1 ? '' : 's'} written.${made.caveats.length ? ' ' + made.caveats.join(' ') : ''}`
         // The document is now a patch of the file just written, so the NEXT save edits it rather

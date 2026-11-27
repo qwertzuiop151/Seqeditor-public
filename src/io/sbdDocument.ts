@@ -486,6 +486,57 @@ export function documentIsCircular(doc: SbdDocument): boolean | null {
   return flag ? flag.payload[0] === 0 : null
 }
 
+/**
+ * State which file this is, as SeqBuilder states it on every save: the name of the sequence resource
+ * (root directory, 40-byte field: length byte + text) and `UVCB/ComInfo/SeqName` (u32 LE length +
+ * text) are the file's name without its extension, `UVTL/fileinf` (u32 LE length + text + ff ff ff ff)
+ * is the path it was saved to. Measured 2026-11-27 on four SeqBuilder files (the shipped seed,
+ * pDC128, GUS5telf, pDC128_11_delFWD): in each the three agree, and only the path's length varies.
+ * A file written from a seed that is not stated this way keeps the SEED's name and path.
+ *
+ * `name`, `fieldName` (the name as the 40-byte resource field can hold it, at most 39 bytes) and
+ * `path` are the bytes to store.
+ */
+export function setDocumentIdentity(doc: SbdDocument, name: Uint8Array, fieldName: Uint8Array, path: Uint8Array): void {
+  if (fieldName.length > 39) throw new Error('sbd: a resource name holds at most 39 bytes.')
+  const field = new Uint8Array(40)
+  field[0] = fieldName.length
+  field.set(fieldName, 1)
+  doc.seq.nameField = field
+
+  const common = only(doc, 'UVCB')
+  for (let i = 0; i < BLOCK_MAGIC.length; i++) {
+    if (common.payload[i] !== BLOCK_MAGIC[i]) throw new Error('sbd: the common block section does not begin with its format mark.')
+  }
+  const commonTree = parseBlocks(common.payload, BLOCK_MAGIC.length)
+  if (!commonTree) throw new Error('sbd: the common block section is not an exact chain of blocks.')
+  const seqName = findBlocksUnder(commonTree, 'ComInfo', 'SeqName')
+  if (seqName.length !== 1) throw new Error(`sbd: expected one SeqName block, found ${seqName.length}.`)
+  const nameValue = new Uint8Array(4 + name.length)
+  putU32le(nameValue, 0, name.length)
+  nameValue.set(name, 4)
+  seqName[0].payload = nameValue
+  storeViewState(common, commonTree)
+
+  const { section, tree } = viewState(doc)
+  const fileinf = tree.filter((n) => n.tag === 'fileinf' && !n.children)
+  if (fileinf.length !== 1) throw new Error(`sbd: expected one fileinf block, found ${fileinf.length}.`)
+  const pathValue = new Uint8Array(4 + path.length + 4).fill(0xff)
+  putU32le(pathValue, 0, path.length)
+  pathValue.set(path, 4)
+  fileinf[0].payload = pathValue
+  storeViewState(section, tree)
+}
+
+/**
+ * State the GenBank header the file carries (`UVTX`), as SeqBuilder keeps the header of a file it
+ * imported: the header lines, each ended by CR LF. An empty header is SeqBuilder's own marker "^^"
+ * (146 of 572 corpus files, among them GUS5telf.sbd).
+ */
+export function setDocumentHeaderText(doc: SbdDocument, header: Uint8Array | null): void {
+  only(doc, 'UVTX').payload = header && header.length ? header : Uint8Array.of(0x5e, 0x5e, 0x0d, 0x0a)
+}
+
 /** State the topology. Refuses a file without the block (6 of 520 corpus files). */
 export function setDocumentTopology(doc: SbdDocument, circular: boolean): void {
   const { section, tree } = viewState(doc)

@@ -19,7 +19,7 @@
 // hands it back on the next save.
 import { applySbdEdits, SbdApplyError, type SbdApplyResult } from './sbdApplyOps'
 import type { DiffFeature, DiffState } from './sbdDiffOps'
-import { createSbdFromSeed, type SbdCreateResult } from './sbdCreate'
+import { createSbdFromSeed, genbankHeaderOf, type SbdCreateResult } from './sbdCreate'
 
 export { SbdApplyError }
 
@@ -172,8 +172,8 @@ export function isSbdPath(p: string): boolean {
  * annotation buckets go in, because a `.sbd` has ONE kind of record and the reader routes a
  * primer-typed one into `.primers` — writing `.features` alone would drop every primer on the map.
  */
-export function sbdBytesFromSeed(seed: Uint8Array, sequenceData: unknown): SbdCreateResult & { next: SbdDocState } {
-  const sd = (sequenceData ?? {}) as OveSequenceData
+export function sbdBytesFromSeed(seed: Uint8Array, sequenceData: unknown, path: string): SbdCreateResult & { next: SbdDocState } {
+  const sd = (sequenceData ?? {}) as OveSequenceData & { originalText?: unknown }
   const map = (a: OveAnnotation) => ({
     id: a.id === undefined ? undefined : String(a.id),
     name: a.name,
@@ -189,6 +189,9 @@ export function sbdBytesFromSeed(seed: Uint8Array, sequenceData: unknown): SbdCr
     circular: !!sd.circular,
     features: list(sd.features).map(map),
     primers: list(sd.primers).map(map),
+    // the file states itself: its path and name, and the header of the GenBank file it was opened from
+    path,
+    headerText: genbankHeaderOf(typeof sd.originalText === 'string' ? sd.originalText : undefined),
   })
   // The document is now a patch of the file just built: the NEXT save edits it, and finds each
   // annotation's record through `slotById` (the document's ids are OVE's, not record offsets;

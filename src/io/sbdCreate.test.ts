@@ -10,7 +10,11 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
-import { createSbdFromSeed } from './sbdCreate'
+import { createSbdFromSeed, genbankHeaderOf } from './sbdCreate'
+import { sbdBytesFromSeed } from './sbdSave'
+import { headerFieldsOf } from './openSbd'
+import { readSbdContainer, sequenceResource, sectionBytes } from './sbdContainer'
+import { parseBlocks, findBlocksUnder, BLOCK_MAGIC } from './sbdBlockTree'
 import { parseSbdBinary } from './sbdBinary'
 import { openSbdDocument, documentIsCircular } from './sbdDocument'
 
@@ -170,5 +174,102 @@ describe('what a .sbd cannot hold, said in the user\'s terms', () => {
     const back = parseSbdBinary(ab(out.buffer), 'x.sbd')
     expect(back.features[0].name).toBe('lacZα (fragment)')
     expect(out.caveats.join(' ')).not.toMatch(/Respelled/)
+  })
+})
+
+// Added 2026-11-27. A file written from the seed said the SEED's name, saved path and GenBank header
+// (measured: resource name and SeqName of the seed, its network path in fileinf, the header of
+// another construct in UVTX, which came back on opening as that construct's DEFINITION and
+// references). A new file states itself, as SeqBuilder does on every save.
+describe('a new .sbd states which file it is', () => {
+  const u8 = (b: Uint8Array) => Buffer.from(b).toString('latin1')
+  const leU32 = (b: Uint8Array) => (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0
+  /** The four fields as the file holds them, read through the container and the block trees. */
+  function fieldsOf(bytes: Uint8Array) {
+    const c = readSbdContainer(bytes)!
+    const res = sequenceResource(c)!
+    const section = (tag: string) => sectionBytes(bytes, res.sections.find((s) => s.tag === tag)!)
+    const tree = (tag: string) => parseBlocks(section(tag), BLOCK_MAGIC.length)!
+    const seqName = findBlocksUnder(tree('UVCB'), 'ComInfo', 'SeqName')[0].payload
+    const fileinf = tree('UVTL').find((n) => n.tag === 'fileinf')!.payload
+    const pathLength = leU32(fileinf)
+    return {
+      resourceName: new TextDecoder().decode(res.nameField.subarray(1, 1 + res.nameField[0])),
+      seqName: new TextDecoder().decode(seqName.subarray(4, 4 + leU32(seqName))),
+      seqNameLengthMatches: leU32(seqName) === seqName.length - 4,
+      path: new TextDecoder().decode(fileinf.subarray(4, 4 + pathLength)),
+      pathTail: u8(fileinf.subarray(4 + pathLength)),
+      header: u8(section('UVTX')),
+    }
+  }
+  const header = [
+    'LOCUS       pNEW_7                  1000 bp    DNA     circular SYN 27-NOV-2026',
+    'DEFINITION  Test construct with its own definition.',
+    'ACCESSION   .',
+    'VERSION     .',
+    'KEYWORDS    .',
+    'SOURCE      synthetic DNA construct',
+    '  ORGANISM  synthetic DNA construct',
+    'COMMENT     written for this test',
+  ]
+  const genbank = [...header, 'FEATURES             Location/Qualifiers', '     misc_feature    5..95', '                     /label=x', 'ORIGIN', '        1 acgt', '//', ''].join('\n')
+
+  it('states its own name and saved path, never the seed\'s', () => {
+    const before = fieldsOf(seed!)
+    const out = createSbdFromSeed(seed!, { sequence, path: 'C:\\lab\\constructs\\pNEW_7.sbd' })
+    const f = fieldsOf(out.buffer)
+    expect(f.resourceName).toBe('pNEW_7')
+    expect(f.seqName).toBe('pNEW_7')
+    expect(f.seqNameLengthMatches).toBe(true)
+    expect(f.path).toBe('C:\\lab\\constructs\\pNEW_7.sbd')
+    expect(f.pathTail).toBe('\xff\xff\xff\xff')
+    const text = u8(out.buffer)
+    if (before.resourceName !== 'pNEW_7') expect(text).not.toContain(before.resourceName)
+    expect(text).not.toContain(before.path)
+  })
+
+  it('says Untitled when it is written for no file', () => {
+    const f = fieldsOf(createSbdFromSeed(seed!, { sequence }).buffer)
+    expect([f.resourceName, f.seqName, f.path]).toEqual(['Untitled', 'Untitled', 'Untitled.sbd'])
+  })
+
+  it('keeps a long name whole in SeqName and as much of it as the resource field holds', () => {
+    const name = 'pNEW_construct_with_a_name_longer_than_the_field_Größe'
+    const f = fieldsOf(createSbdFromSeed(seed!, { sequence, path: `D:/plasmids/${name}.sbd` }).buffer)
+    expect(f.seqName).toBe(name)
+    expect(f.resourceName).toBe(name.slice(0, 39))
+    expect(f.path).toBe(`D:/plasmids/${name}.sbd`)
+  })
+
+  it('carries the GenBank header of its source, and states none without one', () => {
+    const before = fieldsOf(seed!)
+    const withHeader = createSbdFromSeed(seed!, { sequence, path: 'C:\\x\\pNEW_7.sbd', headerText: genbankHeaderOf(genbank) })
+    expect(fieldsOf(withHeader.buffer).header).toBe(header.map((l) => `${l}\r\n`).join(''))
+    expect(parseSbdBinary(ab(withHeader.buffer), 'pNEW_7.sbd').headerText).toContain('Test construct with its own definition.')
+
+    const without = createSbdFromSeed(seed!, { sequence, path: 'C:\\x\\pNEW_8.sbd' })
+    expect(fieldsOf(without.buffer).header).toBe('^^\r\n')
+    expect(parseSbdBinary(ab(without.buffer), 'pNEW_8.sbd').headerText).toBeUndefined()
+    if (before.header.startsWith('LOCUS')) expect(u8(without.buffer)).not.toContain(before.header.split('\r\n')[1])
+  })
+
+  it('takes the header of the GenBank file a document was opened from, all the way to reopening it', () => {
+    const doc = { sequence, circular: true, features: [], primers: [], originalText: genbank }
+    const made = sbdBytesFromSeed(seed!, doc, 'C:\\lab\\pNEW_7.sbd')
+    const reopened = parseSbdBinary(ab(made.buffer), 'pNEW_7.sbd')
+    expect(headerFieldsOf(reopened.headerText ?? '').definition).toBe('Test construct with its own definition.')
+    const plain = sbdBytesFromSeed(seed!, { sequence, circular: true, features: [], primers: [] }, 'C:\\lab\\pNEW_9.sbd')
+    expect(parseSbdBinary(ab(plain.buffer), 'pNEW_9.sbd').headerText).toBeUndefined()
+  })
+})
+
+describe('genbankHeaderOf', () => {
+  it('is every line from LOCUS to the line before FEATURES, each ended by CR LF', () => {
+    expect(genbankHeaderOf('LOCUS       a 10 bp\nDEFINITION  d.\nFEATURES             Location/Qualifiers\nORIGIN\n//\n')).toBe('LOCUS       a 10 bp\r\nDEFINITION  d.\r\n')
+    expect(genbankHeaderOf('LOCUS       a 10 bp\r\nCOMMENT     c\r\n\r\nORIGIN\r\n//')).toBe('LOCUS       a 10 bp\r\nCOMMENT     c\r\n')
+  })
+  it('is nothing for a text without a LOCUS line', () => {
+    expect(genbankHeaderOf('>fasta\nACGT\n')).toBeUndefined()
+    expect(genbankHeaderOf(undefined)).toBeUndefined()
   })
 })

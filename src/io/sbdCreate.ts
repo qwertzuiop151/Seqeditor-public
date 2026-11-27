@@ -18,6 +18,11 @@
 //     ("lacZα" was respelled "lacZalpha").
 // What remains said out loud (`caveats`): a type the seed's palette does not know is written as
 // misc_feature, and a name longer than the name field is shortened.
+//
+// WHICH FILE IT IS (2026-11-27): the name, the saved path and the GenBank header are stated for the
+// file being written (`path`, `headerText`), as SeqBuilder states them on every save. Taken from the
+// seed, every new file said the seed's name, the seed's path and the seed's header, and the header
+// came back on opening as the DEFINITION and references of a construct the file does not hold.
 import { parseSbdBinary } from './sbdBinary'
 import {
   openSbdDocument,
@@ -28,8 +33,14 @@ import {
   deleteAnnotation,
   addAnnotations,
   setDocumentTopology,
+  setDocumentIdentity,
+  setDocumentHeaderText,
   type SbdObjectStyle,
 } from './sbdDocument'
+import { splitPath } from './splitPath'
+
+/** The resource name field of the root directory: a length byte and at most 39 bytes of name. */
+const RESOURCE_NAME_MAX_BYTES = 39
 import { buildRecord, RECORD_NAME_MAX_BYTES } from './sbdRecordLayout'
 import { segmentsOf } from './sbdApplyOps'
 import { readTypeColors } from './sbdColors'
@@ -55,6 +66,13 @@ export interface SbdCreateInput {
   circular?: boolean
   features?: SbdCreateAnnotation[]
   primers?: SbdCreateAnnotation[]
+  /**
+   * The path the file is written to. Stored as the saved path, and its file name without the
+   * extension as the sequence's name. Without one (a caller that writes no file) both say "Untitled".
+   */
+  path?: string
+  /** The GenBank header of the construct's source file (`genbankHeaderOf`); without one the file states none. */
+  headerText?: string
 }
 
 export interface SbdCreateResult {
@@ -94,6 +112,27 @@ function fitUtf8(text: string, max: number): Uint8Array {
 
 const latin1Bytes = (text: string): Uint8Array => Uint8Array.from(text, (c) => c.charCodeAt(0) & 0xff)
 
+/**
+ * The header of a GenBank text as SeqBuilder keeps the header of a file it imported (`UVTX`): every
+ * line from LOCUS up to the line before FEATURES (or ORIGIN), each ended by CR LF. Undefined when
+ * the text has no LOCUS line.
+ */
+export function genbankHeaderOf(text: string | undefined): string | undefined {
+  if (typeof text !== 'string') return undefined
+  const lines = text.split(/\r?\n/)
+  const start = lines.findIndex((l) => l.startsWith('LOCUS'))
+  if (start < 0) return undefined
+  let end = lines.findIndex((l, i) => i > start && /^(FEATURES|ORIGIN|\/\/)/.test(l))
+  if (end < 0) end = lines.length
+  while (end > start + 1 && !lines[end - 1].trim()) end--
+  return lines.slice(start, end).map((l) => `${l}\r\n`).join('')
+}
+
+/** The file's name without its extension: what SeqBuilder states as the sequence's name. */
+function nameOfPath(path: string): string {
+  return splitPath(path)[1].replace(/\.sbd$/i, '')
+}
+
 export function createSbdFromSeed(seed: Uint8Array, input: SbdCreateInput): SbdCreateResult {
   // written in the case the construct has (the reader hands it back as stored)
   const sequence = input.sequence ?? ''
@@ -121,6 +160,12 @@ export function createSbdFromSeed(seed: Uint8Array, input: SbdCreateInput): SbdC
   for (let slot = recordSections(doc).length - 1; slot >= 0; slot--) deleteAnnotation(doc, slot)
   editBases(doc, { start: 1, deleted: documentSequence(doc).length, inserted: sequence })
   setDocumentTopology(doc, !!input.circular)
+  // names and paths as UTF-8, as the annotation names are (SeqBuilder stores a non-ASCII name so)
+  const utf8 = new TextEncoder()
+  const savedPath = input.path?.trim() || 'Untitled.sbd'
+  const fileName = nameOfPath(savedPath) || 'Untitled'
+  setDocumentIdentity(doc, utf8.encode(fileName), fitUtf8(fileName, RESOURCE_NAME_MAX_BYTES), utf8.encode(savedPath))
+  setDocumentHeaderText(doc, input.headerText ? utf8.encode(input.headerText) : null)
 
   const caveats: string[] = []
   const downgraded = new Set<string>()
