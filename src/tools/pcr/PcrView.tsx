@@ -13,8 +13,9 @@
 import { useMemo, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent } from 'react'
 import { inSilicoPcr, type PcrPrimer } from './inSilicoPcr'
 import PcrResultPanel from './PcrResultPanel'
+import PrimerMatchList, { lengthLabel } from './PrimerMatchList'
 import { parsePrimers } from './parsePrimers'
-import { addToReaction, MAX_REACTION_PRIMERS, nameTypedPrimers, primerKey, primerLength, reactionOf, whyNotAdded, type ReactionEntry } from './pcrWorkbench'
+import { addToReaction, asMapPrimers, nameTypedPrimers, primerKey, primerLength, reactionOf, whyNotAdded, type ReactionEntry, type ReactionPrimer } from './pcrWorkbench'
 import type { ToolResultApi } from '../toolTypes'
 import { toolBody } from '../toolWindowStyles'
 import { CHROME_INPUT_BG, CHROME_MUTED, CHROME_TEXT } from '../../ui/chromeColors'
@@ -33,8 +34,6 @@ export default function PcrManualPanel({
   tableOligos,
   selected,
   setSelected,
-  fromMap,
-  setFromMap,
   api,
 }: {
   sequence: string
@@ -43,13 +42,10 @@ export default function PcrManualPanel({
   k: number
   /** Every oligo of the loaded tables (the frame holds the tables; the suggested pairs read the same). */
   tableOligos: PcrPrimer[]
-  /** The reaction: the primers picked for THIS PCR, held by the frame so they outlast a change of view. */
-  selected: PcrPrimer[]
-  setSelected: (next: PcrPrimer[]) => void
-  /** Names of primers that came from the MAP: the map holds only their binding bases, so they are completed from the
-   *  oligo table by name (issue #142, mapPrimerTail.ts). Resolved live, so a table loaded later still completes them. */
-  fromMap: ReadonlySet<string>
-  setFromMap: (next: Set<string>) => void
+  /** The reaction: the primers picked for THIS PCR, held by the frame so they outlast a change of view. A primer that came from the MAP carries the mark `fromMap`: the map holds
+   *  only its binding bases, so it is completed from the oligo table by name (issue #142, mapPrimerTail.ts), live, so a table loaded later still completes it. */
+  selected: ReactionPrimer[]
+  setSelected: (next: ReactionPrimer[]) => void
   api: ToolResultApi
 }) {
   const [query, setQuery] = useState('')
@@ -57,7 +53,7 @@ export default function PcrManualPanel({
   // The reaction as it is simulated AND listed (reactionOf): a map primer completed from the oligo table is ONE primer with the table's own entry, and two different
   // primers under one name (two tables, one name; a pair of one name) are told apart by name, so the list on the left and the tables of the result carry the
   // same names (inSilicoPcr keys its result by name).
-  const reaction = useMemo(() => reactionOf(selected, fromMap, tableOligos), [selected, fromMap, tableOligos])
+  const reaction = useMemo(() => reactionOf(selected, tableOligos), [selected, tableOligos])
   const primers = useMemo(() => reaction.map((e) => e.primer), [reaction])
 
   // Live search across the primer database (match by oligo name OR sequence, case-insensitive).
@@ -133,9 +129,8 @@ export default function PcrManualPanel({
   const pickFromMap = async () => {
     const picked = await api.pickPrimerFromMap()
     if (!picked) return
-    const add = addToReaction(selected, [picked])
+    const add = addToReaction(selected, asMapPrimers([picked]))
     if (add.refused.length) return
-    setFromMap(new Set(fromMap).add(picked.name))
     if (add.added.length) setSelected(add.next)
   }
 
@@ -169,42 +164,18 @@ export default function PcrManualPanel({
           </div>
           {/* The match list appears ONLY while there is a query. Click a row to add it. */}
           {q && (
-            <div style={dropdown}>
-              {typedPrimers.length > 0 && (
-                <button type="button" style={{ ...dbRow, fontWeight: 600, ...(whyTyped ? dbRowOff : {}) }} disabled={!!whyTyped} title={whyTyped ?? undefined} onClick={addTyped}>
-                  <span>
-                    + Add as primer{typedPrimers.length > 1 ? `s (${typedPrimers.length})` : ''}
-                  </span>
-                  <span style={dbLen}>
-                    {typedPrimers.length === 1 ? `${primerLength(typedPrimers[0])} nt` : ''}
-                  </span>
-                </button>
-              )}
-              {dbMatches.length === 0 ? (
-                typedPrimers.length === 0 && (
-                  <div style={{ fontSize: 12, opacity: 0.5, padding: '6px 8px' }}>
-                    {matchingCount > 0
-                      ? `Every primer matching “${query}” is already in the reaction.`
-                      : `No primer matches “${query}”.`}
-                  </div>
-                )
-              ) : (
-                <>
-                  {dbMatches.length > 1 && dbMatches.length <= MAX_REACTION_PRIMERS && (
-                    <button type="button" style={{ ...dbRow, opacity: 0.85, ...(whyAll ? dbRowOff : {}) }} disabled={!!whyAll} title={whyAll ?? undefined} onClick={addAllMatches}>
-                      <span style={{ fontWeight: 600 }}>+ Add all {dbMatches.length} matches</span>
-                    </button>
-                  )}
-                  {dbMatches.slice(0, 40).map((o) => (
-                    <button key={primerKey(o)} type="button" style={{ ...dbRow, ...(whyPick ? dbRowOff : {}) }} disabled={!!whyPick} title={whyPick ?? o.sequence} onClick={() => pickPrimer(o)}>
-                      <span style={{ fontWeight: 600 }}>+ {o.name}</span>
-                      <span style={dbLen}>{primerLength(o)} nt</span>
-                    </button>
-                  ))}
-                  {dbMatches.length > 40 && <div style={{ fontSize: 11, opacity: 0.5, padding: '4px 8px' }}>…{dbMatches.length - 40} more; refine the search</div>}
-                </>
-              )}
-            </div>
+            <PrimerMatchList
+              typed={typedPrimers}
+              whyTyped={whyTyped}
+              onAddTyped={addTyped}
+              matches={dbMatches}
+              matchingCount={matchingCount}
+              query={query}
+              whyAll={whyAll}
+              onAddAll={addAllMatches}
+              whyPick={whyPick}
+              onPick={pickPrimer}
+            />
           )}
         </div>
 
@@ -236,7 +207,7 @@ export default function PcrManualPanel({
               title={e.primer.sequence + (e.primer.sequence !== e.sources[0].sequence ? `\nSequence from the oligo table; on the map: ${primerLength(e.sources[0])} nt` : '')}
             >
               <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.primer.name}</span>
-              <span style={{ ...dbLen, marginLeft: 'auto' }}>{primerLength(e.primer)} nt</span>
+              <span style={{ ...lengthLabel, marginLeft: 'auto' }}>{primerLength(e.primer)} nt</span>
               <button type="button" aria-label={`Remove ${e.primer.name}`} title="Remove from reaction" style={rowX} onClick={() => removeEntry(e)}>×</button>
             </div>
           ))}
@@ -255,10 +226,6 @@ const columns: CSSProperties = { display: 'flex', flex: 1, minHeight: 0, alignIt
 const left: CSSProperties = { flex: '0 0 300px', display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px', borderRight: '1px solid rgba(255,255,255,0.06)', overflowY: 'auto' }
 const right: CSSProperties = { ...toolBody, flex: 1, minWidth: 0, gap: 14 }
 const searchInput: CSSProperties = { width: '100%', background: CHROME_INPUT_BG, color: CHROME_TEXT, border: '1px solid rgba(255,255,255,0.22)', borderRadius: 4, boxShadow: 'none' }
-const dropdown: CSSProperties = { position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 2, zIndex: 5, maxHeight: 260, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.16)', borderRadius: 4, background: '#171c23', boxShadow: '0 8px 24px rgba(0,0,0,0.45)' }
-const dbRow: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: 'none', borderBottom: '1px solid rgba(255,255,255,0.05)', background: 'transparent', color: '#e8ecf2', cursor: 'pointer', padding: '4px 8px', font: '12px system-ui, sans-serif' }
-const dbRowOff: CSSProperties = { opacity: 0.45, cursor: 'default' }
-const dbLen: CSSProperties = { opacity: 0.5, fontSize: 11, fontFamily: 'ui-monospace, monospace' }
 const primerList: CSSProperties = { display: 'flex', flexDirection: 'column' }
 const primerRow: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '3px 2px', borderBottom: '1px solid rgba(255,255,255,0.05)' }
 const rowX: CSSProperties = { flex: '0 0 auto', border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: '0 4px' }

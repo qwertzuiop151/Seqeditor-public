@@ -21,6 +21,7 @@ import { FolderChips, ScanNotice, type ScanNoticeState } from './FolderBar'
 import { registerQuickOpenFocus } from './quickOpenFocus'
 import { fetchNcbiRecord, parseAccession } from '../io/ncbiFetch'
 import { fileErrorText } from '../io/fileErrorText'
+import { idOfFile } from '../search/librarySearch'
 
 interface QuickOpenApi {
   supported: boolean
@@ -447,13 +448,13 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef }: Qu
             <div style={{ ...rowStyle, opacity: 0.6, cursor: 'default' }}>No sequence files in the selected folders.</div>
           )}
           {matches.map((m, i) => (
-            <div key={`sec:${m.folderIdx}:${m.rel}`} style={{ display: 'contents' }}>
+            <div key={`sec:${idOfFile(m.folderIdx, m.rel)}`} style={{ display: 'contents' }}>
               {/* Issue #95: name the two runs, so the changed order reads as intentional rather
                   than as a list that lost its sorting. Only while nothing is typed. */}
               {recentShown > 0 && i === 0 && <div style={sectionStyle}>Recently opened</div>}
               {recentShown > 0 && i === recentShown && <div style={sectionStyle}>All constructs</div>}
               <div
-                key={`${m.folderIdx}:${m.rel}`}
+                key={idOfFile(m.folderIdx, m.rel)}
                 role="option"
                 aria-selected={i === highlight}
                 onMouseEnter={() => setHighlight(i)}

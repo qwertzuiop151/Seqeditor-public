@@ -3,8 +3,6 @@
 // way, so a repeated dipeptide is an identical direct repeat by construction; top_cai must break
 // that WITHOUT dropping to codons the table calls poor.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { makeUsageTable, weights, cai } from './usageTable'
 import { builtinTable } from './codonTables'
 import { runStrategy, shortlist, DEFAULT_TOP_CAI, maxCai } from './strategies'
@@ -132,13 +130,6 @@ describe('repeatStats', () => {
   })
 })
 
-// AND THE WINDOW OPENS ON IT (2026-08-28). The strategy existed since 2026-08-17 while the window
-// still defaulted to max_cai — i.e. the repeat-manufacturing spelling was what anyone got who did
-// not know to change it. Source guard: the choice lives in a component whose module graph reaches
-// the OVE store and ove.css, which this environment cannot import.
-describe('the codon window defaults to top_cai', () => {
-  it('the default strategy is top_cai, not max_cai', () => {
-    const view = readFileSync(resolve(__dirname, 'CodonView.tsx'), 'utf8')
-    expect(view).toMatch(/useState<StrategyName>\('top_cai'\)/)
-  })
-})
+// AND THE WINDOW OPENS ON IT (2026-08-28): the strategy existed since 2026-08-17 while the window still defaulted to max_cai, i.e. the repeat-manufacturing spelling was what anyone got who did
+// not know to change it. That the window opens on Top CAI and optimizes with it is pinned on the rendered window in
+// theCodonWindowOpensOnTopCaiAndNamesASiteItCannotRemoveByItsPlaceInTheConstruct.test.ts (a text guard on the source used to stand here; it did not see the strategy the optimizer was given).

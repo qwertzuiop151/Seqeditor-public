@@ -12,6 +12,7 @@ import { toolHeader, toolBody, toolTable, toolTh, toolTd, toolNote } from '../to
 import { MethylationBadges } from '../../enzymes/MethylationBadge'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
 import { formatBp, formatNumber } from '../../util/formatNumber'
+import { keyActivate } from '../../util/keyActivate'
 
 const REASON_BG: Record<DiscReason, string> = {
   absent: '#3a2a2a',
@@ -135,7 +136,7 @@ export function ComparatorResults({
                       onClick={() => setSel(i)}
                       tabIndex={0}
                       aria-selected={i === selIdx}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(i) } }}
+                      onKeyDown={keyActivate(() => setSel(i))}
                       title="Show this combination's gel"
                       style={{ cursor: 'pointer', background: i === selIdx ? 'rgba(74,144,217,0.28)' : 'transparent' }}
                     >

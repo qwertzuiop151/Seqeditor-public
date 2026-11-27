@@ -3,8 +3,7 @@
 // The empty entry vectors of a kit (pGGA000 ... pGGN000 in GreenGate) carry a toxic or visible marker
 // where a module goes, so that only a clone that lost it grows. They are there to MAKE level-0 plasmids
 // and never belong in an assembly, yet their slot is a site-free fragment with a perfectly valid
-// overhang pair, so the window offered them all the time (2026-10-22: they were proposed
-// all the time).
+// overhang pair, so the window offered them in every list and every suggestion (seen 2026-10-22).
 //
 // Recognised from the sequence alone, as PROTEIN: a codon-modified copy (the lab re-codes genes for
 // plastid expression) still carries the same peptide, and an unannotated plasmid is found as well as an
@@ -27,8 +26,8 @@
 // protein, so it keeps working without the folder.
 import { translate } from '../codon/geneticCode'
 import { revComp } from '../../util/dna'
-import type { SearchRecord } from '../../search/librarySearch'
-import { circSlice } from './assemble'
+import { idOfFile, type SearchRecord } from '../../search/librarySearch'
+import { circSlice } from '../../util/circular'
 
 export interface CounterSelectionMarker {
   name: string
@@ -139,7 +138,7 @@ export function cdsNamesIn(records: readonly SearchRecord[]): CdsName[] {
       if (!name) continue
       let set = seen.get(name)
       if (!set) seen.set(name, (set = new Set()))
-      set.add(`${rec.folderIdx}:${rec.rel}`)
+      set.add(idOfFile(rec.folderIdx, rec.rel))
     }
   }
   return [...seen.entries()].map(([name, set]) => ({ name, plasmids: set.size })).sort((a, b) => b.plasmids - a.plasmids || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
@@ -160,7 +159,7 @@ export function annotationNameLike(records: readonly SearchRecord[], typed: stri
       if (f.type.toLowerCase() === 'source' || name.toLowerCase() !== wanted.toLowerCase()) continue
       let plasmids = bySpelling.get(name)
       if (!plasmids) bySpelling.set(name, (plasmids = new Set()))
-      plasmids.add(`${rec.folderIdx}:${rec.rel}`)
+      plasmids.add(idOfFile(rec.folderIdx, rec.rel))
     }
   }
   if (bySpelling.has(wanted)) return wanted

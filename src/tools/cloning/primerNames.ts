@@ -2,7 +2,8 @@
 // and the name has to hold everywhere at once: the oligo list, the junction lines, the steps, the product and the map, and the oligo tables they are
 // added to. So the plan is renamed ONCE, here, and every view reads the renamed plan. A name belongs to an oligo by its SEQUENCE: a re-plan that
 // numbers the same oligo differently keeps its name, and a name never follows a number onto another oligo. Pure.
-import { readJSON, readString, writeJSON } from '../../util/localStore'
+import { readJSON } from '../../util/localStore'
+import { storedKey } from '../../util/storedKey'
 import { cleanBases } from '../../util/dna'
 import type { Oligo } from '../../io/oligoMatch'
 import type { CloningPlan } from './cloningTypes'
@@ -96,8 +97,8 @@ export function loadPrimerNames(): PrimerNames {
   return out
 }
 
-/** Who is told when the stored names change (`subscribePrimerNames`). */
-const listeners = new Set<() => void>()
+/** The store of the names: the key of localStorage, as text, written and subscribed to (util/storedKey.ts). */
+const store = storedKey(KEY)
 
 /**
  * `names` with the oligo of `sequence` named (an empty name takes its entry out), remembered, the oldest names dropped past the limit.
@@ -112,9 +113,7 @@ export function withPrimerName(names: PrimerNames, sequence: string, name: strin
   if (clean) next[key] = clean
   const keys = Object.keys(next)
   const kept = keys.length > MAX_NAMES ? Object.fromEntries(keys.slice(keys.length - MAX_NAMES).map((k) => [k, next[k]])) : next
-  writeJSON(KEY, kept)
-  // the listeners as they were when the write was made: one that stops while it is told must not change who is told
-  Array.from(listeners).forEach((onChange) => onChange())
+  store.write(JSON.stringify(kept))
   return kept
 }
 
@@ -122,20 +121,10 @@ export function withPrimerName(names: PrimerNames, sequence: string, name: strin
  * The names as they are stored, as TEXT: a primitive that differs exactly when the stored names do, for a view that subscribes to them (React's `useSyncExternalStore`, see
  * `pcr/useRememberedPrimerNames.ts`). A view that loads the names once shows the ones from when it opened (Design part of the PCR window after a name given in Custom cloning).
  */
-export const primerNamesSnapshot = (): string => readString(KEY)
+export const primerNamesSnapshot: () => string = store.read
 
 /**
  * Tell `onChange` when the stored names change: after a write by `withPrimerName` in any window of this page (the browser's `storage` event reaches OTHER documents only, never the one that
  * wrote) and after a write by another document (a second window of the app sharing the profile). Returns the way to stop.
  */
-export function subscribePrimerNames(onChange: () => void): () => void {
-  listeners.add(onChange)
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === null || e.key === KEY) onChange()
-  }
-  globalThis.addEventListener?.('storage', onStorage)
-  return () => {
-    listeners.delete(onChange)
-    globalThis.removeEventListener?.('storage', onStorage)
-  }
-}
+export const subscribePrimerNames: (onChange: () => void) => () => void = store.subscribe

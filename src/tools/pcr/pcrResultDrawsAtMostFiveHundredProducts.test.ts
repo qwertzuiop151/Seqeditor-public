@@ -40,10 +40,13 @@ const rowsOf = (html: string) => {
   const table = html.slice(html.indexOf('Size (bp)'), html.indexOf('3′ positions'))
   return (table.match(/<tr>/g) ?? []).length - 1 // minus the header row
 }
-const lanesOf = (html: string) => (html.match(/<rect /g) ?? []).length - 14 // minus the 14 bands of the ladder
+/** The lanes of the gel in the order they are drawn: the size of the band and the label of the lane (the 14 bands of the ladder are not lanes). */
+const gelLanes = (html: string) => [...html.matchAll(/<g><rect[^>]*width="60"[^>]*><title>(\d+) bp<\/title><\/rect><text[^>]*><title>([^<]*)<\/title>/g)].map((m) => ({ band: Number(m[1]), label: m[2] }))
+const lanesOf = (html: string) => gelLanes(html).length
+const labelOf = (a: Amplicon) => `${a.fwdPrimer} + ${a.revPrimer}`
 
 describe('productsDrawn', () => {
-  const make = (n: number): Amplicon[] => Array.from({ length: n }, (_, i) => ({ fwdPrimer: 'f', revPrimer: 'r', fwdSite: {} as never, revSite: {} as never, length: 10000 - i }))
+  const make = (n: number): Amplicon[] => Array.from({ length: n }, (_, i) => ({ fwdPrimer: 'f', revPrimer: 'r', fwdSite: {} as never, revSite: {} as never, length: 10000 - i, crossed: false }))
 
   it('the cap is 500; up to it every product is drawn, and over it the shortest ones, shortest first', () => {
     expect(MAX_PRODUCTS_DRAWN).toBe(500)
@@ -64,17 +67,19 @@ describe('productsDrawn', () => {
 })
 
 describe('the result panel', () => {
-  it('draws a small result in full: a lane and a row per product, no tooltip on the heading', () => {
+  it('draws a small result in full: a lane and a row per product, and no line about products that are not drawn', () => {
     const { T, primers } = fourHundredBindingPrimers()
     const small = inSilicoPcr(T, true, primers.slice(0, 6), { k: 12 })
     expect(small.amplicons.length).toBeGreaterThan(0)
     const html = renderToStaticMarkup(createElement(PcrResultPanel, { result: small }))
     expect(rowsOf(html)).toBe(small.amplicons.length)
     expect(lanesOf(html)).toBe(small.amplicons.length)
+    // the gel draws each product at its own size under its own pair (review finding pcrt-08: it was only counted), smallest first
+    expect(gelLanes(html)).toEqual(small.amplicons.map((a) => ({ band: a.length, label: labelOf(a) })))
     expect(html).not.toMatch(/products are drawn/)
   })
 
-  it('draws 500 lanes and 500 rows for 400 binding primers (some 40,000 products), counts them all in the heading and says in its tooltip how many are drawn', () => {
+  it('draws 500 lanes and 500 rows for 400 binding primers (some 40,000 products), counts them all in the heading and says in a line under it how many are drawn', () => {
     const { T, primers } = fourHundredBindingPrimers()
     const result: PcrResult = inSilicoPcr(T, true, primers, { k: 12 })
     expect(result.amplicons.length).toBeGreaterThan(10000)
@@ -82,11 +87,15 @@ describe('the result panel', () => {
     expect(rowsOf(html)).toBe(500)
     expect(lanesOf(html)).toBe(500)
     expect(html).toContain(`Products (${result.amplicons.length})`)
-    expect(html).toMatch(new RegExp(`The 500 shortest of the ${result.amplicons.length.toLocaleString('en-US')} products are drawn\\.`))
+    expect(html).toMatch(new RegExp(`<div[^>]*>The 500 shortest of ${result.amplicons.length.toLocaleString('en-US')} products are drawn\\.</div>`))
+    expect(html).not.toMatch(/title="The 500 shortest/) // a line, not a tooltip
     // the rows are the SHORTEST 500, largest of them first
     const sizes = [...html.slice(html.indexOf('Size (bp)'), html.indexOf('3′ positions')).matchAll(/<td[^>]*>(\d+)<\/td>/g)].map((m) => Number(m[1]))
     const shortest = result.amplicons.map((a) => a.length).sort((a, b) => a - b).slice(0, 500)
     expect(sizes).toEqual([...shortest].reverse())
+    // and the lanes of the gel are the same 500 products: each band at its size, smallest first, under the pair that makes it
+    expect(gelLanes(html).map((l) => l.band)).toEqual(shortest)
+    expect(gelLanes(html).map((l) => l.label)).toEqual(result.amplicons.slice(0, 500).map(labelOf))
     // the result itself holds every product: on a circle every forward site pairs with every reverse site (and the pairs whose 3' ends crossed add a few)
     const forward = result.sites.filter((s) => s.strand === 1).length
     const reverse = result.sites.filter((s) => s.strand === -1).length

@@ -6,7 +6,7 @@ import { buildEnzyme } from '../../enzymes/enzymeData'
 import { mergeCustomEnzymes } from '../../enzymes/enzymeStorage'
 import { offered } from './EnzymeChoice'
 import { planCloning } from './planCloning'
-import { enzymeGeometry } from './typeIISDesign'
+import { enzymeGeometry } from './enzymeGeometry'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'
 

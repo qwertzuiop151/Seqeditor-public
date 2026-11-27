@@ -73,6 +73,28 @@ describe('Number oligos', () => {
     expect(m.text).toBe('2 oligos numbered: oDC002, oDC003; 1 already in oDC_list.xlsx under that name.')
   })
 
+  describe('the sentence it gives', () => {
+    const now = list(['oDC001', 'oDC002'])
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ sequence: `GATTACAGATTACA${'C'.repeat(i + 2)}AAGGTT` }))
+    const said = async (newOligos: { sequence: string }[]) => (await numberNewOligos({ chosen: now, refreshFiles: async () => [now], newOligos, rename: () => {} })).text
+
+    it('says "1 oligo" for one oligo and "N oligos" for more', async () => {
+      expect(await said(many(1))).toBe('1 oligo numbered: oDC003.')
+      expect(await said(many(2))).toBe('2 oligos numbered: oDC003, oDC004.')
+    })
+
+    it('lists up to four names in full and, from five on, the first three and the last', async () => {
+      expect(await said(many(4))).toBe('4 oligos numbered: oDC003, oDC004, oDC005, oDC006.')
+      expect(await said(many(5))).toBe('5 oligos numbered: oDC003, oDC004, oDC005 … oDC007.')
+      expect(await said(many(8))).toBe('8 oligos numbered: oDC003, oDC004, oDC005 … oDC010.')
+    })
+
+    it('says "these names" where two or more of the oligos are in the list already', async () => {
+      const text = await said([{ sequence: SEQ(0) }, { sequence: SEQ(1).toLowerCase() }, many(1)[0]])
+      expect(text).toBe('3 oligos numbered: oDC001, oDC002, oDC003; 2 already in oDC_list.xlsx under these names.')
+    })
+  })
+
   it('says so when no name of the list carries a number', async () => {
     const now = list(['forward', 'reverse'])
     const m = await numberNewOligos({ chosen: now, refreshFiles: async () => [now], newOligos: NEW, rename: () => {} })
@@ -146,7 +168,7 @@ describe('Add to oligo tables', () => {
   })
 })
 
-// 12.11.2026, asked whether a list that is open in Excel should be numbered after the open workbook: yes, if it is open, the open one, which is the logical choice.
+// 12.11.2026: a list that is open in Excel is numbered after what the open workbook holds, not after its saved file.
 describe('a list that is open in Excel is what the open workbook holds', () => {
   const file = list(['oDC001', 'oDC002'])
   // the workbook holds two oligos more than the saved file: written by this app a minute ago and not saved, or typed by hand

@@ -5,10 +5,12 @@
 // edit winning silently, and the result would still look like a list of tidy single-base changes.
 import { describe, it, expect } from 'vitest'
 import {
+  choiceAfterToggle,
   defaultSelection,
   rowKeyOf,
   selectedRowsOf,
   selectedSiteCountOf,
+  selectionInForce,
   siteKeyOf,
   toggleSelection,
   type ProposalRow,
@@ -101,5 +103,49 @@ describe('identity', () => {
     let picked = toggleSelection(twins, new Set<string>(), 0)
     picked = toggleSelection(twins, picked, 1)
     expect(picked.size).toBe(1)
+  })
+})
+
+// The ticks belong to the rows they were made on. They used to be a state that an effect set to the default of the new rows AFTER the render in which the rows changed, so for one render
+// the old ticks were read against the new rows (the keys name a row by motif, site and place in the list, and a key can fit a row of the other list).
+describe('the selection in force follows the rows it was made on', () => {
+  const asOf = (rows: ProposalRow[]) => defaultSelection(rows, 'remove')
+  const sorted = (picked: Set<string>) => [...picked].sort()
+
+  it('with no choice it is the default of the rows', () => {
+    const byDefault = asOf(ROWS)
+    expect(selectionInForce(ROWS, byDefault, null)).toBe(byDefault) // the very set that was handed over
+  })
+
+  it('a choice made on these rows stands, and the next tick is made on top of it', () => {
+    const first = choiceAfterToggle(ROWS, asOf(ROWS), 2) // the second way to change site A replaces the first
+    expect(selectionInForce(ROWS, asOf(ROWS), first)).toBe(first.picked)
+    expect(first.picked.has(rowKeyOf(ROWS[2], 2))).toBe(true)
+    expect(first.picked.has(rowKeyOf(ROWS[0], 0))).toBe(false)
+    const second = choiceAfterToggle(ROWS, selectionInForce(ROWS, asOf(ROWS), first), 3) // site B unticked
+    expect(second.rows).toBe(ROWS)
+    expect(sorted(second.picked)).toEqual(sorted(new Set([rowKeyOf(ROWS[1], 1), rowKeyOf(ROWS[2], 2)])))
+  })
+
+  it('another list of rows starts from its default, also when every key of the old ticks fits a row of it', () => {
+    const made = choiceAfterToggle(ROWS, asOf(ROWS), 2) // site A by the dearer way, on ROWS
+    const sameKeys = ROWS.map((r) => ({ ...r })) // another list (a new array) in which every row key is the same
+    expect(sorted(made.picked).every((key) => sameKeys.some((r, i) => rowKeyOf(r, i) === key))).toBe(true) // the old ticks fit
+    expect(sorted(selectionInForce(sameKeys, asOf(sameKeys), made))).toEqual(sorted(asOf(sameKeys)))
+    expect(selectionInForce(sameKeys, asOf(sameKeys), made).has(rowKeyOf(sameKeys[2], 2))).toBe(false) // the dearer way is not ticked there
+  })
+
+  it('a list of fewer rows has no tick of a row that is gone', () => {
+    const made = choiceAfterToggle(ROWS, asOf(ROWS), 3)
+    const fewer = ROWS.slice(0, 2)
+    expect(sorted(selectionInForce(fewer, asOf(fewer), made))).toEqual(sorted(asOf(fewer)))
+  })
+
+  it('a tick made while the choice belongs to older rows is made on top of the default of the current ones', () => {
+    const old = choiceAfterToggle(ROWS, asOf(ROWS), 2)
+    const current = ROWS.slice(1) // the list changed; the user's first tick on it
+    const next = choiceAfterToggle(current, selectionInForce(current, asOf(current), old), 0)
+    expect(next.rows).toBe(current)
+    expect(sorted(next.picked)).toEqual(sorted(toggleSelection(current, asOf(current), 0)))
   })
 })

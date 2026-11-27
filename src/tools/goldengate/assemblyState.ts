@@ -8,6 +8,7 @@ import {
   digestPart,
   orientRing,
   solveRings,
+  takesPartInAnAssembly,
   type Chain,
   type PartDigest,
   type Ring,
@@ -41,9 +42,11 @@ export interface AssemblyState {
   digests: PartDigest[]
   notes: PartNote[]
   ring: Ring | null
-  /** Closed rings found with these parts (more than one is normal, see the plan: shared and
-   *  reverse-complement overhangs). */
-  ringCount: number
+  /**
+   * Closed rings WITHOUT a recognition site left besides `ring` (more than one is normal where overhangs are shared or reverse complements of one another). A ring that still
+   * has a site is cut again by the reaction, so it is no second product and is not counted: the ring of the discarded backbones, which every ordinary assembly makes, is one.
+   */
+  otherRings: number
   truncated: boolean
   chains: Chain[]
   gaps: Gap[]
@@ -67,6 +70,13 @@ export const noRingMessage = (truncated: boolean): string => (truncated ? 'No cl
 export const noAssemblyMessage = (chosen: number): string => (chosen === 0 ? 'No parts selected.' : chosen === 1 ? 'One part selected.' : `${chosen} parts selected.`)
 
 /**
+ * Why "Open product" is not available, or null where it is. The product is the ring that the chosen parts close, and only a ring that keeps no recognition site is a product: the reaction
+ * cuts a ring that still has one again. The text is the title of the disabled button, and it names the condition that was tested.
+ */
+export const productUnavailableReason = (ring: Pick<Ring, 'sites'> | null, enzymeName: string | undefined): string | null =>
+  !ring ? 'Requires a closed ring.' : ring.sites > 0 ? `The ring still carries ${enzymeName ?? 'recognition'} sites.` : null
+
+/**
  * `containerIds`: the plasmids whose slot holds a placeholder gene (an empty vector). Their slot is a container, not a
  * competing part, so it occupies nothing when the suggestions are filtered, as in the list of fragments
  * (`fragmentsThatFit`, one rule for both).
@@ -85,9 +95,10 @@ export function assemblyState(
     if (d.layout.blunt) notes.push({ ...base, text: `${enzyme.name} leaves no overhang` })
     else if (d.layout.sites !== 2) notes.push({ ...base, text: d.layout.sites === 0 ? `no ${enzyme.name} site` : plural(d.layout.sites, `${enzyme.name} site`) })
   }
-  const solvable = parts.length >= 2 && digests.every((d) => d.fragments.length > 0 && !d.layout.blunt)
-  const found = solvable ? solveRings(digests, enzyme) : { rings: [], total: 0, truncated: false }
+  const solvable = parts.length >= 2 && digests.every(takesPartInAnAssembly)
+  const found = solvable ? solveRings(digests, enzyme) : { rings: [], total: 0, siteFree: 0, truncated: false }
   const ring = found.rings.length ? orientRing(found.rings[0], overhangOrder(system)) : null
+  const otherRings = found.siteFree - (ring && ring.sites === 0 ? 1 : 0)
 
   let chains: Chain[] = []
   const gaps: Gap[] = []
@@ -158,5 +169,5 @@ export function assemblyState(
   const used: UsedLink[] = ring
     ? ring.placements.map((p) => ({ partId: p.part.id, left: p.left, right: p.right }))
     : chains.flatMap((c) => c.links.map((l) => ({ partId: l.partId, left: l.left, right: l.right })))
-  return { digests, notes, ring, ringCount: found.total, truncated: found.truncated, chains, gaps, ends, used }
+  return { digests, notes, ring, otherRings, truncated: found.truncated, chains, gaps, ends, used }
 }

@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { requestCloningPlan } from './cloningPlanClient'
 import type { CloningPlanJob, PlanOutcome } from './cloningPlanJob'
 
-export interface PlannedJob<M> {
+interface PlannedJob<M> {
   plan: PlanOutcome
   /** The job the plan was made for. */
   job: CloningPlanJob

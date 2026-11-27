@@ -1,4 +1,5 @@
-// Where the reading frame comes from (issue #81, after the correction of 2026-07-29).
+// Where the reading frame comes from (issue #81, after the correction of 2026-07-29). Read by the Silent mutations window and by the Codon optimization window alike, so it
+// lives here and neither tool folder imports the other for it.
 //
 // THE FRAME IS NEVER GUESSED FROM THE SELECTION. It used to be — `offset = selection.start`, plus
 // strand, always — and that fails silently in exactly the way that matters: a frame shifted by one
@@ -17,8 +18,10 @@
 //   2. The mapping back: an edit computed on the coding strand has to return to plus-strand
 //      coordinates, mirrored AND complemented for a reverse gene. That inverse is where a sign error
 //      would hide, so it is a named function with its own round-trip tests.
-import { revComp } from '../../util/dna'
-import { offsetInRange, rangeLength, rangeSpans, selectedBases, type Span } from '../../util/rangeGeometry'
+import { revComp } from './dna'
+import { formatBp, formatNumber } from './formatNumber'
+import { offsetInRange, rangeLength, rangeSpans, selectedBases, type Span } from './rangeGeometry'
+import { mod } from './circular'
 
 /** Annotation shape we need — a subset of what the maps already normalise. */
 export interface FrameFeature {
@@ -100,7 +103,7 @@ function isReverseFeature(f: FrameFeature): boolean {
 function exonsOf(f: FrameFeature, seqLen: number): { start: number; end: number }[] | undefined {
   const locations = (f.locations ?? []).filter((l) => Number.isInteger(l?.start) && Number.isInteger(l?.end))
   if (locations.length < 2) return undefined
-  const from = (l: { start: number }) => (((l.start - f.start) % seqLen) + seqLen) % seqLen
+  const from = (l: { start: number }) => mod(l.start - f.start, seqLen)
   return locations.map((l) => ({ start: l.start, end: l.end })).sort((a, b) => from(a) - from(b))
 }
 
@@ -196,7 +199,7 @@ export function toConstructPosition(frame: CodingFrame, seqLen: number, indexInF
   const i = indexInFrame + frame.frameOffset
   if (!frame.segments) {
     const p = frame.forward ? frame.start + i : frame.end - i
-    return ((p % seqLen) + seqLen) % seqLen
+    return mod(p, seqLen)
   }
   const spans = frameSpans(frame, seqLen)
   const total = spans.reduce((n, s) => n + s.to - s.from, 0)
@@ -216,7 +219,7 @@ export function toConstructPosition(frame: CodingFrame, seqLen: number, indexInF
 export function isContiguousInConstruct(frame: CodingFrame, seqLen: number, first: number, last: number): boolean {
   const a = toConstructPosition(frame, seqLen, first)
   const b = toConstructPosition(frame, seqLen, last)
-  const apart = ((((frame.forward ? b - a : a - b) % seqLen) + seqLen) % seqLen)
+  const apart = mod(frame.forward ? b - a : a - b, seqLen)
   return apart === last - first
 }
 
@@ -285,7 +288,7 @@ export function describeFrame(frame: CodingFrame): string {
   const strand = frame.forward ? 'forward strand' : 'reverse strand'
   const offset = frame.frameOffset ? `, frame +${frame.frameOffset}` : ''
   const wraps = frame.start > frame.end ? ' (across the origin)' : ''
-  return `${frame.featureType} ${frame.featureName} · ${frame.start + 1}-${frame.end + 1}${wraps} · ${strand}${offset} · ${frame.length} bp`
+  return `${frame.featureType} ${frame.featureName} · ${formatNumber(frame.start + 1)}-${formatNumber(frame.end + 1)}${wraps} · ${strand}${offset} · ${formatBp(frame.length)}`
 }
 
 /**

@@ -14,8 +14,9 @@ import { getCutsitesFromSequence } from '@teselagen/sequence-utils'
 import type { Enzyme } from '../../enzymes/enzymeTypes'
 import type { Cutsite } from '../../seqview/cutsiteTypes'
 import { revComp } from '../../util/dna'
-import { isPrimerAnnotation } from '../../map/annotations'
-import { directionOfArrowhead, markClipped, mirroredQualifiers } from '../cloning/partAnnotations'
+import { annotationPieces } from '../../util/rangeGeometry'
+import { isHalfAPrimer, productFeatureOf, reversedAnnotation, type PartAnnotation } from '../cloning/partAnnotations'
+import { circSlice, mod } from '../../util/circular'
 
 // ---- input / output shapes --------------------------------------------------
 
@@ -64,7 +65,7 @@ export interface FragmentSpan {
 export interface CutLayout {
   n: number
   sites: number
-  /** True where the enzyme leaves no overhang: such ends join anything, so no ring is derived. */
+  /** True where a cut of the enzyme leaves no overhang: such ends join anything, so no ring is derived. Also set by a cut that lies off the end of a linear part for BarI and CspCI (see `takesPartInAnAssembly`). */
   blunt: boolean
   spans: FragmentSpan[]
 }
@@ -109,24 +110,16 @@ export interface RingSearch {
   rings: Ring[]
   /** All closed rings the search found. */
   total: number
+  /**
+   * How many of them have no recognition site left, which are the rings the reaction leaves standing (a ring that still has a site is cut again). The count is exact for the
+   * rings that were built (the best `maxRings`) and goes by the fragments' own site counts beyond them.
+   */
+  siteFree: number
   /** The search stopped before every arrangement was tried (step limit or ring limit), so `total` may be short and a better ring may exist. */
   truncated: boolean
 }
 
 // ---- cut layout ---------------------------------------------------------------
-
-const mod = (a: number, n: number) => ((a % n) + n) % n
-
-export function circSlice(seq: string, start: number, len: number): string {
-  const n = seq.length
-  if (len <= 0) return ''
-  const s = mod(start, n)
-  if (s + len <= n) return seq.slice(s, s + len)
-  // Wraps the origin (or the fragment is the whole circle).
-  let out = seq.slice(s)
-  while (out.length < len) out += seq.slice(0, Math.min(n, len - out.length))
-  return out
-}
 
 /** Offset of `pos` from `start` going forward on a circle of length `n`. */
 const inExtent = (pos: number, start: number, len: number, n: number) => mod(pos - start, n) < len
@@ -213,6 +206,13 @@ export function digestPart(part: SourcePart, enzyme: Enzyme): PartDigest {
   return { part, layout, fragments }
 }
 
+/**
+ * Whether a part takes part in an assembly: it leaves a fragment, and the cuts of its layout leave an overhang (a blunt end joins anything, so no ring is derived from it). The second half is not implied
+ * by the first: for BarI and CspCI the cutsite finder reports a cut that lies off the end of a LINEAR part as a cut with both strands cut at the end of the sequence, `cutPointsOf` reads it as a blunt cut
+ * beside the real ones, and the layout is blunt with a fragment (measured 27.11.2026 over 780 thousand layouts of the 353 enzymes of the app and 300 random ones: no other enzyme does). Such a part is not used.
+ */
+export const takesPartInAnAssembly = (d: PartDigest): boolean => d.fragments.length > 0 && !d.layout.blunt
+
 // ---- ring closure --------------------------------------------------------------
 
 function orientedEnds(f: Fragment, flipped: boolean): { left: string; right: string; seq: string } {
@@ -241,8 +241,8 @@ export function solveRings(digests: PartDigest[], enzyme: Enzyme, opts: { maxRin
   const maxRings = opts.maxRings ?? 200
   const maxSteps = opts.maxSteps ?? 400_000
   const maxFound = opts.maxFound ?? 20_000
-  const usable = digests.filter((d) => d.fragments.length > 0 && !d.layout.blunt)
-  if (!usable.length || usable.length !== digests.length) return { rings: [], total: 0, truncated: false }
+  const usable = digests.filter(takesPartInAnAssembly)
+  if (!usable.length || usable.length !== digests.length) return { rings: [], total: 0, siteFree: 0, truncated: false }
   const n = usable.length
   const found: { frag: Fragment; part: SourcePart; flipped: boolean }[][] = []
   let steps = 0
@@ -302,7 +302,8 @@ export function solveRings(digests: PartDigest[], enzyme: Enzyme, opts: { maxRin
     return ringOf(placements, enzyme)
   })
   rings.sort((a, b) => a.sites - b.sites || a.reversed - b.reversed)
-  return { rings, total: found.length, truncated }
+  const siteFree = rings.filter((r) => r.sites === 0).length + cheap.slice(maxRings).filter((c) => c.sites === 0).length
+  return { rings, total: found.length, siteFree, truncated }
 }
 
 function ringOf(placements: Placement[], enzyme: Enzyme): Ring {
@@ -380,17 +381,12 @@ export interface ExtentPiece {
   flen: number
 }
 
-/** Pieces of a feature that lie inside an extent, in extent-relative coordinates (inclusive). */
+/**
+ * Pieces of a feature that lie inside an extent, in extent-relative coordinates (inclusive): `annotationPieces` (util/rangeGeometry.ts, the one clipping of an annotation to a stretch of a circle),
+ * not joined, so a feature over the whole circle that begins inside the extent is two pieces, its end and its beginning, each saying that the feature goes on.
+ */
 export function clipToExtent(f: SourceFeature, extStart: number, extLen: number, n: number): ExtentPiece[] {
-  const flen = f.end >= f.start ? f.end - f.start + 1 : n - f.start + f.end + 1
-  const rs = mod(f.start - extStart, n)
-  const out: ExtentPiece[] = []
-  for (const shift of [0, -n]) {
-    const lo = Math.max(rs + shift, 0)
-    const hi = Math.min(rs + shift + flen - 1, extLen - 1)
-    if (lo <= hi) out.push({ lo, hi, whole: hi - lo + 1 === flen, cutStart: rs + shift < 0, cutEnd: rs + shift + flen - 1 > extLen - 1, flen })
-  }
-  return out
+  return annotationPieces(f.start, f.end, extStart, extLen, n).map((p) => ({ lo: p.from, hi: p.to - 1, whole: p.to - p.from === p.length, cutStart: p.cutStart, cutEnd: p.cutEnd, flen: p.length }))
 }
 
 /** Does any part of the feature lie inside the extent? (What a fragment "contains", for searching.) */
@@ -401,7 +397,7 @@ export function featureTouchesExtent(f: SourceFeature, extStart: number, extLen:
 /**
  * The product as a document: the sequence plus the annotations of every part, moved to product
  * coordinates, plus one annotation per part named after its plasmid. A feature crossing a cut is
- * drawn up to the edge and says so (`markClipped`: a sign by the name, a note), except a primer, which
+ * drawn up to the edge and says so (`productFeatureOf`: a sign by the name, a note), except a primer, which
  * is dropped: half a primer annotation is not a smaller truth (project catalogue, "Primer / oligo database").
  */
 export function productOf(ring: Ring, label: (overhang: string) => string, name: string): ProductData {
@@ -422,23 +418,23 @@ export function productOf(ring: Ring, label: (overhang: string) => string, name:
     for (const f of p.part.features) {
       if (f.type.toLowerCase() === 'source') continue
       for (const piece of clipToExtent(f, extStart, extLen, n)) {
-        if (!piece.whole && isPrimerAnnotation(f)) continue
-        const lo = p.flipped ? extLen - 1 - piece.hi : piece.lo
-        const hi = p.flipped ? extLen - 1 - piece.lo : piece.hi
-        // a feature drawn with two arrowheads or none says so in /direction (one arrowhead along the strand, TOP or BOTTOM, says nothing: `directionOfArrowhead`); a one-sided arrow turns with a flipped part
-        const turned = p.flipped ? mirroredQualifiers(f.qualifiers) : f.qualifiers
-        const arrow = directionOfArrowhead(f.arrowheadType)
-        const qualifiers = arrow && !turned.direction ? { ...turned, direction: arrow } : turned
-        // a feature the cut took a piece of says so (sign by the name, note); in a reversed part its left end is the other end
-        const marked = markClipped(f.name, qualifiers, { start: p.flipped ? piece.cutEnd : piece.cutStart, end: p.flipped ? piece.cutStart : piece.cutEnd, shown: piece.hi - piece.lo + 1, total: piece.flen }, 'part')
-        features.push({
-          name: marked.name,
+        if (isHalfAPrimer(f, piece.whole)) continue
+        // the piece as an annotation of the part, counted from the extent's first base; a part that lies reversed turns it round (positions, strand, a one-sided arrow, the cut ends)
+        const own: PartAnnotation = {
+          name: f.name,
           type: f.type,
-          start: offset + lo,
-          end: offset + hi,
-          strand: p.flipped ? ((f.strand === 1 ? -1 : 1) as 1 | -1) : f.strand,
-          notes: marked.notes,
-        })
+          start: piece.lo,
+          end: piece.hi,
+          strand: f.strand,
+          qualifiers: f.qualifiers,
+          arrowheadType: f.arrowheadType,
+          clipped: piece.whole ? undefined : true,
+          clippedStart: piece.cutStart,
+          clippedEnd: piece.cutEnd,
+          fullLength: piece.flen,
+        }
+        const a = p.flipped ? reversedAnnotation(own, extLen) : own
+        features.push(productFeatureOf(a, { start: offset + a.start, end: offset + a.end }, 'part'))
       }
     }
     offset += len
@@ -486,7 +482,7 @@ export interface Chain {
 export function chainsOf(digests: PartDigest[]): Chain[] {
   type Link = { id: string; left: string; right: string }
   const pool: { id: string; options: Fragment[] }[] = digests
-    .filter((d) => d.fragments.length > 0 && !d.layout.blunt)
+    .filter(takesPartInAnAssembly)
     .map((d) => {
       const free = d.fragments.filter((f) => f.siteCount === 0)
       return { id: d.part.id, options: free.length ? free : d.fragments }

@@ -8,6 +8,7 @@
 // "put these bases back". Getting it wrong does not throw — `slice(start, end + 1)` just returns
 // '' for a wrapped range, which is how the codon optimizer came to reject a clicked `ori` while
 // accepting the same region drawn by hand (2026-07-26). So the answers live here, once, with tests.
+import { mod } from './circular'
 
 /** Half-open span [from, to) in absolute 0-based construct coordinates. */
 export interface Span {
@@ -80,17 +81,75 @@ export function spliceRange(
   return replacement.slice(firstLen) + sequence.slice(end + 1, start) + replacement.slice(0, firstLen)
 }
 
-/** Intersection of two half-open spans, or null when they do not overlap. */
-function intersect(a: Span, b: Span): Span | null {
-  const from = Math.max(a.from, b.from)
-  const to = Math.min(a.to, b.to)
-  return to > from ? { from, to } : null
+/** A piece of an annotation inside a stretch of a circle: where it lies (half-open offsets from the stretch's first base), and whether the annotation goes on past either end of the piece. */
+export interface AnnotationPiece extends Span {
+  /** The annotation goes on past the piece's left end: the cut took the bases before it. */
+  cutStart: boolean
+  /** The annotation goes on past the piece's right end. */
+  cutEnd: boolean
+  /** The bases of the whole annotation. */
+  length: number
+}
+
+/**
+ * The pieces of an annotation (0-based inclusive, possibly origin-spanning) that lie inside the stretch of `stretchLength` bases from `stretchStart` of a circle of `seqLen` bases, each saying which of its
+ * ends the cut took. THE ONE PLACE that clips an annotation to a stretch of a circle (the stretch may wrap the origin and so may the annotation): `clipToRange` and `clipToRangeWithEnds` are this, and Golden
+ * Gate's fragments are clipped with it. The positions are bases of the circle (0 to `seqLen - 1`), the stretch is at most the whole circle.
+ *
+ * Pieces come in the order of the annotation and are NOT joined. The one annotation that comes back as two pieces which touch is the one over the WHOLE circle whose own first base lies inside the stretch:
+ * its beginning (that goes on to the right, `cutEnd`) and then its end (that came from the left, `cutStart`) stay two pieces, each saying so. `joinAbuttingPieces` makes them one.
+ */
+export function annotationPieces(annStart: number, annEnd: number, stretchStart: number, stretchLength: number, seqLen: number): AnnotationPiece[] {
+  if (seqLen <= 0) return []
+  const length = annEnd >= annStart ? annEnd - annStart + 1 : seqLen - annStart + annEnd + 1
+  // where the annotation begins, counted forward from the stretch's first base: inside the stretch from there on, and also (it is a circle) one turn earlier, as an annotation that began before the stretch and runs into it
+  const at = mod(annStart - stretchStart, seqLen)
+  const out: AnnotationPiece[] = []
+  for (const begin of [at, at - seqLen]) {
+    const from = Math.max(begin, 0)
+    const to = Math.min(begin + length, stretchLength)
+    if (from < to) out.push({ from, to, cutStart: begin < 0, cutEnd: begin + length > stretchLength, length })
+  }
+  return out
+}
+
+/**
+ * Pieces that touch are one piece (sorted by place): drawn as two, the join of a feature over the whole circle is a visible seam (two bars with two borders) where the feature is continuous. A piece that
+ * holds every base of the annotation was not cut at either end, and a joined piece says "goes on" where its first piece did and where its last one did.
+ */
+export function joinAbuttingPieces(pieces: readonly AnnotationPiece[]): AnnotationPiece[] {
+  const joined: AnnotationPiece[] = []
+  for (const s of [...pieces].sort((a, b) => a.from - b.from)) {
+    const last = joined[joined.length - 1]
+    if (!last || s.from > last.to) joined.push({ ...s })
+    else if (s.to > last.to) {
+      last.to = s.to
+      last.cutEnd = s.cutEnd
+    }
+  }
+  for (const j of joined) {
+    if (j.to - j.from === j.length) {
+      j.cutStart = false
+      j.cutEnd = false
+    }
+  }
+  return joined
+}
+
+/**
+ * Where an annotation (0-based inclusive, possibly origin-spanning) shows up INSIDE the selection, as `annotationPieces` with the pieces that touch joined, and which ends of each the
+ * selection cut. Both the annotation and the selection may wrap.
+ */
+export function clipToRangeWithEnds(annStart: number, annEnd: number, start: number, end: number, seqLen: number): AnnotationPiece[] {
+  // An annotation that ends past the last base is cut at the last base: OVE sets the end of an annotation of a LINEAR sequence that runs round the origin (start after end) to the length of the sequence.
+  const last = annEnd >= annStart ? Math.min(annEnd, seqLen - 1) : annEnd
+  return joinAbuttingPieces(annotationPieces(annStart, last, start, rangeLength(start, end, seqLen), seqLen))
 }
 
 /**
  * Where an annotation (0-based inclusive, possibly origin-spanning) shows up INSIDE the selection,
  * expressed as half-open offset spans within the selection. Empty when it does not reach into it.
- * Both the annotation and the selection may wrap, so every piece is intersected with every piece.
+ * Both the annotation and the selection may wrap; a feature that continues across the origin is one span.
  */
 export function clipToRange(
   annStart: number,
@@ -99,35 +158,5 @@ export function clipToRange(
   end: number,
   seqLen: number,
 ): Span[] {
-  if (seqLen <= 0) return []
-  const annSpans: Span[] =
-    annEnd >= annStart
-      ? [{ from: annStart, to: Math.min(seqLen, annEnd + 1) }]
-      : [
-          { from: annStart, to: seqLen },
-          { from: 0, to: annEnd + 1 },
-        ]
-
-  const out: Span[] = []
-  for (const sel of rangeSpans(start, end, seqLen)) {
-    for (const ann of annSpans) {
-      const hit = intersect(sel, ann)
-      if (!hit) continue
-      const from = offsetInRange(hit.from, start, end, seqLen)
-      if (from == null) continue
-      out.push({ from, to: from + (hit.to - hit.from) })
-    }
-  }
-  out.sort((a, b) => a.from - b.from)
-
-  // When BOTH the annotation and the selection wrap, the intersection comes back as two pieces that
-  // abut at the origin. Drawn as-is that is a visible seam (two bars with two borders) where the
-  // feature is in fact continuous, so contiguous pieces are merged back into one.
-  const merged: Span[] = []
-  for (const s of out) {
-    const last = merged[merged.length - 1]
-    if (last && s.from <= last.to) last.to = Math.max(last.to, s.to)
-    else merged.push({ ...s })
-  }
-  return merged
+  return clipToRangeWithEnds(annStart, annEnd, start, end, seqLen).map(({ from, to }) => ({ from, to }))
 }

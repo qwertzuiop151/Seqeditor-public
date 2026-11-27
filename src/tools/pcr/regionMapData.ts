@@ -10,6 +10,7 @@ import type { AnnotationVisibility } from '../../map/useMapData'
 import { selectedBases } from '../../util/rangeGeometry'
 import { clipBucket, type AnnotationBucket } from '../../enzymes/clipAnnotations'
 import { flanksOf, primerLabel, productExtent, type RegionPair } from './primersForRegion'
+import { mod } from '../../util/circular'
 
 interface Ann {
   id?: string
@@ -23,7 +24,7 @@ interface Ann {
   [key: string]: unknown
 }
 
-export interface PairMapInput {
+interface PairMapInput {
   /** The construct the region was selected in. */
   sequence: string
   /** Its annotations as the editor holds them (id-keyed objects or arrays) and which of them the user's map hides. */
@@ -47,15 +48,14 @@ export interface PairMap {
 export function buildPairMap(input: PairMapInput): PairMap {
   const { sequence, region, pair } = input
   const N = sequence.length
-  const mod = (a: number) => ((a % N) + N) % N
   const f = pair.fwdHit
   const r = pair.revHit
 
   // the stretch the product copies; a product as long as the molecule (the 3' ends crossed) is the whole molecule, starting at the first primer
   const start = f.start
   const len = Math.min(N, productExtent(f, r, N))
-  const end = mod(start + len - 1)
-  const toSlice = (pos: number) => mod(pos - start)
+  const end = mod(start + len - 1, N)
+  const toSlice = (pos: number) => mod(pos - start, N)
 
   // What the user's map hides: the TRACK switches of the display options (Features, Primers) as well as the single annotations and the types, the rule of every map
   // (trackIsOn, applyVisibility). The pair's own primers are the pair and are drawn whatever the source window's primers track says.

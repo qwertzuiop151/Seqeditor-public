@@ -5,7 +5,7 @@
 // same purpose (dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs): enough for createRoot,
 // attributes, text and capture/bubble event dispatch. It installs `window` and `document` globally and has to be loaded BEFORE react-dom,
 // which decides at load whether there is a DOM; importing this module does both in that order. A component that needs layout, OVE or a
-// stylesheet cannot be mounted on it.
+// stylesheet is mounted with the OVE editor, its store and the modules bound to a stylesheet replaced by `vi.mock` stand-ins (patterns: `tools/cloning/theEmbeddedViewCopiesWhatItsHost...test.tsx`, `tools/pcr/theFrameOfThePcrWindow...test.tsx`); what needs real layout cannot be measured on it.
 // @ts-expect-error -- a plain .mjs script without a declaration file
 import * as shim from '../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { act, type ReactElement } from 'react'

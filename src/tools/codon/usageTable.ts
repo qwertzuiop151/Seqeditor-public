@@ -5,7 +5,7 @@ import { ALL_CODONS, AA_TO_CODONS, CODON_TO_AA, splitCodons } from './geneticCod
 const DEFAULT_WEIGHT_FLOOR = 0.01
 const CAI_EXCLUDED = new Set(['M', 'W', '*']) // single-codon AAs + stop, by convention
 
-export interface Provenance {
+interface Provenance {
   source?: string
   species?: string
   compartment?: string
@@ -81,17 +81,4 @@ export function loadTableJson(obj: {
   provenance?: Provenance
 }): UsageTable {
   return makeUsageTable(obj.counts, obj.translationTable, obj.provenance ?? {})
-}
-
-/** Load a table from the codon-optimizer Appendix-A.1 TSV text (for a user-supplied custom table). */
-export function loadTableTsv(text: string, tableId: number): UsageTable {
-  const counts: Record<string, number> = {}
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim() || line.startsWith('#') || line.startsWith('codon')) continue
-    const parts = line.split('\t')
-    const codon = parts[0]?.trim().toUpperCase().replace(/U/g, 'T')
-    const count = Number(parts[2])
-    if (codon && Number.isFinite(count)) counts[codon] = count
-  }
-  return makeUsageTable(counts, tableId, { source: 'custom TSV' })
 }

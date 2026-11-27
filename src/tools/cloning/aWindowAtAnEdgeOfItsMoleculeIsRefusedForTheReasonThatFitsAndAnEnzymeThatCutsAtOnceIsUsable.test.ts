@@ -1,10 +1,11 @@
-// The edges of a molecule in the design of a window (typeIISDesign.ts): where a position of the circle lies relative to a molecule (the gap around the circle is shared half and half), and which
+// The edges of a molecule in the design of a window (typeIISPrimers.ts and typeIISWindows.ts): where a position of the circle lies relative to a molecule (the gap around the circle is shared half and half), and which
 // reason a window that leaves a primer nothing to anneal to is refused for. Found by the mutation test of the Custom cloning core (stage 2, level D): every boundary here moved by one base was
 // seen by no unit test, and the refusal reasons are what the failure details of a plan say.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildEnzyme } from '../../enzymes/enzymeData'
 import { mergeCustomEnzymes } from '../../enzymes/enzymeStorage'
-import { enzymeGeometry, forwardPrimer, reversePrimer } from './typeIISDesign'
+import { enzymeGeometry } from './enzymeGeometry'
+import { forwardPrimer, reversePrimer } from './typeIISPrimers'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { DEFAULT_RULES } from './cloningTypes'
 

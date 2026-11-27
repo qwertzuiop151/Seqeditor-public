@@ -3,7 +3,7 @@
 // PCR_primer, as the Annotate primers route). Ready for the GenBank writer; pure.
 import { matchOligos, type Oligo } from '../../io/oligoMatch'
 import type { CloningPlan } from './cloningTypes'
-import { bpOf, directionOfArrowhead, markClipped, type PartAnnotation } from './partAnnotations'
+import { productFeatureOf, type PartAnnotation } from './partAnnotations'
 
 export interface ProductFeatureOut {
   name: string
@@ -48,13 +48,8 @@ export function productOfPlan(plan: CloningPlan, name: string, primers: Oligo[] 
   for (const span of plan.parts) {
     for (const m of span.members ?? []) {
       for (const a of parts.find((x) => x.id === m.id)?.annotations ?? []) {
-        const base = { ...a.qualifiers }
-        const arrow = directionOfArrowhead(a.arrowheadType)
-        if (arrow && !base.direction) base.direction = arrow
-        // a piece the part's cut left of a longer annotation says so (sign by the name, note)
-        const marked = markClipped(a.name, base, { start: a.clippedStart, end: a.clippedEnd, shown: bpOf(a), total: a.fullLength ?? bpOf(a) }, 'part')
         const exons = a.locations?.map((l) => ({ start: (m.start + l.start) % n, end: (m.start + l.end) % n }))
-        features.push({ name: marked.name, type: a.type, start: (m.start + a.start) % n, end: (m.start + a.end) % n, ...(exons ? { locations: exons } : {}), strand: a.strand, notes: marked.notes })
+        features.push(productFeatureOf(a, { start: (m.start + a.start) % n, end: (m.start + a.end) % n, locations: exons }, 'part'))
       }
     }
   }

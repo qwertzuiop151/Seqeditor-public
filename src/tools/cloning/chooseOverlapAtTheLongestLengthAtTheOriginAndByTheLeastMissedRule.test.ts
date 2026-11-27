@@ -3,10 +3,10 @@
 // each of these edges moved by one base, or turned round, was seen by no unit test and not by the gate against pydna.
 import { describe, expect, it } from 'vitest'
 import { chooseOverlap, linearCopies, planGibson } from './gibsonPlan'
-import { gcOf } from './cloningMath'
 import { randomDna } from './cloningTestSequences'
 import { DEFAULT_RULES, isFailure, type CloningPart } from './cloningTypes'
 import { revComp } from '../../util/dna'
+import { gcCount } from '../../util/dna'
 
 const molecule = (name: string, start: number, length: number) => ({ id: name, name, start, length })
 
@@ -26,7 +26,7 @@ describe('an overlap that begins before the origin of the construct', () => {
   it('is told from the start of the construct: the junction of the last molecule with the first one', () => {
     const target = randomDna(100, 4, [], 0.8)
     const lastBases = target.slice(-20)
-    expect(gcOf(lastBases)).toBeGreaterThanOrEqual(DEFAULT_RULES.minOverlapGc) // set-up
+    expect(gcCount(lastBases)).toBeGreaterThanOrEqual(DEFAULT_RULES.minOverlapGc) // set-up
     const res = chooseOverlap(target, molecule('last', 50, 50), molecule('first', 0, 50), (s) => (s === lastBases ? 1 : 2), DEFAULT_RULES)
     expect(typeof res).toBe('object')
     if (typeof res === 'string') return

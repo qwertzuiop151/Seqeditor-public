@@ -248,6 +248,36 @@ describe('the product name', () => {
     expect(productFileName('a'.repeat(300), 'x')).toHaveLength(100)
     expect(productFileName('a' + String.fromCharCode(92) + 'b', 'x')).toBe('a_b')
   })
+
+  // What a Windows file name cannot hold (finding ggt-10: the test held four of the nine characters and no control character): < > : " / \ | ? * and the control characters 0 to 31.
+  it('replaces every one of the nine characters a file name cannot hold, wherever it stands', () => {
+    const forbidden = ['<', '>', ':', '"', '/', String.fromCharCode(92), '|', '?', '*']
+    expect(forbidden).toHaveLength(9)
+    expect(new Set(forbidden).size).toBe(9)
+    for (const c of forbidden) {
+      expect(productFileName(`a${c}b`, 'x'), `${c} inside`).toBe('a_b')
+      expect(productFileName(`${c}ab`, 'x'), `${c} in front`).toBe('_ab')
+      expect(productFileName(`ab${c}`, 'x'), `${c} behind`).toBe('ab_')
+      expect(productFileName(`a${c}${c}b`, 'x'), `${c} twice`).toBe('a__b')
+    }
+  })
+
+  it('replaces every control character, 0 to 31, and leaves the space and the characters above it', () => {
+    let replaced = 0
+    for (let code = 0; code < 32; code++) {
+      expect(productFileName(`a${String.fromCharCode(code)}b`, 'x'), `control character ${code}`).toBe('a_b')
+      replaced++
+    }
+    expect(replaced).toBe(32)
+    expect(productFileName('a b', 'x')).toBe('a b') // 32, the first character that stays
+    expect(productFileName('a!b', 'x')).toBe('a!b') // 33
+    expect(productFileName('aéüb', 'x')).toBe('aéüb')
+    expect(productFileName("pGG-1_v2.0 (a) [b] {c} +d ~e #f $g %h &i 'j ,k ;l =m @n ^o `p", 'x')).toBe("pGG-1_v2.0 (a) [b] {c} +d ~e #f $g %h &i 'j ,k ;l =m @n ^o `p")
+  })
+
+  it('takes a name made of nothing but forbidden characters as a name (they become underscores), not as an empty one', () => {
+    expect(productFileName('???', 'Assembly of 4 parts')).toBe('___')
+  })
 })
 
 describe('what still fits beside the chosen parts', () => {

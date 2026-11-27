@@ -15,9 +15,9 @@ import { hamming } from './cloningMath'
 export type PairKind = 'full' | 'one mismatch' | 'shifted'
 
 /** The shortest overhang that can pair with a part of a longer one. */
-export const MIN_SHIFTED = 3
+const MIN_SHIFTED = 3
 /** The shortest overhang whose pairing with one mismatch is reported. */
-export const MIN_MISMATCH_LENGTH = 4
+const MIN_MISMATCH_LENGTH = 4
 
 /** How two overhangs (each 5' to 3' on the strand that carries it) can pair, or null. */
 export function pairKind(p: string, q: string): PairKind | null {

@@ -2,8 +2,8 @@
 // the longer overhang, then the order given.
 import { describe, it, expect } from 'vitest'
 import { getAllEnzymeDefs } from '../../enzymes/enzymeData'
-import { enzymeGeometry } from './typeIISDesign'
-import { DEFAULT_ENZYMES, MIN_DEFAULT_OVERHANG, defaultCandidates, rankEnzymes } from './typeIISPlan'
+import { enzymeGeometry } from './enzymeGeometry'
+import { DEFAULT_ENZYMES, MIN_DEFAULT_OVERHANG, defaultCandidates, rankEnzymes } from './enzymeRanking'
 
 describe('rankEnzymes (#191)', () => {
   it('collapses enzymes with the same cut to one name', () => {
@@ -26,7 +26,10 @@ describe('rankEnzymes (#191)', () => {
   })
 
   it('keeps the order of the old default list, which the lab architecture of pDC143 was built on', () => {
-    expect(rankEnzymes(DEFAULT_ENZYMES)).toEqual(DEFAULT_ENZYMES)
+    // the five names are written out: the constant of the planners is no measure of itself
+    const old = ['BsaI', 'BsmBI', 'BbsI', 'SapI', 'AarI']
+    expect(DEFAULT_ENZYMES).toEqual(old)
+    expect(rankEnzymes(old)).toEqual(old)
   })
 
   it('ranks a 4 nt overhang before a 3 nt one among enzymes the lab does not stock', () => {
@@ -61,6 +64,6 @@ describe('defaultCandidates (#191, EcoPI out of the automatic choice)', () => {
   })
 
   it('keeps the old default list as it was', () => {
-    expect(defaultCandidates(DEFAULT_ENZYMES)).toEqual(DEFAULT_ENZYMES)
+    expect(defaultCandidates(['BsaI', 'BsmBI', 'BbsI', 'SapI', 'AarI'])).toEqual(['BsaI', 'BsmBI', 'BbsI', 'SapI', 'AarI'])
   })
 })

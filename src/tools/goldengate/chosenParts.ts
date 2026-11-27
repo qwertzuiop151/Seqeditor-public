@@ -2,7 +2,7 @@
 // record (`recordId`, "1:pTag.gb"), whose first half is the folder's NUMBER in the folder set. That number means another folder, or none, as soon as a folder is removed
 // (whole-app review stage 2, gg-01 = ggB-04): the chosen part of the folder that was left vanished ("No parts selected.") or became the file of the same name in another
 // folder. The ids the window's lists work with are made from the chosen parts and the folders of the records at hand, so they always name the file that was chosen.
-import { fileOfId, idOfFile } from './fragmentIndex'
+import { fileOfId, idOfFile } from '../../search/librarySearch'
 
 export interface ChosenPart {
   /** The identity of the folder (`folderKey`: its path where there is one, else its name). */

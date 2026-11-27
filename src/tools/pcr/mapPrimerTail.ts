@@ -1,7 +1,7 @@
 // issue #142 — a primer taken from the MAP ("Pick from map", or a primer's right-click → PCR check)
 // carries only the bases annotated on the construct, i.e. the part that binds. An oligo ordered with
 // a 5' tail is longer, the tail is built into the product, and the product length came out short by
-// exactly the tail (pDC126f, oJF1523 + oJF1524: 4498 bp from the map, 4520 bp from the table).
+// exactly the tail (pDC126f with two of its primers: 4498 bp from the map, 4520 bp from the table).
 //
 // The oligo table knows the whole oligo, and the map annotation carries its NAME. The rule
 // (14.10.2026): a map primer whose name is in a loaded table IS that table oligo; one that is in no

@@ -80,6 +80,29 @@ export function defaultSelection(rows: ProposalRow[], goal: string): Set<string>
 }
 
 /**
+ * What the user ticked, together with the rows it was ticked on. A tick is the key of a row (its motif, its site and its place in the list), which names ANOTHER row once the
+ * list is another one, so a choice is only good for the rows it was made on.
+ */
+export interface RowChoice {
+  rows: readonly ProposalRow[]
+  picked: Set<string>
+}
+
+/**
+ * The selection in force for `rows`: the user's choice when it was made on THESE rows, else the default of the rows (`defaultPicked`, `defaultSelection(rows, goal)`). The choice is
+ * held beside the rows it belongs to and the selection is derived from the two, so that a list that changes (another goal, motif, frame) starts from its default in the very render
+ * in which it appears: the selection used to be a state that an effect set to the new default AFTER that render, and for one render the old ticks were read against the new rows.
+ */
+export function selectionInForce(rows: readonly ProposalRow[], defaultPicked: Set<string>, choice: RowChoice | null): Set<string> {
+  return choice && choice.rows === rows ? choice.picked : defaultPicked
+}
+
+/** The choice after row `index` is ticked or unticked, made on `rows` on top of the selection in force (`toggleSelection`). */
+export function choiceAfterToggle(rows: ProposalRow[], inForce: Set<string>, index: number): RowChoice {
+  return { rows, picked: toggleSelection(rows, inForce, index) }
+}
+
+/**
  * Tick or untick row `index`. Ticking REPLACES any other row selected for the same site; unticking
  * only removes. Returns a new set — the caller holds it in state.
  */

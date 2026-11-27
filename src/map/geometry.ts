@@ -8,6 +8,7 @@
 //   CIRCULAR— bp mapped to an angle around a centered ring; zoom scales the
 //             radius (the plasmid grows gradually), rotation spins the map.
 
+import { mod } from '../util/circular'
 import { clamp } from '../util/num'
 
 export const TAU = Math.PI * 2
@@ -29,7 +30,6 @@ const FULL_TURN_SHORTFALL = 1e-3
  */
 export function circleDragSelection(startBp: number, travel: number, seqLen: number, circular = true): { start: number; end: number } {
   if (seqLen <= 0) return { start: 0, end: 0 }
-  const wrap = (bp: number) => ((bp % seqLen) + seqLen) % seqLen
   const steps = Math.min(seqLen - 1, Math.round((Math.abs(travel) / TAU) * seqLen))
   // A LINEAR molecule drawn as a circle has two ends where the circle closes: a drag stops there instead of running on across it.
   // A linear sequence can hold no origin-wrapping selection (the fork's seqEditorNoWrapWhileDragging says the same for OVE's own
@@ -39,7 +39,7 @@ export function circleDragSelection(startBp: number, travel: number, seqLen: num
       ? { start: startBp, end: Math.min(seqLen - 1, startBp + steps) }
       : { start: Math.max(0, startBp - steps), end: startBp }
   }
-  return travel >= 0 ? { start: wrap(startBp), end: wrap(startBp + steps) } : { start: wrap(startBp - steps), end: wrap(startBp) }
+  return travel >= 0 ? { start: mod(startBp, seqLen), end: mod(startBp + steps, seqLen) } : { start: mod(startBp - steps, seqLen), end: mod(startBp, seqLen) }
 }
 
 // Re-exported so existing `import { clamp } from './geometry'` call sites keep working;

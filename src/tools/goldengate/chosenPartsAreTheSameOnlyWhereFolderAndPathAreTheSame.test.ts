@@ -2,7 +2,7 @@
 // (dev/golden-gate/golden-gate-core-mutation-test.mjs): "the same folder OR the same path" (a part of one folder blocking every other part of it, or the file of one name blocking the files of that
 // name in every other folder) changed no test of the module, only the window flows of the end-to-end gate. The ids are made by the folders at hand: folder 0 and 1 of this set.
 import { describe, expect, it } from 'vitest'
-import { idOfFile } from './fragmentIndex'
+import { idOfFile } from '../../search/librarySearch'
 import { idsOfChosen, withChosen, withoutChosen, type ChosenPart } from './chosenParts'
 
 const FOLDERS = ['F:/kit-a', 'F:/kit-b']

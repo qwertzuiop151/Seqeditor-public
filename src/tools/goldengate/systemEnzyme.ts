@@ -20,7 +20,7 @@ export function resolveEnzyme(name: string): Enzyme | undefined {
 /**
  * Does the enzyme cut OUTSIDE its recognition site and leave a 5' overhang? That is what makes a single-enzyme Golden Gate grammar
  * possible at all: the overhang is free to be chosen, and the site is gone from the product. The same test as the planners of
- * Custom cloning apply (typeIISDesign.ts enzymeGeometry: spacer >= 0, overhang > 0, a site of A, C, G and T only).
+ * Custom cloning apply (enzymeGeometry.ts enzymeGeometry: spacer >= 0, overhang > 0, a site of A, C, G and T only).
  */
 const cutsOutsideWithOverhang = (e: Enzyme): boolean => {
   const site = (e.site || '').toUpperCase()

@@ -15,7 +15,7 @@ import type { ToolDef, ToolContext, ToolResult } from '../toolTypes'
 import SilentMutationsView, { type SilentPayload } from './SilentMutationsView'
 
 import { getSeqData } from '../../ove/selectors'
-import { codingFramesForSelection, frameFeaturesOf, type FrameFeature } from './readingFrame'
+import { codingFramesForSelection, frameFeaturesOf, type FrameFeature } from '../../util/readingFrame'
 
 /** OVE keeps features as a LIVE id-keyed object, not an array — normalise before use (frameFeaturesOf: the exons of a joined feature come along). */
 function featuresOf(editorName: string): FrameFeature[] {

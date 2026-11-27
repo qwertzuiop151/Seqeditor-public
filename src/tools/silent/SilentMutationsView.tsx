@@ -8,17 +8,18 @@
 // follow — a project rule) before anything is applied. Applying goes through the confirm service
 // (never modify a sequence unasked), and through `replaceRange`, which is
 // length-neutral, so features and coordinates survive untouched.
-import { Suspense, lazy, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useMemo, useState, type CSSProperties } from 'react'
 import {
+  choiceAfterToggle,
   defaultSelection,
   rowKeyOf,
   selectedRowsOf,
   selectedSiteCountOf,
-  toggleSelection,
+  selectionInForce,
+  type RowChoice,
 } from './proposalSelection'
 import { getAllEnzymeDefs } from '../../enzymes/enzymeData'
 import { getCustomEnzymes } from '../../enzymes/enzymeStorage'
-import { groupEnzymeNames } from '../../enzymes/isoschizomers'
 import AvoidSitesPicker from '../codon/AvoidSitesPicker'
 import {
   SILENT_MOTIFS_KEY,
@@ -31,41 +32,35 @@ import {
 import { toolRoot, toolHeader, toolBody, toolTable, toolTh, toolTd, toolMuted } from '../toolWindowStyles'
 import type { ToolResultApi } from '../toolTypes'
 import { formatBp, formatNumber } from '../../util/formatNumber'
+import { gcFractionOfLength } from '../../util/dna'
 import { rangeLength } from '../../util/rangeGeometry'
+import { describeFrame, frameSequence, sitePlusSpan, stretchForCodingEdits, toConstructPosition, type CodingFrame } from '../../util/readingFrame'
+import { removalNotes } from './removalNotes'
 import {
-  describeFrame,
-  frameSequence,
-  frameVariants,
-  isContiguousInConstruct,
-  selectionWindowInFrame,
-  sitePlusSpan,
-  stretchForCodingEdits,
-  toConstructBase,
-  toConstructPosition,
-  type CodingFrame,
-} from './readingFrame'
+  absentMotifsOf,
+  annotatedFrameOf,
+  changeTextOf,
+  enzymeGroupsOf,
+  enzymesUsableHere,
+  frameInForce,
+  mapCaptionOf,
+  mapEnzymeNamesOf,
+  previewMarksOf,
+  proteinStaysTheSame,
+  searchableOf,
+  searchWindowOf,
+  selectionNarrowsTheSearch,
+  silentRows,
+  type SilentRow,
+} from './silentWindowDerivations'
 import { CHROME_BORDER, CHROME_INPUT_BG, CHROME_TEXT } from '../../ui/chromeColors'
 // issue #118 — the live excerpt of the sequence, the REAL OVE Sequence View, the
 // same component the "Enzymes cutting here" dialog embeds. React.lazy because a static import would
 // drag the OVE store graph — and `@teselagen/ove/ove.css` — into this tool's module graph, which the
 // node test environment cannot parse.
 const SelectionSequenceView = lazy(() => import('../../enzymes/SelectionSequenceView'))
-import type { PreviewMark } from '../../enzymes/SelectionSequenceView'
 
-import {
-  adjustGc,
-  applyProposals,
-  gcFraction,
-  findMotif,
-  canIntroduceMotif,
-  introduceMotif,
-  removeMotif,
-  verifyProteinUnchanged,
-  type CodingRegion,
-  type SilentGoal,
-  type SilentProposal,
-} from './silentMutation'
-
+import { adjustGc, type CodingRegion, type SilentGoal, type SilentProposal } from './silentMutation'
 export interface SilentPayload {
   /** The WHOLE construct — the coding region is cut out of it per frame, on the right strand. */
   sequence: string
@@ -78,17 +73,8 @@ export interface SilentPayload {
   editorName: string
 }
 
-/** The search window of a selection that holds no coding base: no site lies in it. */
-const NO_CODING_BASE_SELECTED = { from: Infinity, to: -Infinity }
-
 /** What the window says, and what the disabled Apply buttons give as their reason, once a change went into the construct. */
 const STALE_AFTER_APPLY = 'Proposals refer to the sequence before the applied changes. Reopen the module to update.'
-
-/** A proposal plus which motif produced it, so a mixed list stays readable. */
-interface Row {
-  proposal: SilentProposal
-  motifLabel: string
-}
 
 const GOALS: { id: SilentGoal; label: string; hint: string }[] = [
   {
@@ -125,11 +111,8 @@ export default function SilentMutationsView({
   // is written in the header, so a wrong frame is visible rather than assumed.
   const [frameIdx, setFrameIdx] = useState(0)
   const [frameOffset, setFrameOffset] = useState<number | null>(null)
-  const baseFrame = payload.frames[Math.min(frameIdx, payload.frames.length - 1)]
-  const frame: CodingFrame = useMemo(
-    () => (frameOffset === null ? baseFrame : frameVariants(baseFrame)[frameOffset]),
-    [baseFrame, frameOffset],
-  )
+  const baseFrame = annotatedFrameOf(payload.frames, frameIdx)
+  const frame: CodingFrame = useMemo(() => frameInForce(baseFrame, frameOffset), [baseFrame, frameOffset])
 
   // The coding-strand bases of that frame — reverse-complemented for a gene on the minus strand,
   // which is the only reading in which "synonymous" means anything.
@@ -141,39 +124,20 @@ export default function SilentMutationsView({
   // The selection is the SEARCH range (#81 point 4): frame from the whole gene, proposals only where
   // the user is looking.
   // A selection that shares no coding base with the frame (inside an intron of a joined CDS) searches nothing: `undefined` would have meant the whole gene.
-  const window = useMemo(
-    () => selectionWindowInFrame(frame, payload.selection, payload.seqLen) ?? NO_CODING_BASE_SELECTED,
-    [frame, payload.selection, payload.seqLen],
-  )
-  const searchable = useMemo(
-    () => (window ? coding.slice(window.from, window.to + 1) : ''),
-    [coding, window],
-  )
+  const window = useMemo(() => searchWindowOf(frame, payload.selection, payload.seqLen), [frame, payload.selection, payload.seqLen])
+  const searchable = useMemo(() => searchableOf(coding, window), [coding, window])
   // Does the selection leave codons of the coding region out of the search?
-  const selectionNarrowsTheSearch = window.from > 0 || window.to < coding.length - 1
-  const [gcTarget, setGcTarget] = useState(() => Math.round(gcFraction(coding) * 100))
+  const narrowsTheSearch = selectionNarrowsTheSearch(window, coding.length)
+  const [gcTarget, setGcTarget] = useState(() => Math.round(gcFractionOfLength(coding) * 100))
 
   const posOf = (indexInFrame: number) => toConstructPosition(frame, payload.seqLen, indexInFrame)
 
   // Only the enzymes that are actually USABLE HERE are offered (listing all of them is useless
-  // when only 3 cut, and the same for introducing). "Usable" means something
-  // different per goal, and each is the honest reading of the question being asked:
-  //   remove    → the site is present in the searched stretch
-  //   introduce → the site can be CREATED there without changing the protein (canIntroduceMotif,
-  //               a per-codon feasibility test, so screening 353 enzymes stays interactive)
-  const availableHere = useMemo(() => {
-    if (goal === 'gc') return undefined
-    const names = new Set<string>()
-    for (const e of getAllEnzymeDefs(getCustomEnzymes())) {
-      if (!e.site) continue
-      const usable =
-        goal === 'remove'
-          ? findMotif(searchable, e.site).length > 0
-          : canIntroduceMotif(region, e.site, window)
-      if (usable) names.add(e.name.toLowerCase())
-    }
-    return names
-  }, [goal, searchable, region, window])
+  // when only 3 cut, and the same for introducing); what "usable" means per goal: enzymesUsableHere.
+  const availableHere = useMemo(
+    () => enzymesUsableHere(goal, searchable, region, window, getAllEnzymeDefs(getCustomEnzymes())),
+    [goal, searchable, region, window],
+  )
 
   // WHAT THE EMBEDDED MAP DRAWS (issue #118: "should show ... all recognition sides that could be
   // removed"): every site that COULD be removed, plus whatever is picked — see `mapEnzymeNames`
@@ -189,16 +153,10 @@ export default function SilentMutationsView({
   )
   // ONE ROW PER INTERCHANGEABLE SET, not per enzyme (2026-08-27: showing every enzyme
   // is far too much for silent mutations; isoschizomers can be merged as in 'what
-  // enzyme cuts here'). The same grouping the dialog uses — site AND both snip offsets, so the
-  // members really are swappable — through the shared `groupEnzymeNames`, never a second rule.
+  // enzyme cuts here'): enzymeGroupsOf, the same grouping the dialog uses.
   // The dropped names are not hidden: each row carries them as "+n" with the members in its
   // tooltip, because a shortened list that says nothing reads as "MboI is not possible here".
-  const groupsHere = useMemo(() => {
-    if (!availableHere) return []
-    return groupEnzymeNames(
-      getAllEnzymeDefs(getCustomEnzymes()).filter((e) => availableHere.has(e.name.toLowerCase())),
-    )
-  }, [availableHere])
+  const groupsHere = useMemo(() => (availableHere ? enzymeGroupsOf(availableHere, getAllEnzymeDefs(getCustomEnzymes())) : []), [availableHere])
   const offeredNames = useMemo(
     () => new Set(groupsHere.map((g) => g.name.toLowerCase())),
     [groupsHere],
@@ -218,14 +176,9 @@ export default function SilentMutationsView({
   // from "every site that could be removed" to "the one you just picked" and every alternative
   // vanished in one step — read, correctly, as the click having applied a filter. The overview and
   // the choice are not competing statements: what you picked is already told apart by the proposal
-  // marks (amber bases, blue site), so the cut sites stay as the list of what else is possible.
-  // Union, picked first, matched case-insensitively but PRINTED in the name that was picked
-  // — `removableHere` carries a group representative's own spelling, which for an
-  // isoschizomer pair is not the name in the chip.
-  const mapEnzymeNames = useMemo(() => {
-    const seen = new Set(pickedEnzymeNames.map((n) => n.toLowerCase()))
-    return [...pickedEnzymeNames, ...removableHere.filter((n) => !seen.has(n.toLowerCase()))]
-  }, [pickedEnzymeNames, removableHere])
+  // marks (amber bases, blue site), so the cut sites stay as the list of what else is possible:
+  // mapEnzymeNamesOf, the union, picked first, printed in the name that was picked.
+  const mapEnzymeNames = useMemo(() => mapEnzymeNamesOf(pickedEnzymeNames, removableHere), [pickedEnzymeNames, removableHere])
 
   const gcPlan = useMemo(
     () => (goal === 'gc' ? adjustGc(region, gcTarget / 100, window) : null),
@@ -236,31 +189,13 @@ export default function SilentMutationsView({
   // "No occurrence — or none that can be removed silently" put two different answers in one
   // sentence, although the code can tell them apart; the student could not, and her task (remove
   // BamHI from pDC044, which has none) stayed open (newcomer audit 2026-10-10, a project rule).
-  const absentMotifs = useMemo(
-    () => (goal === 'remove' ? motifs.filter((m) => findMotif(searchable, m.motif).length === 0) : []),
-    [goal, motifs, searchable],
-  )
+  const absentMotifs = useMemo(() => absentMotifsOf(goal, motifs, searchable), [goal, motifs, searchable])
 
-  const rows: Row[] = useMemo(() => {
-    if (goal === 'gc') return (gcPlan?.proposals ?? []).map((p) => ({ proposal: p, motifLabel: 'GC' }))
-    const out: Row[] = []
-    for (const m of motifs) {
-      // a removal must not create a site of ANOTHER listed motif (removeMotif, `alsoAvoid`)
-      const found =
-        goal === 'remove'
-          ? removeMotif(region, m.motif, window, motifs.map((x) => x.motif))
-          : introduceMotif(region, m.motif, 50, window)
-      for (const p of found) {
-        // A site is found (or created) in the CODING sequence. In a joined CDS a stretch of it can run from one exon into the next, which is no site of the
-        // construct: its bases are not next to each other there, an intron lies between. Such a site is neither removed nor introduced by editing the codons.
-        if (!isContiguousInConstruct(frame, payload.seqLen, p.siteStart, p.siteEnd)) continue
-        out.push({ proposal: p, motifLabel: m.label || m.motif })
-      }
-    }
-    return out.sort(
-      (a, b) => a.proposal.changedBases - b.proposal.changedBases || a.proposal.siteStart - b.proposal.siteStart,
-    )
-  }, [goal, motifs, region, gcPlan, window, frame, payload.seqLen]) // eslint-disable-line react-hooks/exhaustive-deps -- posOf reads frame and payload.seqLen
+  // The rows, and the sites of a removal that have none (silentRows says how: a removal must not create a site of ANOTHER listed motif, a site that runs from one exon into the next is no site).
+  const { rows, blockedSites } = useMemo(
+    () => silentRows({ goal, motifs, region, gcPlan, window, frame, seqLen: payload.seqLen }),
+    [goal, motifs, region, gcPlan, window, frame, payload.seqLen],
+  )
 
   /**
    * WHAT GETS APPLIED — and there is ONE Apply for it, not one per base (2026-08-28:
@@ -280,16 +215,21 @@ export default function SilentMutationsView({
   // THE DEFAULT DIFFERS BY GOAL, because the two goals mean opposite things by "all of them";
   // the rule itself lives in ./proposalSelection so it can be tested without the OVE-bound view.
   const defaultPicked = useMemo(() => defaultSelection(rows, goal), [goal, rows])
+  // what is said of the sites to remove that have no row (or not every one): no occurrence, only a rewrite that creates another listed site, no synonymous rewrite
+  const removalNoteLines = useMemo(
+    () => (goal === 'remove' ? removalNotes({ motifs, absent: absentMotifs, blocked: blockedSites, anyRow: rows.length > 0 }) : []),
+    [goal, motifs, absentMotifs, blockedSites, rows.length],
+  )
 
-  const [picked, setPicked] = useState<Set<string>>(defaultPicked)
-  // `rows` is memoized, so this fires when the proposals themselves change (goal, motifs, frame,
-  // region) and not on every render. A kept selection would otherwise point at rows that no longer
-  // exist — the same class of bug as a kept index after a re-rank.
-  useEffect(() => setPicked(defaultPicked), [defaultPicked])
+  // The ticks are kept with the rows they were made on and the selection in force is derived from the two (`selectionInForce`): `rows` is memoized, so it is another list exactly when
+  // the proposals themselves change (goal, motifs, frame, region), and that list starts from its default in the very render in which it appears, not one render later. A kept
+  // selection would otherwise point at rows that no longer exist — the same class of bug as a kept index after a re-rank.
+  const [choice, setChoice] = useState<RowChoice | null>(null)
+  const picked = selectionInForce(rows, defaultPicked, choice)
 
-  const toggleRow = (_r: Row, i: number) => setPicked((prev) => toggleSelection(rows, prev, i))
+  const toggleRow = (_r: SilentRow, i: number) => setChoice((prev) => choiceAfterToggle(rows, selectionInForce(rows, defaultPicked, prev), i))
 
-  const selectedRows = useMemo(() => selectedRowsOf(rows, picked) as Row[], [rows, picked])
+  const selectedRows = useMemo(() => selectedRowsOf(rows, picked) as SilentRow[], [rows, picked])
   const selectedProposals = useMemo(() => selectedRows.map((r) => r.proposal), [selectedRows])
   const selectedSiteCount = useMemo(() => selectedSiteCountOf(selectedRows), [selectedRows])
   const selectedBaseCount = useMemo(
@@ -322,23 +262,16 @@ export default function SilentMutationsView({
     if (goal === 'remove') saveAvoidMotifs(list, undefined, SILENT_MOTIFS_KEY)
   }
 
-  // Verified over WHAT WOULD BE WRITTEN, not over every row. Checking all rows at once was wrong
-  // for the two site goals in a way that could only ever be pessimistic: alternatives for one site
-  // overlap, so the combined string is a rewrite that no button can produce, and its verdict said
-  // nothing about the edit actually on offer. The GC rows ARE one plan, so there it stays all rows.
+  // Verified over WHAT WOULD BE WRITTEN, not over every row (proteinStaysTheSame says why: the GC rows are one plan, the alternatives of a site are not).
   const stillSilent = useMemo(
-    () =>
-      verifyProteinUnchanged(
-        coding,
-        applyProposals(region, goal === 'gc' ? rows.map((r) => r.proposal) : selectedProposals),
-      ),
+    () => proteinStaysTheSame(coding, region, goal, rows, selectedProposals),
     [coding, region, rows, goal, selectedProposals],
   )
 
   /** The stretch of the plus strand a proposal's site occupies, first to last in plus-strand order (`from > to` across the origin): see `sitePlusSpan`. */
   const siteSpanOf = (p: SilentProposal) => sitePlusSpan(frame, payload.seqLen, p.siteStart, p.siteEnd)
-  /** A base change as the plus strand reads it: the letters beside a plus-strand position are the plus strand's, which for a reverse gene are the complement of the coding strand's. */
-  const changeText = (e: { from: string; to: string }) => `${toConstructBase(frame, e.from)}→${toConstructBase(frame, e.to)}`
+  /** A base change as the plus strand reads it (`changeTextOf`). */
+  const changeText = (e: { from: string; to: string }) => changeTextOf(frame, e)
 
   const showOnMap = (p: SilentProposal) => {
     // On a reverse gene the site runs the other way along the plus strand; select it in plus order.
@@ -397,45 +330,18 @@ export default function SilentMutationsView({
   // would change and where the cut site is, perhaps with the changed bases coloured;
   // and, separately, the changed bases coloured for adjust GC too). Built from
   // `rows`, so it covers all three goals without a per-goal branch: the GC plan produces the same
-  // proposals as the enzyme goals do.
-  //
-  // Two colours, two different statements: amber for the BASES that would change (the thing that is
-  // decided by clicking Apply) and a muted blue for the recognition SITE that is being removed or
-  // created (the reason for the change). The site is left out for GC, where there is none.
-  const previewMarks: PreviewMark[] = useMemo(() => {
-    const out: PreviewMark[] = []
-    for (const r of rows) {
-      if (goal !== 'gc') {
-        // a site across the origin is one range with start > end, not the span between its two end positions
-        const s = siteSpanOf(r.proposal)
-        out.push({ start: s.from, end: s.to, name: r.motifLabel, color: '#6b8cbe' })
-      }
-      for (const e of r.proposal.edits) {
-        const at = posOf(e.position)
-        // One base wide: `start === end` is a single position, which is what an edit is.
-        out.push({ start: at, end: at, name: changeText(e), color: '#d97706' })
-      }
-    }
-    return out
-  }, [rows, goal, frame, payload.seqLen])
+  // proposals as the enzyme goals do (previewMarksOf: amber for the bases, a muted blue for the site).
+  const previewMarks = useMemo(() => previewMarksOf(rows, goal, frame, payload.seqLen), [rows, goal, frame, payload.seqLen])
 
   const needsMotif = goal !== 'gc'
   // What the sequence view below shows, in counts: the range, the proposals, and the sites marked on it.
-  const mapSummary = (
-    <>
-      {formatNumber(payload.selection.start + 1)}-{formatNumber(payload.selection.end + 1)}
-      {previewMarks.length > 0 ? ` · ${formatNumber(rows.length)} proposal${rows.length === 1 ? '' : 's'}` : ''}
-      {/* Two counts, because the map now carries two things at once (#123): what is picked,
-          and what else could be. Saying only the total would hide which is which. */}
-      {mapEnzymeNames.length === 0
-        ? ' · no sites marked'
-        : pickedEnzymeNames.length === 0
-          ? ` · ${formatNumber(mapEnzymeNames.length)} enzyme${mapEnzymeNames.length === 1 ? '' : 's'} with a removable site`
-          : mapEnzymeNames.length === pickedEnzymeNames.length
-            ? ` · ${formatNumber(pickedEnzymeNames.length)} selected enzyme${pickedEnzymeNames.length === 1 ? '' : 's'}`
-            : ` · ${formatNumber(pickedEnzymeNames.length)} selected, ${formatNumber(mapEnzymeNames.length - pickedEnzymeNames.length)} further enzyme${mapEnzymeNames.length - pickedEnzymeNames.length === 1 ? '' : 's'} with a removable site`}
-    </>
-  )
+  const mapSummary = mapCaptionOf({
+    selection: payload.selection,
+    marks: previewMarks.length,
+    proposals: rows.length,
+    picked: pickedEnzymeNames.length,
+    marked: mapEnzymeNames.length,
+  })
 
   return (
     <div style={toolRoot}>
@@ -549,7 +455,7 @@ export default function SilentMutationsView({
               style={numberInput}
             />
             <span style={toolMuted}>
-              % (now {(gcFraction(coding) * 100).toFixed(1)} %
+              % (now {(gcFractionOfLength(coding) * 100).toFixed(1)} %
               {gcPlan ? ` → ${(gcPlan.gcAfter * 100).toFixed(1)} %` : ''})
             </span>
           </label>
@@ -559,7 +465,7 @@ export default function SilentMutationsView({
             message says so ("in the selection"): it was blamed on synonymous substitution alone, although the same target is reached when the whole region may change (review finding cs1-12). */}
         {goal === 'gc' && gcPlan?.short && (
           <div style={warn}>
-            {gcTarget} % GC is not reachable by synonymous substitution{selectionNarrowsTheSearch ? ' in the selection' : ''}; closest: {(gcPlan.gcAfter * 100).toFixed(1)} %.
+            {gcTarget} % GC is not reachable by synonymous substitution{narrowsTheSearch ? ' in the selection' : ''}; closest: {(gcPlan.gcAfter * 100).toFixed(1)} %.
           </div>
         )}
 
@@ -584,24 +490,11 @@ export default function SilentMutationsView({
           <div style={toolMuted}>Select an enzyme or enter a motif.</div>
         )}
 
-        {needsMotif && motifs.length > 0 && rows.length === 0 && (
-          <div style={warn}>
-            {goal === 'remove'
-              ? (() => {
-                  const label = (ms: typeof motifs) => ms.map((m) => m.label || m.motif).join(', ')
-                  const present = motifs.filter((m) => !absentMotifs.includes(m))
-                  return [
-                    absentMotifs.length
-                      ? `${label(absentMotifs)}: no occurrence in the selected coding region.`
-                      : '',
-                    present.length
-                      ? `${label(present)}: cannot be removed by synonymous substitution (site within Met/Trp codons).`
-                      : '',
-                  ].filter(Boolean).join(' ')
-                })()
-              : 'The site cannot be created by synonymous substitution (Met and Trp are encoded by a single codon).'}
-          </div>
+        {needsMotif && motifs.length > 0 && rows.length === 0 && goal !== 'remove' && (
+          <div style={warn}>The site cannot be created by synonymous substitution (Met and Trp are encoded by a single codon).</div>
         )}
+
+        {removalNoteLines.length > 0 && <div style={warn}>{removalNoteLines.join(' ')}</div>}
 
         {rows.length > 0 && (
           <>
@@ -719,7 +612,7 @@ export default function SilentMutationsView({
                 </button>
                 <span style={toolMuted}>
                   {gcPlan
-                    ? `${(gcFraction(coding) * 100).toFixed(1)} % → ${(gcPlan.gcAfter * 100).toFixed(1)} % GC`
+                    ? `${(gcFractionOfLength(coding) * 100).toFixed(1)} % → ${(gcPlan.gcAfter * 100).toFixed(1)} % GC`
                     : ''}
                 </span>
               </div>

@@ -3,13 +3,14 @@
 // searches ("GFP" finds the modules that carry one) and what it offers when a link is missing.
 // Positions only, no bases: the index of a large folder must stay small.
 import type { Enzyme } from '../../enzymes/enzymeTypes'
-import { featureHaystack, type SearchRecord } from '../../search/librarySearch'
+import { featureHaystack, featureTerms, idOfFile, type SearchRecord } from '../../search/librarySearch'
 import { revComp } from '../../util/dna'
 import { hash53 } from '../../util/hash53'
 import { isPrimerAnnotation } from '../../map/annotations'
-import { circSlice, clipToExtent, cutLayout, featureTouchesExtent, type FragmentSpan, type SourceFeature, type SourcePart } from './assemble'
+import { clipToExtent, cutLayout, featureTouchesExtent, type FragmentSpan, type SourceFeature, type SourcePart } from './assemble'
 import { COUNTER_SELECTION_MARKERS, counterSelectionIn, type CounterSelectionMarker } from './counterSelection'
 import type { OverhangSystem } from './overhangSystems'
+import { circSlice } from '../../util/circular'
 
 export interface IndexedFragment {
   partId: string
@@ -42,16 +43,7 @@ const featureLength = (f: SourceFeature, n: number) => (f.end >= f.start ? f.end
  */
 const isOverhangMark = (f: SourceFeature, overhangLen: number, n: number) => featureLength(f, n) <= overhangLen && f.name.trim().length <= 2
 
-/** The id of the file `rel` of the folder with this NUMBER in the folder set: what `recordId` gives the record read from it. */
-export const idOfFile = (folderIdx: number, rel: string): string => `${folderIdx}:${rel}`
-
-/** The folder number and the path an id was made of (the first colon ends the number, a path may hold more), or null for a string that is no id. */
-export function fileOfId(id: string): { folderIdx: number; rel: string } | null {
-  const at = id.indexOf(':')
-  const folderIdx = at > 0 && /^\d+$/.test(id.slice(0, at)) ? Number(id.slice(0, at)) : NaN
-  return Number.isInteger(folderIdx) ? { folderIdx, rel: id.slice(at + 1) } : null
-}
-
+/** The id of the plasmid a record was read from (the key of its file, `idOfFile`). */
 export function recordId(rec: SearchRecord): string {
   return idOfFile(rec.folderIdx, rec.rel)
 }
@@ -208,8 +200,7 @@ function fragmentsOfRecord(rec: SearchRecord, enzyme: Enzyme, enzymeId: string, 
 /**
  * What the window lists: fragments WITHOUT a recognition site. A fragment that still carries the
  * enzyme's sites (the backbone of an entry plasmid, the cassette of a destination vector) is what the
- * reaction discards, so it is no part of any assembly and never appears in a list (2026-10-22:
- * it must not appear in the list at all).
+ * reaction discards, so it is no part of any assembly and never appears in a list (decided 2026-10-22).
  */
 export const siteFree = (list: readonly IndexedFragment[]): IndexedFragment[] => list.filter((f) => f.siteCount === 0)
 
@@ -264,10 +255,7 @@ export function fragmentMatcher(query: string, system?: OverhangSystem): (f: Ind
       return false
     }
   }
-  const terms = query
-    .split('+')
-    .map((t) => t.trim().split(/\s+/).filter(Boolean))
-    .filter((words) => words.length)
+  const terms = featureTerms(query).map((term) => term.split(/\s+/))
   if (terms.length > 1) {
     const termTests = terms.map((words) => words.map(wordTest))
     return (f) => termTests.every((tests) => [f.partName.toLowerCase(), ...f.annotations].some((text) => tests.every((t) => t(f, text))))

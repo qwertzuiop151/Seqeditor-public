@@ -15,6 +15,11 @@ describe('adding a part from the golden gate window', () => {
     expect(add).toContain('searchRef.current?.focus()')
   })
 
+  it('takes the debounced copy of the text from the one debounce hook, with no timer of its own', () => {
+    expect(src).toMatch(/const \[debounced, setDebounced\] = useDebouncedValue\(query, 120\)/)
+    expect(src).not.toMatch(/setTimeout\(/)
+  })
+
   it('every way of adding a part goes through that one function', () => {
     expect(src).not.toMatch(/setSelected\(\(s\) => \[\.\.\.s/)
     expect(src.match(/setSelected\(/g)!.length).toBe(3) // add, remove, clear

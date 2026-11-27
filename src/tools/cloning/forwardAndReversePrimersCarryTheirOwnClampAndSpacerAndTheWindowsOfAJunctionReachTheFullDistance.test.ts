@@ -1,10 +1,11 @@
 // The tail of a Type IIS primer is clamp, recognition site, spacer, overhang, and the clamp and the spacer of a forward primer are not those of a reverse primer (the lab's own tailed primers:
-// BsaI after oDC214/215/218/219, PaqCI = AarI after oDC114/115, typeIISDesign.ts LAB_LAYOUT); and the windows a junction offers reach from `overhangReach` bases into the left part to
+// BsaI after oDC214/215/218/219, PaqCI = AarI after oDC114/115, enzymeGeometry.ts LAB_LAYOUT); and the windows a junction offers reach from `overhangReach` bases into the left part to
 // `overhangReach` bases into the right one. Found by the mutation test of the Custom cloning core (stage 2, level D): giving a forward primer the clamp and the spacer of the reverse
 // primer, and stopping the windows one base short, were seen by no unit test and not by the gate against pydna (any clamp works for the enzyme).
 import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
-import { enzymeGeometry, junctionCandidates } from './typeIISDesign'
+import { enzymeGeometry } from './enzymeGeometry'
+import { junctionCandidates } from './typeIISWindows'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { DEFAULT_RULES, isFailure, type CloningPart } from './cloningTypes'
 

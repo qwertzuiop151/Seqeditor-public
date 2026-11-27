@@ -9,12 +9,11 @@ import { intendedProduct, pcrProducts, siteCount } from './pcrSim'
 import { chooseAnnealing, fixedAnnealing, forwardAnnealing, plainTpl, tplSlice, type Tpl } from './primerDesign'
 import { DEFAULT_RULES, isFailure, type CloningPart } from './cloningTypes'
 import { planTypeIIS } from './typeIISPlan'
-import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { findExistingOligos } from './existingOligos'
 import { productOfPlan } from './cloningProduct'
 import { addAssemblyPart, getAssemblyParts, resetAssemblyPartsCache, sourceKey } from './assemblyParts'
-import { ALL_SITES, SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, SITES, plant, randomDna } from './cloningTestSequences'
 
 const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
 
@@ -115,13 +114,18 @@ describe('an existing oligo as an outer primer', () => {
     expect(fixedAnnealing({ seq: source, circular: true, offset: start, length: len }, randomDna(30, 44), 'forward')).toBeNull()
   })
 
-  it('a part longer than half of its circular template is not folded onto its own start', () => {
+  it('a part longer than half of its circular template is not folded onto its own start: the 200 bases it leaves out are shared, the first 100 behind the part and the last 100 in front of it', () => {
+    // the part is bases 100 to 799 of a circle of 900; behind it lie bases 800 to 899, in front of it 0 to 99
     const circle = randomDna(900, 45, ALL_SITES)
-    const long = circle.slice(100, 100 + 700)
+    const tpl = { seq: circle, circular: true, offset: 100, length: 700 }
     const rev = 'CCATG' + revComp(circle.slice(100 + 700 - 24, 100 + 700))
-    expect(revComp(circle[100 + 700]) !== 'G' || true).toBe(true)
-    expect(fixedAnnealing({ seq: circle, circular: true, offset: 100, length: 700 }, rev, 'reverse')?.annealing).toBe(revComp(circle.slice(100 + 700 - 24, 100 + 700)))
-    expect(long.length).toBe(700)
+    expect(fixedAnnealing(tpl, rev, 'reverse')?.annealing).toBe(revComp(circle.slice(100 + 700 - 24, 100 + 700)))
+    // a reverse oligo that pairs wholly behind the part (830 to 853) is next to the part's last base, not one of its first
+    const behindReverse = revComp(circle.slice(830, 854))
+    expect(fixedAnnealing(tpl, behindReverse, 'reverse')).toMatchObject({ annealing: behindReverse, tail: '' })
+    // a forward oligo that pairs wholly behind the part is no oligo of its first base, and one wholly in front of the part (60 to 83) is
+    expect(fixedAnnealing(tpl, circle.slice(830, 854), 'forward')).toBeNull()
+    expect(fixedAnnealing(tpl, circle.slice(60, 84), 'forward')).toMatchObject({ annealing: circle.slice(60, 84), tail: '' })
   })
 
   it('takes the oligos of the tables that anneal exactly once and leaves out one with a second site', () => {
@@ -189,10 +193,18 @@ describe('enzyme names the planner cannot use', () => {
     expect(mixed.junctions.every((j) => j.enzyme === 'BsaI')).toBe(true)
   })
 
-  it('prefers a plan without simulation problems and keeps one with problems only when nothing cleaner exists', () => {
-    const plan = planCloning([part('X', 40, 81), part('Y', 40, 82), part('Z', 40, 83)], { chemistry: 'gibson', gibson: { stages: 'auto' } })
-    if (isFailure(plan)) return // three 40 bp parts may have no plan at all; the point is that one is never returned with a hidden flaw
-    expect(plan.verification.circleEqualsTarget).toBe(true)
+  // (the ranking of two plans, clean first, is run in betterOfTwoPlansRanksCleanThenConstructThenProblemsThenOligoBases.test.ts; this is the same preference where the planners make the choice)
+  it('plans with the enzyme that has no site in the construct, and with an enzyme that has one alone there is no plan, named by the sites', () => {
+    // P2 holds one BsaI site: a plan that cuts with BsaI would cut the part at it
+    const parts = [part('P1', 500, 81), { ...part('P2', 600, 82), sequence: plant(randomDna(600, 82, ALL_SITES), SITES.BsaI, 250) }, part('P3', 700, 83)]
+    const both = planTypeIIS(parts, { stages: 'single', enzymes: ['BsaI', 'BsmBI'] })
+    if (isFailure(both)) throw new Error(both.reason)
+    expect(both.junctions.map((j) => j.enzyme)).toEqual(['BsmBI', 'BsmBI', 'BsmBI'])
+    expect(both.verification.circleEqualsTarget).toBe(true)
+    expect(both.verification.problems).toEqual([])
+    const only = planTypeIIS(parts, { stages: 'single', enzymes: ['BsaI'] })
+    expect(isFailure(only)).toBe(true)
+    if (isFailure(only)) expect(only.details).toContain('BsaI: sites per part 0, 1, 0; in the construct 1')
   })
 })
 

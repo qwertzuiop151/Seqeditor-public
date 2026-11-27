@@ -4,20 +4,8 @@
 // swaps that fix the violation while keeping the relative-adaptiveness weight (and thus CAI) high.
 // The encoded protein is never changed. Deterministic given the same inputs.
 import { synonymousCodons, translateCodon, splitCodons } from './geneticCode'
-import { gcFractionOfLength, revComp } from '../../util/dna'
-
-const IUPAC: Record<string, string> = {
-  A: 'A', C: 'C', G: 'G', T: 'T', R: '[AG]', Y: '[CT]', S: '[GC]', W: '[AT]', K: '[GT]',
-  M: '[AC]', B: '[CGT]', D: '[AGT]', H: '[ACT]', V: '[ACG]', N: '[ACGT]',
-}
-
-// Shared IUPAC reverse complement (src/util/dna.ts) — this file had its own partial table.
-export const reverseComplement = revComp
-function iupacToRegex(site: string): string {
-  return site.toUpperCase().split('').map((b) => IUPAC[b] ?? b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('')
-}
-/** FULL-LENGTH denominator -- see `countBases` for why the app holds two GC semantics. */
-export const gcFraction = gcFractionOfLength
+import { gcCount, gcFractionOfLength, revComp } from '../../util/dna'
+import { findMotif } from '../../enzymes/motifSearch'
 
 export interface Violation {
   kind: string
@@ -25,7 +13,7 @@ export interface Violation {
   end: number
   detail: string
 }
-export interface Constraint {
+interface Constraint {
   violations: (dna: string) => Violation[]
 }
 
@@ -34,31 +22,19 @@ export function forbiddenMotifConstraint(
   kind = 'motif',
   labels: Record<string, string> = {},
 ): Constraint {
-  const patterns: { motif: string; re: RegExp }[] = []
-  for (const raw of motifs) {
-    const motif = raw.toUpperCase().trim()
-    if (!motif) continue
-    // A motif written as RNA (AAUAAA, GGUCUC) is read as DNA: U is T. The picker accepts the letter, and the pattern held a literal U, which no base of a construct is, so the top-strand
-    // pattern never matched and the reverse complement matched the opposite strand ("No AAUAAA site" with AATAAA in the sequence; review finding cs1-09 = cs2-13). The label key stays as typed.
-    const searched = motif.replace(/U/g, 'T')
-    patterns.push({ motif, re: new RegExp(iupacToRegex(searched), 'g') })
-    const rc = reverseComplement(searched)
-    if (rc !== searched) patterns.push({ motif, re: new RegExp(iupacToRegex(rc), 'g') })
-  }
+  // The motifs are read as the Silent mutations window reads them (enzymes/motifSearch.ts findMotif): both strands, IUPAC codes, a motif written as RNA (AAUAAA, GGUCUC) as DNA, and EVERY
+  // occurrence, overlapping ones included (the expression that was written out here found none that started inside another). The label key stays as typed.
+  const wanted = motifs.map((raw) => raw.toUpperCase().trim()).filter(Boolean)
   return {
     violations(dna) {
       const out: Violation[] = []
       const seen = new Set<string>()
-      for (const { motif, re } of patterns) {
-        re.lastIndex = 0
-        let m: RegExpExecArray | null
-        while ((m = re.exec(dna))) {
-          const key = `${motif}:${m.index}`
-          if (!seen.has(key)) {
-            seen.add(key)
-            out.push({ kind, start: m.index, end: m.index + m[0].length, detail: `${labels[motif] ?? motif} (${motif})` })
-          }
-          if (m.index === re.lastIndex) re.lastIndex++ // avoid zero-width loop
+      for (const motif of wanted) {
+        for (const hit of findMotif(dna, motif)) {
+          const key = `${motif}:${hit.start}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          out.push({ kind, start: hit.start, end: hit.end + 1, detail: `${labels[motif] ?? motif} (${motif})` })
         }
       }
       return out
@@ -104,7 +80,7 @@ export function repeatConstraint(minLen = 15): Constraint {
  * factor a synthesis vendor, e.g. GeneArt, rejects a fragment for). Flags a stem of >= `minStem` bases
  * whose reverse-complement occurs downstream within a loop of <= `maxLoop` nt, i.e. a stem-loop the
  * single strand can fold into. Repair (synonymous codon swaps over the stem) breaks the exact
- * complementarity without changing the protein. Uses this module's `reverseComplement()`.
+ * complementarity without changing the protein.
  */
 export function invertedRepeatConstraint(minStem = 10, maxLoop = 50): Constraint {
   return {
@@ -146,7 +122,7 @@ export function invertedRepeatConstraint(minStem = 10, maxLoop = 50): Constraint
         return found
       }
       for (let i = 0; i + minStem <= n; i++) {
-        const rc = reverseComplement(dna.slice(i, i + minStem))
+        const rc = revComp(dna.slice(i, i + minStem))
         const from = i + minStem
         const to = Math.min(n - minStem, i + minStem + maxLoop)
         const positions = byKmer.get(rc)
@@ -187,7 +163,7 @@ export function localGcConstraint(windowBp = 50, gcMin = 0.1, gcMax = 0.8, step 
       if (n < windowBp) return []
       const bad = new Uint8Array(n)
       for (let i = 0; i + windowBp <= n; i += step) {
-        const g = gcFraction(dna.slice(i, i + windowBp))
+        const g = gcFractionOfLength(dna.slice(i, i + windowBp))
         if (g < gcMin || g > gcMax) for (let k = i; k < i + windowBp; k++) bad[k] = 1
       }
       const out: Violation[] = []
@@ -196,7 +172,7 @@ export function localGcConstraint(windowBp = 50, gcMin = 0.1, gcMax = 0.8, step 
         if (i < n && bad[i]) {
           if (start < 0) start = i
         } else if (start >= 0) {
-          const g = gcFraction(dna.slice(start, i))
+          const g = gcFractionOfLength(dna.slice(start, i))
           out.push({
             kind: 'local_gc',
             start,
@@ -211,7 +187,7 @@ export function localGcConstraint(windowBp = 50, gcMin = 0.1, gcMax = 0.8, step 
   }
 }
 
-export interface GCWindow {
+interface GCWindow {
   gcMin: number
   gcMax: number
 }
@@ -237,10 +213,9 @@ export interface ConstraintSet {
   maxEvaluations?: number
 }
 
-export interface RepairResult {
+interface RepairResult {
   dna: string
   changedCodons: number
-  iterations: number
   unresolved: Violation[]
   /** The cost evaluations the repair spent, the swaps of the global GC repair included (see `ConstraintSet.maxEvaluations`). */
   evaluations: number
@@ -269,7 +244,6 @@ export function repair(
   const { codons, remainder } = splitCodons(dna)
   if (remainder) throw new Error('repair() expects whole codons')
   let changed = 0
-  let iteration = 0
   // Violations no single synonymous swap lowers (a repeat of Met codons, which have no synonym; an AT-rich start that one swap cannot lift), with the codons they cover when that
   // was found: the next one is tried instead of giving up, and one is not tried again until the codons it covers change.
   const stuck = new Set<string>()
@@ -277,7 +251,7 @@ export function repair(
   // The violations of the sequence a GC swap was tried on: when that swap is taken they are the violations of the next turn, which then needs no scan of its own.
   let carried: { dna: string; violations: Violation[] } | null = null
 
-  for (iteration = 1; iteration <= cs.maxIterations; iteration++) {
+  for (let iteration = 1; iteration <= cs.maxIterations; iteration++) {
     const current = codons.join('')
     const posPairs = carried && carried.dna === current ? carried.violations : cs.positional.flatMap((c) => c.violations(current))
     carried = null
@@ -333,12 +307,12 @@ export function repair(
   const unresolved = cs.positional.flatMap((c) => c.violations(final))
   const gcV = gcGlobalViolation(cs.gc, final)
   if (gcV) unresolved.push(gcV)
-  return { dna: final, changedCodons: changed, iterations: iteration, unresolved, evaluations: work.spent }
+  return { dna: final, changedCodons: changed, unresolved, evaluations: work.spent }
 }
 
 function gcGlobalViolation(gc: GCWindow | null, dna: string): Violation | null {
   if (!gc || !dna) return null
-  const g = gcFraction(dna)
+  const g = gcFractionOfLength(dna)
   if (g < gc.gcMin || g > gc.gcMax) return { kind: 'gc_global', start: 0, end: dna.length, detail: `GC ${g.toFixed(3)} outside [${gc.gcMin}, ${gc.gcMax}]` }
   return null
 }
@@ -396,23 +370,22 @@ function rankedGcFixes(
   locked: Set<number>,
 ): { idx: number; codon: string }[] {
   const dna = codons.join('')
-  const cur = gcFraction(dna)
+  const cur = gcFractionOfLength(dna)
   const total = dna.length
   const needLower = cur > gc.gcMax
-  let gcCount = 0
-  for (const b of dna) if (b === 'G' || b === 'C') gcCount++
+  const gcNow = gcCount(dna)
   const ranked: { w: number; delta: number; idx: number; codon: string }[] = []
   for (let idx = 0; idx < codons.length; idx++) {
     if (locked.has(idx)) continue
     const codon = codons[idx]
-    const curGc = countGc(codon)
+    const curGc = gcCount(codon)
     for (const syn of synonymousCodons(translateCodon(codon))) {
       if (syn === codon) continue
-      const delta = countGc(syn) - curGc
+      const delta = gcCount(syn) - curGc
       if (delta === 0) continue
       if (needLower && delta >= 0) continue
       if (!needLower && delta <= 0) continue
-      const newGc = (gcCount + delta) / total
+      const newGc = (gcNow + delta) / total
       if (needLower && newGc < gc.gcMin) continue
       if (!needLower && newGc > gc.gcMax) continue
       ranked.push({ w: weights[syn] ?? 0, delta: Math.abs(delta), idx, codon: syn })
@@ -420,12 +393,6 @@ function rankedGcFixes(
   }
   ranked.sort((a, b) => b.w - a.w || b.delta - a.delta || (a.codon < b.codon ? -1 : a.codon > b.codon ? 1 : 0) || a.idx - b.idx)
   return ranked
-}
-
-function countGc(s: string): number {
-  let n = 0
-  for (const b of s) if (b === 'G' || b === 'C') n++
-  return n
 }
 
 export function defaultConstraintSet(context: string): ConstraintSet {

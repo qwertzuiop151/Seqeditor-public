@@ -17,8 +17,9 @@
 // catches a FRAME or INDEXING mistake here; it cannot catch a wrong TABLE, because it reads the same
 // one. That limit is the point of the note in geneticCode.ts and is not repaired by testing harder.
 import { CODON_TO_AA, synonymousCodons, translate } from '../codon/geneticCode'
-import { bpsToRegexString, reverseComplementSite } from '../../enzymes/bpsToRegex'
-import { gcFractionOfLength } from '../../util/dna'
+import { bpsToRegexString } from '../../enzymes/bpsToRegex'
+import { findMotif, motifReadings, type MotifReading } from '../../enzymes/motifSearch'
+import { gcCount, gcFractionOfLength } from '../../util/dna'
 
 /** What the user is trying to achieve. */
 export type SilentGoal = 'remove' | 'introduce' | 'gc'
@@ -78,54 +79,11 @@ function inWindow(start: number, end: number, w?: SearchWindow): boolean {
   return !w || (end >= w.from && start <= w.to)
 }
 
-const GC = new Set(['G', 'C'])
-
-/** GC fraction of a string, 0..1, over the FULL length -- an ambiguity code counts in the
- *  denominator, never as GC. See `countBases` for why the app holds two GC denominators and which
- *  windows use which. */
-export const gcFraction = gcFractionOfLength
-
 /** Bases that differ between two equal-length strings. */
 function diffPositions(a: string, b: string): number[] {
   const out: number[] = []
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) out.push(i)
   return out
-}
-
-/**
- * Every occurrence of `motif` in `seq`, on BOTH strands, as 0-based inclusive ranges.
- *
- * A recognition site is double-stranded: a non-palindromic motif present on the bottom strand is
- * just as real as one on the top, and a tool that only scanned the given string would silently miss
- * half of them. Overlapping matches are found too (a sticky regex advances by one, not by the match
- * length) — two overlapping sites are two sites and both have to be dealt with.
- */
-export function findMotif(seq: string, motif: string): { start: number; end: number; strand: '+' | '-' }[] {
-  const s = seq.toUpperCase()
-  const out: { start: number; end: number; strand: '+' | '-' }[] = []
-  for (const { pattern: pat, strand } of motifReadings(motif)) {
-    const re = new RegExp(bpsToRegexString(pat.toUpperCase()), 'i')
-    for (let i = 0; i + pat.length <= s.length; i++) {
-      if (re.test(s.slice(i, i + pat.length))) out.push({ start: i, end: i + pat.length - 1, strand })
-    }
-  }
-  return out.sort((a, b) => a.start - b.start || (a.strand === '+' ? -1 : 1))
-}
-
-/** One way a motif can read in a sequence: as written on the top strand, or its reverse complement on the bottom strand. */
-interface MotifReading {
-  pattern: string
-  strand: '+' | '-'
-}
-
-/** The readings of a motif that `findMotif` looks for: the motif on the top strand and, unless it is its own reverse complement, its reverse complement on the bottom strand. */
-function motifReadings(typed: string): MotifReading[] {
-  // A motif written as RNA (AAUAAA) is read as DNA, U being T: the pattern held a literal U, which no base of a construct is (review finding cs1-09 = cs2-13).
-  const motif = typed.replace(/U/gi, 'T')
-  const rc = reverseComplementSite(motif)
-  return rc.toUpperCase() === motif.toUpperCase()
-    ? [{ pattern: motif, strand: '+' }]
-    : [{ pattern: motif, strand: '+' }, { pattern: rc, strand: '-' }]
 }
 
 const BASE_BIT: Record<string, number> = { A: 1, C: 2, G: 4, T: 8 }
@@ -262,10 +220,33 @@ function editsOfCodons(
  * the window said "Protein unchanged." and offered it ticked: review finding cs2-10). The next cheapest rewrite is taken instead, and where none avoids it there is no proposal.
  */
 export function removeMotif(region: CodingRegion, motif: string, window?: SearchWindow, alsoAvoid: readonly string[] = []): SilentProposal[] {
+  return removalsOfMotif(region, motif, window, alsoAvoid).proposals
+}
+
+/** An occurrence of a motif in the coding region: where it lies (region coordinates, as a proposal's `siteStart` and `siteEnd`) and on which strand. */
+export interface MotifSite {
+  siteStart: number
+  siteEnd: number
+  strand: '+' | '-'
+}
+
+export interface MotifRemovals {
+  /** The cheapest rewrite of each occurrence that has one: what `removeMotif` returns. */
+  proposals: SilentProposal[]
+  /**
+   * The occurrences that a rewrite WOULD remove, but every such rewrite creates a site of another motif of `alsoAvoid`: they have no proposal for that reason and no other (not for
+   * want of a synonymous codon), which is what the window says of them.
+   */
+  blocked: MotifSite[]
+}
+
+/** `removeMotif`, with the occurrences that have no proposal because of the other listed motifs. */
+export function removalsOfMotif(region: CodingRegion, motif: string, window?: SearchWindow, alsoAvoid: readonly string[] = []): MotifRemovals {
   const codons = codonsOf(region)
   const trailing = region.sequence.toUpperCase().slice(codons.length * 3)
   const original = rebuild(codons, trailing)
   const out: SilentProposal[] = []
+  const blocked: MotifSite[] = []
   const before = findMotif(original, motif)
   // the sites the other listed motifs have now, by place: only a site that is NEW after an edit counts against it (the edit may remove one, which is no harm)
   const siteKey = (h: { start: number; strand: '+' | '-' }) => `${h.start}:${h.strand}`
@@ -282,6 +263,7 @@ export function removeMotif(region: CodingRegion, motif: string, window?: Search
     const indices = codonsSpanning(hit.start, hit.end, codons.length)
     if (!indices.length) continue
     let best: SilentProposal | null = null
+    let wouldRemove = false // a rewrite removes this occurrence (whatever else it creates)
     for (const combo of synonymousCombinations(codons, indices)) {
       if (combo.changed === 0) continue
       const rebuilt = rebuild(combo.codons, trailing)
@@ -289,6 +271,7 @@ export function removeMotif(region: CodingRegion, motif: string, window?: Search
       const after = findMotif(rebuilt, motif)
       if (after.length >= before.length) continue
       if (after.some((h) => h.start === hit.start && h.strand === hit.strand)) continue
+      wouldRemove = true
       // ... nor a site of another motif on the list
       if (others.some((o) => createsSiteOf(rebuilt, indices, o))) continue
       const { edits, codonChanges } = editsFor(codons, combo.codons, indices, region.offset)
@@ -304,8 +287,9 @@ export function removeMotif(region: CodingRegion, motif: string, window?: Search
       break // combinations arrive cheapest-first, so the first that works IS the minimal one
     }
     if (best) out.push(best)
+    else if (wouldRemove) blocked.push({ siteStart: region.offset + hit.start, siteEnd: region.offset + hit.end, strand: hit.strand })
   }
-  return out
+  return { proposals: out, blocked }
 }
 
 /**
@@ -483,7 +467,7 @@ export function canIntroduceMotif(region: CodingRegion, motif: string, window?: 
   return false
 }
 
-export interface GcPlan {
+interface GcPlan {
   proposals: SilentProposal[]
   gcBefore: number
   gcAfter: number
@@ -506,7 +490,6 @@ export function adjustGc(region: CodingRegion, target: number, window?: SearchWi
   const codons = codonsOf(region)
   const trailing = region.sequence.toUpperCase().slice(codons.length * 3)
   const total = region.sequence.length
-  const gcCount = (s: string) => [...s].filter((c) => GC.has(c)).length
 
   const current = [...codons]
   const proposals: SilentProposal[] = []
@@ -571,10 +554,10 @@ export function adjustGc(region: CodingRegion, target: number, window?: SearchWi
   const result = rebuild(current, trailing)
   return {
     proposals,
-    gcBefore: gcFraction(region.sequence),
-    gcAfter: gcFraction(result),
+    gcBefore: gcFractionOfLength(region.sequence),
+    gcAfter: gcFractionOfLength(result),
     result,
-    short: Math.abs(gcFraction(result) - target) > 0.005,
+    short: Math.abs(gcFractionOfLength(result) - target) > 0.005,
   }
 }
 

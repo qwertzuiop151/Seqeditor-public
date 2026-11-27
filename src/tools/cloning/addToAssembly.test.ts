@@ -42,6 +42,18 @@ describe('Add to assembly', () => {
     expect(sent).toContain(OPEN_CUSTOM_CLONING_EVENT)
   })
 
+  it('names a range that has no name of its own after the construct and the range, counted from base 1, and gives its source in the same numbers', async () => {
+    await addRangeToAssembly('doc-1', 'src', { start: 10, end: 80 })
+    await addRangeToAssembly('doc-1', 'src', { start: 20, end: 40, name: '   ' })
+    const [a, b] = getAssemblyParts()
+    expect([a.name, a.source]).toEqual(['src 11-81', 'src: 11-81'])
+    expect([b.name, b.source]).toEqual(['src 21-41', 'src: 21-41'])
+    // the bases are those of the range (0-based 10 to 80 inclusive, 71 bases) and the construct travels with the part, from the start of the range
+    expect(a.sequence).toBe('ACGT'.repeat(100).slice(10, 81))
+    expect(a.template).toMatchObject({ circular: true, start: 10 })
+    expect(b.template).toMatchObject({ circular: true, start: 20 })
+  })
+
   it('does not ask for a window when nothing was added', async () => {
     await addRangeToAssembly('doc-1', 'src', { start: -1, end: -1 })
     expect(sent).toEqual([])

@@ -3,14 +3,14 @@ import { describe, expect, it } from 'vitest'
 import {
   adjustGc,
   applyProposals,
-  findMotif,
-  gcFraction,
   introduceMotif,
   removeMotif,
   verifyProteinUnchanged,
   type CodingRegion,
 } from './silentMutation'
+import { findMotif } from '../../enzymes/motifSearch'
 import { translate } from '../codon/geneticCode'
+import { gcFractionOfLength } from '../../util/dna'
 
 /** A region built from codons, so the frame is unambiguous in the test itself. */
 const region = (codons: string[], offset = 0): CodingRegion => ({ offset, sequence: codons.join('') })
@@ -148,25 +148,30 @@ describe('adjustGc', () => {
     expect(plan.gcAfter).toBe(plan.gcBefore)
   })
 
-  it('gcFraction counts G and C only, over the whole length', () => {
-    expect(gcFraction('GGCC')).toBe(1)
-    expect(gcFraction('ATAT')).toBe(0)
-    expect(gcFraction('GATC')).toBe(0.5)
-    expect(gcFraction('')).toBe(0)
+  it('gcFractionOfLength counts G and C only, over the whole length', () => {
+    expect(gcFractionOfLength('GGCC')).toBe(1)
+    expect(gcFractionOfLength('ATAT')).toBe(0)
+    expect(gcFractionOfLength('GATC')).toBe(0.5)
+    expect(gcFractionOfLength('')).toBe(0)
   })
 })
 
 describe('the guarantee that matters', () => {
   it('no goal ever changes the protein, across all three', () => {
-    const r = region(['ATG', 'GAA', 'TTC', 'CTG', 'GCA', 'AAA', 'GGT', 'CCA', 'TAA'])
-    const all = [
-      ...removeMotif(r, 'GAATTC'),
-      ...introduceMotif(r, 'GGATCC').slice(0, 5),
-      ...adjustGc(r, 0.65).proposals,
-    ]
-    expect(all.length).toBeGreaterThan(0)
-    for (const p of all) {
+    // EcoRI GAATTC stands over Glu Phe (GAA TTC) and can be removed; BamHI GGATCC can be made of Gly Ser (GGT TCT, two synonymous bases); the GC can be raised by the synonyms of Leu, Ala, Lys
+    const r = region(['ATG', 'GAA', 'TTC', 'CTG', 'GCA', 'AAA', 'GGT', 'TCT', 'TAA'])
+    const removed = removeMotif(r, 'GAATTC')
+    const introduced = introduceMotif(r, 'GGATCC')
+    const adjusted = adjustGc(r, 0.65).proposals
+    // each goal contributes: a goal with no proposal in the region would leave nothing to check of it (the BamHI site was out of reach of the region this test used first)
+    expect(removed.length).toBeGreaterThan(0)
+    expect(introduced.length).toBeGreaterThan(0)
+    expect(adjusted.length).toBeGreaterThan(0)
+    let checked = 0
+    for (const p of [...removed, ...introduced.slice(0, 5), ...adjusted]) {
       expect(verifyProteinUnchanged(r.sequence, applyProposals(r, [p]))).toBe(true)
+      checked++
     }
+    expect(checked).toBe(removed.length + Math.min(introduced.length, 5) + adjusted.length)
   })
 })

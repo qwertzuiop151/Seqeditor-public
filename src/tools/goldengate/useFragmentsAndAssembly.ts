@@ -1,0 +1,85 @@
+// What the Golden Gate window derives from the records of its folders and the parts the user chose, as ONE chain of memos: the folder cut into fragments with the system's enzyme and its
+// placeholder genes, the fragments that are listed (empty vectors apart, filtered by the search, what still fits beside the chosen parts, grouped), the assembly the chosen parts make, the
+// rows of its table, and what is offered for a gap or an open end. The window keeps the state (what is typed, chosen and shown) and passes it in; nothing here is state.
+import { useMemo } from 'react'
+import type { Enzyme } from '../../enzymes/enzymeTypes'
+import { revComp } from '../../util/dna'
+import type { SearchRecord } from '../../search/librarySearch'
+import { assemblyRowsOf } from './assemblyRows'
+import { assemblyState } from './assemblyState'
+import { fragmentKeys, fragmentMatcher, fragmentsThatFit, groupIdentical, indexFragments, partOf, recordId, siteFree, withoutEmptyVectors } from './fragmentIndex'
+import { overhangOrder, placeholdersOf, type OverhangSystem } from './overhangSystems'
+
+/** How many rows of the fragment list are drawn; the window says how many more there are. */
+export const MAX_ROWS = 400
+
+export function useFragmentsAndAssembly({
+  records,
+  enzyme,
+  system,
+  query,
+  showEmpty,
+  selectedIds,
+}: {
+  /** The records of the index in use, or undefined while there is none. */
+  records: readonly SearchRecord[] | undefined
+  /** The system's enzyme as it resolves now, undefined where it is unknown. */
+  enzyme: Enzyme | undefined
+  system: OverhangSystem | undefined
+  /** The text of the search field as it has settled (see useDebouncedValue). */
+  query: string
+  /** Whether the empty vectors are listed. */
+  showEmpty: boolean
+  /** The ids of the chosen parts as the records carry them (`idsOfChosen`). */
+  selectedIds: readonly string[]
+}) {
+  const everything = useMemo(() => (records && enzyme ? siteFree(indexFragments(records, enzyme, placeholdersOf(system))) : []), [records, enzyme, system])
+  // Empty vectors (a counter-selection gene in the slot) make level-0 plasmids; they are no part of an assembly.
+  const containerIds = useMemo(() => new Set(everything.filter((f) => f.marker).map((f) => f.partId)), [everything])
+  const emptyCount = containerIds.size // plasmids, not slots: a vector with two placeholder slots is one empty vector
+  const fragments = useMemo(() => (showEmpty ? everything : withoutEmptyVectors(everything)), [everything, showEmpty])
+  const order = useMemo(() => overhangOrder(system), [system])
+
+  // The search field filters BOTH sides: the list on the left and the suggestions on the right.
+  const match = useMemo(() => fragmentMatcher(query, system), [query, system])
+  const selectedParts = useMemo(() => {
+    const byId = new Map((records ?? []).map((r) => [recordId(r), r]))
+    return selectedIds.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => !!r).map(partOf)
+  }, [records, selectedIds])
+
+  const state = useMemo(
+    () => (enzyme && selectedParts.length ? assemblyState(selectedParts, enzyme, system, fragments, containerIds) : null),
+    [selectedParts, enzyme, system, fragments, containerIds],
+  )
+
+  const rows = useMemo(() => {
+    const rank = (o: string) => order.get(o) ?? order.get(revComp(o)) ?? 999
+    // What is already chosen takes its slots: a fragment that no longer fits beside it is not listed (a chosen
+    // part stays, with its check mark).
+    const fits = new Set(fragmentsThatFit(fragments, state?.used ?? [], containerIds))
+    return fragments
+      .filter(match)
+      .filter((f) => fits.has(f))
+      .sort(
+        (a, b) =>
+          Number(a.siteCount > 0) - Number(b.siteCount > 0) ||
+          rank(a.left) - rank(b.left) ||
+          rank(a.right) - rank(b.right) ||
+          a.partName.localeCompare(b.partName, undefined, { numeric: true, sensitivity: 'base' }),
+      )
+  }, [fragments, match, order, state, containerIds])
+
+  // Fragments that are the same part (same overhangs, bases and annotations) are ONE row with their number: a folder of vectors built on
+  // one backbone lists that backbone once. Grouped after the filter, so a search for one plasmid's name gives that plasmid.
+  const groups = useMemo(() => groupIdentical(rows), [rows])
+  // a row keeps its key while the list is filtered or sorted (fragmentKeys), so the search field does not rebuild the rows
+  const shownGroups = useMemo(() => groups.slice(0, MAX_ROWS), [groups])
+  const shownKeys = useMemo(() => fragmentKeys(shownGroups.map((g) => g.first)), [shownGroups])
+
+  const gaps = useMemo(() => (state?.gaps ?? []).map((g) => ({ ...g, candidates: g.candidates.filter(match) })).filter((g) => g.candidates.length), [state, match])
+  const ends = useMemo(() => (state?.ends ?? []).map((e) => ({ ...e, candidates: e.candidates.filter(match) })).filter((e) => e.candidates.length), [state, match])
+  // The rows of the assembly table: ring order once a ring closes, otherwise chain by chain.
+  const assemblyRows = useMemo(() => (state ? assemblyRowsOf(state) : []), [state])
+
+  return { emptyCount, fragments, selectedParts, state, rows, groups, shownGroups, shownKeys, gaps, ends, assemblyRows }
+}

@@ -181,7 +181,7 @@ export interface EnzymeReport {
   cleanEverywhere: boolean
 }
 
-export interface Verification {
+interface Verification {
   /** The simulated finished molecule equals the intended construct (either strand, any start). */
   circleEqualsTarget: boolean
   productLength: number | null

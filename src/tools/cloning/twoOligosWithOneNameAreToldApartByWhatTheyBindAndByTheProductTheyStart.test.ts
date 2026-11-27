@@ -10,7 +10,7 @@ import { assemblyMapOfPlan } from './assemblyMap'
 import { junctionLine } from './junctionLine'
 import { applyPrimerNames, primerKey } from './primerNames'
 import { planCloning } from './planCloning'
-import { bindingLengths, tmGaps } from './cloningViewModel'
+import { bindingLengths, oligoKey, tmGaps } from './cloningViewModel'
 import { planTemplates } from './planTemplates'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'
@@ -73,11 +73,23 @@ describe('two oligos of one plan that the user gave one name', () => {
     expect(map.features.filter((f) => f.type === 'PCR_primer')).toHaveLength(renamed.primers.length)
   })
 
-  it('the Tm gap of a PCR is the one between ITS two oligos', () => {
+  it('the Tm gap of a PCR is the one between ITS two oligos, also where one of them carries the shared name', () => {
     const gaps = tmGaps(renamed)
-    const plain = tmGaps(base)
-    // P3 has no oligo of the shared name: its gap is what it was
-    const c = renamed.amplicons.find((x) => x.name === 'P3')!
-    expect(gaps.get(c.primers[0])).toBeCloseTo(plain.get(base.amplicons.find((x) => x.name === 'P3')!.primers[0])!, 9)
+    // the gap of each PCR as the unrenamed plan gives it: the difference of the Tm of the two oligos the PCR names, which are told apart there by their names; found again in the renamed plan by their bases
+    const gapOf: number[] = []
+    for (const a of base.amplicons) {
+      const [f, r] = a.primers.map((n) => base.primers.find((p) => p.name === n)!)
+      expect(f.tm, `${a.name} forward`).not.toBeNull()
+      expect(r.tm, `${a.name} reverse`).not.toBeNull()
+      const gap = Math.abs(f.tm! - r.tm!)
+      gapOf.push(gap)
+      for (const oligo of [f, r]) {
+        const same = renamed.primers.find((p) => p.sequence === oligo.sequence)!
+        expect(gaps.get(oligoKey(same)), `${a.name}: ${oligo.direction} oligo, called ${same.name}`).toBeCloseTo(gap, 9)
+      }
+    }
+    // set-up: three PCRs with three different gaps, so that the gap of one PCR given to an oligo of another shows
+    expect(gapOf).toHaveLength(3)
+    expect(new Set(gapOf.map((g) => g.toFixed(6))).size).toBe(3)
   })
 })

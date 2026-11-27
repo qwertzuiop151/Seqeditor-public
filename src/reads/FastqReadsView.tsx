@@ -26,6 +26,8 @@ import { PANEL_BG, RULER_H, fmtPos, qLabel, rulerStep } from '../align/view/alig
 import { COLOR_REF, ROW_FONT, ROW_H, rowFontMetrics } from '../align/view/rowText'
 import { useNonPassiveWheel } from '../map/useNonPassiveWheel'
 import { readString, writeString } from '../util/localStore'
+import { useDebouncedValue } from '../util/useDebouncedValue'
+import { keyActivate } from '../util/keyActivate'
 import {
   basesHitsInRead, filterReads, orderReads, readAsFasta, readFileName, readQueryKind, readStats, shownSelection,
   type ReadSort, type ReadSortKey,
@@ -169,12 +171,8 @@ export default function FastqReadsView({ payload, api }: { payload: FastqReadsPa
   const rowH = ROW_H + (showQuality ? QUALITY_STRIP_H : 0) + 2
 
   const [text, setText] = useState('')
-  const [query, setQuery] = useState('')
   // The list is filtered once typing pauses: a bases query reads every read of the file.
-  useEffect(() => {
-    const t = window.setTimeout(() => setQuery(text), 180)
-    return () => window.clearTimeout(t)
-  }, [text])
+  const [query] = useDebouncedValue(text, 180)
   const [sort, setSort] = useState<ReadSort>({ key: 'file', ascending: true })
   const kept = useMemo(() => filterReads(records, query), [records, query])
   const order = useMemo(() => orderReads(stats, kept, sort), [stats, kept, sort])
@@ -429,7 +427,7 @@ export default function FastqReadsView({ payload, api }: { payload: FastqReadsPa
                       scrollRef.current?.focus({ preventScroll: true })
                     }}
                     onDoubleClick={() => openAsSequence(idx)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(idx) } }}
+                    onKeyDown={keyActivate(() => setSelected(idx))}
                     style={{
                       position: 'absolute', left: 0, right: 0, top: r * rowH - scroll.top, height: rowH, boxSizing: 'border-box',
                       display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2,

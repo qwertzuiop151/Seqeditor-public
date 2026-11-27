@@ -182,6 +182,29 @@ describe('INVARIANT: in-silico PCR products fit the template', () => {
     }
     expect(bad.slice(0, 5)).toEqual([])
   })
+  it('the first and the last base of the template are positions 1 and L: a primer at either end is placed on them', () => {
+    // Review finding pcrt-10: a primer in the middle of the template (10..30) is at a valid position even when the position is one too large; at the ends it is not.
+    const r = rng(29)
+    const rc = (s: string) => s.split('').reverse().map((c) => ({ A: 'T', T: 'A', G: 'C', C: 'G' })[c as 'A']).join('')
+    const bad: string[] = []
+    let placed = 0
+    for (let t = 0; t < 60; t++) {
+      const L = 200 + Math.floor(r() * 800)
+      const seq = dna(L, r)
+      for (const circular of [true, false]) {
+        const pos = (primer: string, strand: 1 | -1) => findBindingSites(seq, circular, { name: 'p', sequence: primer }, 12).filter((s) => s.strand === strand).map((s) => s.pos3)
+        const expectAt = (what: string, got: number[], want: number) => {
+          placed++
+          if (!got.includes(want)) bad.push(`circular=${circular} L=${L} ${what}: wanted ${want}, got ${got}`)
+        }
+        expectAt('forward primer ending on the last base', pos(seq.slice(L - 20), 1), L) // its 3' base is the last base
+        expectAt('reverse primer starting on the first base', pos(rc(seq.slice(0, 20)), -1), 1) // its 3' base is the first base
+        if (circular) expectAt('reverse primer over the origin', pos(rc(seq.slice(L - 1) + seq.slice(0, 19)), -1), L) // it reads from the last base round to base 19: 3' base = the last base
+      }
+    }
+    expect(placed).toBe(60 * (3 + 2)) // 60 templates: 3 placements on the circle, 2 on the linear template
+    expect(bad.slice(0, 5)).toEqual([])
+  })
 })
 
 describe('INVARIANT: an origin-spanning primer reads its full length', () => {

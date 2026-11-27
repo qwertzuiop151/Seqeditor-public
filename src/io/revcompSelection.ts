@@ -41,6 +41,7 @@
 // flipped part, each with its own spans as `locations`.
 
 import { getReverseComplementSequenceString } from '@teselagen/sequence-utils'
+import { spansOfFeature } from '../util/featureSpans'
 
 // Minimal structural shape — deliberately loose so this works on OVE sequenceData
 // AND on the SbdSeqData shape (see src/io/sbdBinary.ts). Unknown extra props are
@@ -89,13 +90,6 @@ function buildPosMap(positions: number[]): Map<number, number> {
   return map
 }
 
-// The spans an annotation really covers, in the order the annotation lists them: its `locations`
-// (a joined feature, `join(100..200,300..400)`: the exons, NOT the introns between them) or, for an
-// ordinary annotation, its one span start..end.
-function annotationSpans(ann: Annotation): { start: number; end: number }[] {
-  return ann.locations && ann.locations.length > 1 ? ann.locations : [{ start: ann.start, end: ann.end }]
-}
-
 function readForward(ann: Annotation): boolean {
   if (typeof ann.forward === 'boolean') return ann.forward
   return ann.strand !== -1
@@ -117,7 +111,7 @@ function remapAnnotation(
   len: number,
   circular: boolean,
 ): Annotation[] {
-  const spans = annotationSpans(ann)
+  const spans = spansOfFeature(ann)
   const joined = spans.length > 1
   const original = spans.map((s) => regionPositions(len, s.start, s.end))
 

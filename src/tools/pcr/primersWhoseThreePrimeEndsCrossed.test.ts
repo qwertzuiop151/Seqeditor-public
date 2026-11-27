@@ -78,7 +78,7 @@ describe('5′ tails are part of the product', () => {
 
 describe('where there is no product', () => {
   it('fully complementary primers only anneal to each other (a duplex of the two: nothing is synthesized, so nothing is amplified)', () => {
-    // the site-directed mutagenesis shape of the lab's real pair oJF990 / oJF989: one primer is the reverse complement of the other
+    // the shape of a site-directed mutagenesis pair: one primer is the reverse complement of the other
     const t = dna(300, 12)
     const f = t.slice(100, 125)
     const r = comp(f)

@@ -27,7 +27,7 @@ export default function RegionSequenceCard({ viewName: givenName, mapData, heigh
       sequenceData={mapData ? (mapData.sequenceData as unknown as Record<string, unknown>) : null}
       enzymeNames={[]}
       height={height}
-      fitUncapped // all rows at once: only the window scrolls, the view does not (03.11.2026: "Doppelscrollen ... total doof")
+      fitUncapped // all rows at once: only the window scrolls, the view does not (03.11.2026: no scrolling inside a scrolling window)
       releaseOnUnmount
     />
   )

@@ -36,7 +36,7 @@ describe('the overhangs offered as rows', () => {
 })
 
 describe('the settings editor', () => {
-  const view = readFileSync(new URL('./GoldenGateView.tsx', import.meta.url), 'utf8')
+  const view = readFileSync(new URL('./SystemEditor.tsx', import.meta.url), 'utf8')
 
   it('adds the rows of the folders through overhangRowsToAdd', () => {
     expect(view).toMatch(/overhangRowsToAdd\(overhangsInFolder\(records, enzymeDef\), have\)/)

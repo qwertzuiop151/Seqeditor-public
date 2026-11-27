@@ -4,12 +4,14 @@ import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { getKnownEnzyme } from '../../enzymes/enzymeData'
 import { DEFAULT_RULES } from './cloningTypes'
-import { gcOf, hamming, hasRun3, isPalindrome, sameCircle } from './cloningMath'
+import { hamming, hasRun3, isPalindrome, sameCircle } from './cloningMath'
 import { pcrProducts } from './pcrSim'
 import { chooseAnnealing, forwardAnnealing, plainTpl, reverseAnnealing } from './primerDesign'
 import { digestLinear, endPairings, joinInOrder, mainPieces } from './typeIISSim'
-import { enzymeGeometry, overhangsCompatible, windowProblem } from './typeIISDesign'
+import { enzymeGeometry } from './enzymeGeometry'
+import { overhangsCompatible, windowProblem } from './typeIISWindows'
 import { randomDna } from './cloningTestSequences'
+import { gcCount } from '../../util/dna'
 
 describe('in-silico PCR that returns the product', () => {
   const template = randomDna(300, 5)
@@ -22,10 +24,14 @@ describe('in-silico PCR that returns the product', () => {
   })
 
   it('finds a second site as a second product, and none when the 3′ end does not match', () => {
-    const t = template + template.slice(100, 140) + template.slice(0, 50)
+    // the template holds the stretch 100 to 300 twice: the forward primer pairs at 110 and at 310, the reverse primer ends at 224 and at 424
+    const t = template + template.slice(100, 300)
     const f = template.slice(110, 134)
     const r = revComp(template.slice(200, 224))
-    expect(pcrProducts(t, false, f, r).length).toBeGreaterThanOrEqual(1)
+    // the two products of one copy each (110 to 224 is 114 bases) and the one from the first forward site to the second reverse site (110 to 424 is 314)
+    expect(pcrProducts(t, false, f, r).map((p) => p.sequence.length).sort((a, b) => a - b)).toEqual([114, 114, 314])
+    // a template that holds the stretch once gives its one product
+    expect(pcrProducts(template, false, f, r).map((p) => p.sequence.length)).toEqual([114])
     expect(pcrProducts(template, false, 'ACGTACGTACGTACGTACGTACGT', revComp(template.slice(200, 224)))).toEqual([])
   })
 
@@ -139,7 +145,7 @@ describe('Type IIS overhang rules and enzyme geometry', () => {
   })
 
   it('basic helpers', () => {
-    expect(gcOf('GGCCAATT')).toBe(4)
+    expect(gcCount('GGCCAATT')).toBe(4)
     expect(hamming('ACGT', 'AGGT')).toBe(1)
     expect(isPalindrome('GAATTC')).toBe(true)
     expect(hasRun3('ACCCT')).toBe(true)

@@ -96,10 +96,35 @@ describe('Gibson: the bar under the primer that carries a part in front of its h
       const last = segs.filter((s) => s.role !== 'template').at(-1)!
       expect(last.role).toBe('tail')
       expect(last.text).toHaveLength(30)
-      // an overlap before them is what the junction says it is
-      const overlap = segs.find((s) => s.role === 'overlap')
-      if (overlap) expect(plan.junctions.some((j) => j.kind === 'overlap' && j.sequence.length === overlap.text.length)).toBe(true)
+      // the tail of this primer is the carried part and nothing else: the overlap of the junction in front of it is carried by the primer of the neighbour
+      expect(p.tail).toHaveLength(30)
+      expect(segs.some((s) => s.role === 'overlap')).toBe(false)
     }
+  })
+
+  it('where the same primer carries the overlap of the junction as well, the overlap is the 5\' stretch, the carried bases follow it, and the overlap is the one the junction says', () => {
+    // another set of parts (found by looking: here the overlap of the junction in front of the carried part rides on the primer that carries the part)
+    const parts = [
+      { id: 'A', name: 'A', sequence: randomDna(400, 41, ALL_SITES) },
+      { id: 'S', name: 'S', sequence: randomDna(30, 42, ALL_SITES) },
+      { id: 'B', name: 'B', sequence: randomDna(450, 43, ALL_SITES) },
+      { id: 'C', name: 'C', sequence: randomDna(380, 44, ALL_SITES) },
+    ]
+    const plan = planOf(planCloning(parts, { chemistry: 'gibson', gibson: {} }))
+    const junction = plan.junctions.find((j) => j.leftPart === 'A' && j.rightPart === 'S + B')!
+    expect(junction.kind).toBe('overlap')
+    let checked = 0
+    for (const p of plan.primers.filter((x) => (x.carried ?? 0) > 0)) {
+      const segs = oligoSegments(p, undefined, p.annealing.length)
+      const overlap = segs.find((s) => s.role === 'overlap')
+      if (!overlap) continue
+      checked++
+      expect(segs.map((s) => s.role)).toEqual(['overlap', 'tail', 'template'])
+      expect(overlap.text).toBe(junction.sequence)
+      expect(segs[1].text).toHaveLength(30)
+      expect(p.tail).toBe(overlap.text + segs[1].text)
+    }
+    expect(checked).toBe(1)
   })
 })
 

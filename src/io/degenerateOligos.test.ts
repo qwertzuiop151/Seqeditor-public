@@ -20,7 +20,7 @@
 // surfacing, which is exactly what these tests pin. Do not "upgrade" this to regex matching.
 import { describe, it, expect } from 'vitest'
 import { matchOligo, matchOligos } from './oligoMatch'
-import { inSilicoPcr, findBindingSites, normalizeSeq } from '../tools/pcr/inSilicoPcr'
+import { inSilicoPcr, findBindingSites } from '../tools/pcr/inSilicoPcr'
 import { cleanBases, isPureAcgt, revComp, degenerateBasesIn } from '../util/dna'
 
 // The construct contains ACGTACGTAC but NOT the real 11-mer ACGTRACGTAC.
@@ -71,11 +71,14 @@ describe('matchOligos: a degenerate oligo is skipped and reported, never mis-pla
 })
 
 describe('inSilicoPcr: a degenerate primer is skipped, so no amplicon size is computed from it', () => {
-  it('normalizeSeq keeps the ambiguous base (length is preserved)', () => {
-    expect(normalizeSeq('ACGTRACGTAC')).toHaveLength(11) // was 10
-  })
   it('finds no binding site rather than one for a shortened primer', () => {
     expect(findBindingSites(CONSTRUCT, false, DEGENERATE, 10)).toEqual([])
+  })
+  it('refuses a primer whose ambiguous base lies OUTSIDE the 3′ window that is matched, too (the window alone is in the construct)', () => {
+    // Review finding pcrt-10: the R of DEGENERATE lies inside the 3' window, which cannot match an R anyway, so the test above held without the check of the whole primer. Here the window
+    // 'ACGTACGTAC' IS in the construct (at 10..19), and only the primer's R in its 5' part makes it a primer that is not analysed.
+    expect(findBindingSites(CONSTRUCT, false, { name: 'oFLAP', sequence: 'RACGTACGTAC' }, 10)).toEqual([])
+    expect(findBindingSites(CONSTRUCT, false, { name: 'oFLAP', sequence: 'AACGTACGTAC' }, 10)).toEqual([{ primer: 'oFLAP', pos3: 20, strand: 1, primerLen: 11 }]) // control: without the R it binds
   })
   it('names the skipped primers in the result', () => {
     const res = inSilicoPcr(CONSTRUCT, false, [DEGENERATE, { name: 'oGOOD', sequence: 'ACGTACGTAC' }], { k: 10 })

@@ -6,7 +6,7 @@
 import { revComp } from '../../util/dna'
 import type { CloningPlan, DesignedPrimer } from './cloningTypes'
 
-export interface AmpliconPrimers {
+interface AmpliconPrimers {
   forward?: DesignedPrimer
   reverse?: DesignedPrimer
 }

@@ -31,6 +31,7 @@ import { readRecordFields, buildRecord, RECORD_NAME_MAX_BYTES, RECORD_TYPE_MAX_B
 import { formatQualifierTail, qualifiersForAnnotation, replaceQualifierValues, renameInQualifierText } from './sbdQualifiers.ts'
 import { sbdRecordOffset } from './sbdBinary.ts'
 import { readTypeColors } from './sbdColors.ts'
+import { spansOfFeature } from '../util/featureSpans.ts'
 
 export class SbdApplyError extends Error {
   /** The changes that could not be written, in the diff's own words. */
@@ -90,8 +91,7 @@ const latin1Text = (bytes: Uint8Array): string => {
  * sequence length. This is the form the reader turns back into the document's coordinates.
  */
 export function segmentsOf(f: Pick<DiffFeature, 'start' | 'end' | 'forward' | 'locations'>, seqLength: number): Pick<SbdRecordSegment, 'a' | 'b' | 'reverse'>[] {
-  const spans = f.locations && f.locations.length > 1 ? f.locations : [{ start: f.start, end: f.end }]
-  return spans.map((span) => {
+  return spansOfFeature(f).map((span) => {
     const lo = span.start + 1
     const hi = span.end + 1 + (span.end < span.start ? seqLength : 0)
     return f.forward ? { a: lo, b: hi, reverse: false } : { a: hi, b: lo, reverse: true }

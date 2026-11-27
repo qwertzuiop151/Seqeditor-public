@@ -12,7 +12,6 @@ import { nativeSave } from '../../io/saveTextAs'
 import { useDragGesture } from '../../util/useDragGesture'
 import { formatNumber } from '../../util/formatNumber'
 import { toolRoot } from '../toolWindowStyles'
-import { moduleInfoOf } from '../../workspace/moduleCatalog'
 import WipBadge from '../../ui/WipBadge'
 import {
   CLASS_LABELS, MAP_CLASSES, SHAPE_LABELS, SLIDE_W_IN, defaultClassOf, defaultSelection, defaultShapeOf, defaultTitle, makeLinearMap, outlineOf,
@@ -248,7 +247,7 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
   return (
     <div style={toolRoot} className="lmap-root">
       <div className="lmap-bar">
-        {moduleInfoOf('tool:linear-map')?.wip && <WipBadge />}
+        <WipBadge module="tool:linear-map" />
         <label className="lmap-field">Title <input className="bp3-input" value={title} onChange={(e) => setTitle(e.target.value)} size={30} /></label>
         <span className="lmap-field">
           {region

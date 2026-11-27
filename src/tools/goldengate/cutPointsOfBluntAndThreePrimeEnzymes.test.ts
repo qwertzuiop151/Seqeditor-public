@@ -38,7 +38,7 @@ describe('a blunt cutter (EcoRV)', () => {
       [parts[1].name, 'EcoRV leaves no overhang'],
     ])
     expect(state.ring).toBeNull()
-    expect(state.ringCount).toBe(0)
+    expect(state.otherRings).toBe(0)
     expect(state.chains).toEqual([])
   })
 })

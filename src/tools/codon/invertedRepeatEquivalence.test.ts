@@ -8,14 +8,15 @@
 // random, repetitive, palindromic and degenerate-length inputs. If the fast path ever drifts, this
 // fails with the exact sequence that broke it.
 import { describe, it, expect } from 'vitest'
-import { invertedRepeatConstraint, reverseComplement, type Violation } from './constraints'
+import { invertedRepeatConstraint, type Violation } from './constraints'
+import { revComp } from '../../util/dna'
 
 /** The pre-optimization implementation, verbatim, as the oracle. */
 function naiveInvertedRepeats(dna: string, minStem = 10, maxLoop = 50): Violation[] {
   const n = dna.length
   const out: Violation[] = []
   for (let i = 0; i + minStem <= n; i++) {
-    const rc = reverseComplement(dna.slice(i, i + minStem))
+    const rc = revComp(dna.slice(i, i + minStem))
     const from = i + minStem
     const to = Math.min(n - minStem, i + minStem + maxLoop)
     for (let j = from; j <= to; j++) {
@@ -35,7 +36,7 @@ function naiveInvertedRepeats(dna: string, minStem = 10, maxLoop = 50): Violatio
 
 const rng = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
 const dna = (n: number, r: () => number) => Array.from({ length: n }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
-const rc = (s: string) => reverseComplement(s)
+const rc = (s: string) => revComp(s)
 
 describe('indexed inverted-repeat constraint == the naive one', () => {
   const check = (seq: string, minStem = 10, maxLoop = 50) => {

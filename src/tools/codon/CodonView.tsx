@@ -6,7 +6,7 @@
 // note in the project rules said "the codon window loads the real Linear Map live" — that note was itself a
 // misreading: the live map pointed at as an EXAMPLE lives in the GC-content window. Do not
 // add a map here unless one is asked for.
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import type { ToolResultApi } from '../toolTypes'
 import { optimizeSequence } from './pipeline'
 import { builtinTable, type CodonContext } from './codonTables'
@@ -15,9 +15,10 @@ import AvoidSitesPicker from './AvoidSitesPicker'
 import { labelMap, loadAvoidMotifs, saveAvoidMotifs, type AvoidMotif } from './avoidMotifs'
 import { DEFAULT_TOP_CAI, type StrategyName } from './strategies'
 import { REPEAT_UNIT } from './analysis'
-import { MAX_OPTIMIZE_BASES } from './codonTool'
-import { constructPositionOf, replacementFor, type CodingWindow } from './codingWindow'
+import { MAX_OPTIMIZE_BASES } from './maxOptimizeBases'
+import { constructPositionOf, readingFrameLine, replacementFor, type CodingWindow } from './codingWindow'
 import { formatBp, formatNumber } from '../../util/formatNumber'
+import { useDebouncedValue } from '../../util/useDebouncedValue'
 import { toolRoot, toolHeader, toolBody } from '../toolWindowStyles'
 
 export interface CodonPayload {
@@ -51,11 +52,7 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
   // MAX_OPTIMIZE_BASES = 3000 cap: ~1.0 s for a typical CDS, ~2.7 s for a tandem repeat. The input
   // stays responsive; only this debounced copy drives the run. Context/strategy are single clicks,
   // so they still apply immediately.
-  const [debouncedSeed, setDebouncedSeed] = useState(seed)
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSeed(seed), 400)
-    return () => clearTimeout(t)
-  }, [seed])
+  const [debouncedSeed] = useDebouncedValue(seed, 400)
   const seedPending = sampled && debouncedSeed !== seed
 
   // Restriction sites the result must not contain. A standing lab preference, so it
@@ -158,6 +155,10 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
         </span>
       </div>
 
+      <div style={frameNote}>
+        <strong>Reading frame:</strong> {readingFrameLine(payload)}
+      </div>
+
       <div style={controls}>
         <label style={field} title="Expression host; its codon usage determines codon choice">
           <span style={lbl}>Host</span>
@@ -238,6 +239,12 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
           {r.usedSeed != null && ` · seed ${r.usedSeed}`}
           {strategy === 'top_cai' && ` · ${r.meanChoices.toFixed(2)} codons per amino acid on average`}
         </div>
+        {/* What the optimizer says of its own input, e.g. the bases at the end that do not form a whole codon and are carried through unchanged. */}
+        {r.warnings.map((text) => (
+          <div key={text} style={{ fontSize: 12, opacity: 0.75 }}>
+            {text}
+          </div>
+        ))}
 
         {/* Did the avoid list actually work? Say it either way — "I asked for no BsaI site" must not
             be answered by silence, and a site that CANNOT be removed (it sits in a fixed start codon,
@@ -282,6 +289,7 @@ const field: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 3 
 const lbl: CSSProperties = { fontSize: 11, opacity: 0.6 }
 const input: CSSProperties = { background: '#0e1116', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 4, color: '#e8ecf2', font: '13px system-ui', padding: '4px 6px' }
 const hint: CSSProperties = { margin: '0 12px 8px', fontSize: 12, opacity: 0.7, lineHeight: 1.4 }
+const frameNote: CSSProperties = { margin: '8px 12px 0', fontSize: 12, opacity: 0.85, lineHeight: 1.4 }
 const warn: CSSProperties = { margin: '0 12px 8px', padding: '8px 10px', background: '#3a2f1a', border: '1px solid #6b5320', borderRadius: 4, fontSize: 12, lineHeight: 1.4 }
 // Tighter top padding: the controls row sits directly under the header here.
 const body: CSSProperties = { ...toolBody, padding: '4px 12px 12px' }

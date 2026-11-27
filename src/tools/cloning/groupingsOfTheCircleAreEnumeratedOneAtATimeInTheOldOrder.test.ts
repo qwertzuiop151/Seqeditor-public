@@ -2,7 +2,7 @@
 // all 2^n of them were built as arrays before anything was planned, 2 GB for 20 parts and more than the heap of the window for 22; 31 parts gave none at all, because `1 << 31`
 // is negative).
 import { describe, expect, it } from 'vitest'
-import { groupingCount, groupings, groupingsInOrder } from './typeIISPlan'
+import { groupingCount, groupings, groupingsInOrder } from './groupings'
 
 // the order the planners were built on, written out plainly: every set of at least two junctions as a bit mask, the arcs between them with the arc of part 0 first,
 // fewest arcs first, then the shortest longest arc, then the mask

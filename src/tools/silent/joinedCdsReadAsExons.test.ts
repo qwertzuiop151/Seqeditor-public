@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { translate, AA_TO_CODONS } from '../codon/geneticCode'
 import { getAllEnzymeDefs } from '../../enzymes/enzymeData'
-import { applyProposals, findMotif, removeMotif, verifyProteinUnchanged } from './silentMutation'
+import { applyProposals, removeMotif, verifyProteinUnchanged } from './silentMutation'
+import { findMotif } from '../../enzymes/motifSearch'
 import {
   codingFramesForSelection,
   frameFeaturesOf,
@@ -16,7 +17,7 @@ import {
   toConstructBase,
   toConstructPosition,
   type FrameFeature,
-} from './readingFrame'
+} from '../../util/readingFrame'
 
 function mulberry(seed: number) {
   let a = seed >>> 0

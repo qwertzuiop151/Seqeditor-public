@@ -30,7 +30,7 @@ describe('the products table', () => {
     const [sizePx, sizeWeight, pairPx, pairWeight] = [Number(size![1]), Number(size![2]), Number(pair![1]), Number(pair![2])]
     expect(sizeWeight).toBeGreaterThanOrEqual(700)
     expect(pairWeight).toBeGreaterThanOrEqual(600)
-    expect(sizePx).toBeGreaterThan(pairPx) // "insbesondere Size"
+    expect(sizePx).toBeGreaterThan(pairPx) // the size is the figure that is read first
     expect(pairPx).toBeGreaterThan(13) // the table's own text size
     expect(panel).toMatch(/\{\{ \.\.\.td, \.\.\.productSize \}\}>\{a\.length\}/)
     expect(panel).toMatch(/\{\{ \.\.\.td, \.\.\.productPair \}\}>\{a\.fwdPrimer\} \+ \{a\.revPrimer\}/)

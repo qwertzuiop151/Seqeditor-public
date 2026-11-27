@@ -7,13 +7,15 @@
 // joins several molecules into a linear product hands it on under `outputId`; the tube that closes the circle has none.
 import { countSites } from '../goldengate/assemble'
 import { revComp } from '../../util/dna'
-import { circularCopies, findAll, sameCircle } from './cloningMath'
+import { circularCopies, sameCircle } from './cloningMath'
 import { intendedProduct, pcrProducts } from './pcrSim'
 import { digestLinear, endPairings, joinInOrder, mainPieces, type Piece } from './typeIISSim'
 import { describePair } from './overhangPairing'
-import { enzymeGeometry, type EnzymeGeometry, type TubeDesign } from './typeIISDesign'
+import { enzymeGeometry, type EnzymeGeometry } from './enzymeGeometry'
+import { type TubeDesign } from './typeIISDesign'
 import type { Tpl } from './primerDesign'
 import type { CloningPlan, DesignedPrimer, EnzymeReport, Junction, PartTemplate, StageInfo } from './cloningTypes'
+import { indicesOf } from '../../util/dna'
 
 export interface PreparedParts {
   /**
@@ -74,9 +76,9 @@ export interface TypeIISTube {
 }
 
 /** The enzymes of a Type IIS tube: one, or several that work in one pot. */
-export const tubeGeos = (t: TypeIISTube): EnzymeGeometry[] => t.geos ?? [t.geo]
+const tubeGeos = (t: TypeIISTube): EnzymeGeometry[] => t.geos ?? [t.geo]
 /** Their names for a sentence: "BsaI + SapI". */
-export const tubeEnzymeLabel = (t: TypeIISTube): string => tubeGeos(t).map((g) => g.name).join(' + ')
+const tubeEnzymeLabel = (t: TypeIISTube): string => tubeGeos(t).map((g) => g.name).join(' + ')
 
 export interface GibsonTube {
   kind: 'gibson'
@@ -112,7 +114,7 @@ const isArcProduct = (id: string) => id.startsWith('arc ')
 type Amplicon = CloningPlan['amplicons'][number]
 
 /** What a reaction amplifies from: a part (or the source it sits in) or the product of an earlier reaction. */
-export type TemplateMap = Map<string, { seq: string; circular: boolean }>
+type TemplateMap = Map<string, { seq: string; circular: boolean }>
 
 interface Context {
   templates: TemplateMap
@@ -237,7 +239,7 @@ function simulateGibson(tube: GibsonTube, ctx: Context): TubeOutput | null {
   // a joint whose bases occur elsewhere in the finished molecule can anneal there too (a wrong circle, a lost part)
   for (const j of joints) {
     const rc = revComp(j.text)
-    const copies = tube.closed ? circularCopies(seq, j.text) : findAll(seq, j.text).length + (rc === j.text ? 0 : findAll(seq, rc).length)
+    const copies = tube.closed ? circularCopies(seq, j.text) : indicesOf(seq, j.text).length + (rc === j.text ? 0 : indicesOf(seq, rc).length)
     if (copies > 1) ctx.problems.push(`${tube.label}: the overlap between ${j.between} (${j.text.length} nt) occurs ${copies} times in the joined molecule`)
   }
   // overlaps nobody designed: any other pair of fragments, either strand
@@ -281,25 +283,85 @@ function userIndexEndingAt(prepared: PreparedParts, pos: number): number | undef
   return undefined
 }
 
-export function buildPlanFromTubes(prepared: PreparedParts, tubes: PlannedTube[], reports: EnzymeReport[], warnings: string[]): CloningPlan {
-  const ordered = [...tubes].sort((a, b) => a.stage - b.stage)
+/**
+ * The names of the oligos that already exist (the lab's own, kept as they are): a number the planner makes up never repeats one of them. Before, an existing
+ * oligo named "Primer 3" and the third new oligo shared a name, so that a Tm gap, a binding length and a rename read the wrong one of the two.
+ */
+function namesOfExistingOligos(ordered: PlannedTube[]): Set<string> {
+  const taken = new Set<string>()
+  for (const tube of ordered) {
+    for (const [i, m] of moleculesOf(tube).entries()) {
+      if (tube.kind === 'gibson' && isArcProduct(m.id)) continue
+      for (const dir of ['forward', 'reverse'] as const) {
+        const kept = (primersOf(tube, i)[dir] as { existingName?: string }).existingName
+        if (kept) taken.add(kept)
+      }
+    }
+  }
+  return taken
+}
+
+/** The oligo of the molecule `m` (number `i` of the tube) in one direction as the plan lists it: its name, bases, what it is for, the rules it misses. */
+function designedPrimerOf(tube: PlannedTube, i: number, dir: 'forward' | 'reverse', m: GMolecule, name: string): DesignedPrimer {
+  const d = primersOf(tube, i)[dir]
+  // the enzyme whose site the tail really carries (a tail that is a Gibson overlap carries none)
+  const siteOf = tube.kind === 'typeIIS' && d.tail ? primerGeo(tube, i, dir) : undefined
+  const tailEnzyme = siteOf && d.tail.toUpperCase().includes(siteOf.site) ? siteOf.name : undefined
+  // a tail of a Type IIS tube is only an enzyme's tail where it holds the site: the outer primer of an arc that a later Gibson reaction joins carries the neighbouring arc's native bases (cc2-10)
+  const how = (d as { existing?: boolean }).existing ? 'existing oligo' : tube.kind === 'typeIIS' ? (d.tail ? (tailEnzyme ? primerEnzyme(tube, i, dir) : 'carries an overlap') : 'plain') : d.tail ? 'carries an overlap' : 'plain'
+  const relaxedTo = (d as { relaxedTo?: number }).relaxedTo
+  const notes = (d as { notes?: string[] }).notes ?? []
+  return {
+    name,
+    sequence: d.sequence,
+    direction: dir,
+    tail: d.tail,
+    annealing: d.annealing,
+    template: m.name,
+    stage: tube.stage,
+    purpose: `${m.name}, ${dir === 'forward' ? 'left' : 'right'} end (${how})`,
+    ...(tailEnzyme ? { enzyme: tailEnzyme } : {}),
+    ...((d as { carried?: number }).carried ? { carried: (d as { carried?: number }).carried } : {}),
+    annealingGc: d.annealingGc,
+    clampGc: d.clampGc,
+    tm: d.tm,
+    existing: (d as { existing?: boolean }).existing || undefined,
+    warning: [relaxedTo ? `its 3′ end also matches another site of the template (shared stretch up to ${relaxedTo} nt)` : '', ...notes].filter(Boolean).join('; ') || undefined,
+  }
+}
+
+/** The junctions a tube makes, numbered from `firstIndex` in the plan: the overhangs of a Type IIS tube, the overlaps of a Gibson tube (the notes of an overlap go to `warnings`). */
+function junctionsOfTube(prepared: PreparedParts, tube: PlannedTube, firstIndex: number, warnings: string[]): Junction[] {
+  const out: Junction[] = []
+  if (tube.kind === 'typeIIS') {
+    for (const j of tube.design.junctions) {
+      const left = tube.design.primers[j.after].molecule
+      const right = tube.design.primers[(j.after + 1) % tube.design.primers.length].molecule
+      out.push({ index: firstIndex + out.length, leftPart: left.name, rightPart: right.name, kind: 'overhang', sequence: j.window.seq, enzyme: j.geo.name, stage: tube.stage, start: j.window.start, gc: j.window.gc, where: j.window.where, afterPart: userIndexEndingAt(prepared, left.start + left.length), alternatives: j.alternatives })
+    }
+  } else {
+    for (const [i, j] of tube.junctions.entries()) {
+      const left = tube.molecules[i]
+      const right = tube.molecules[(i + 1) % tube.molecules.length]
+      const where = j.carrier === 'left' ? `last ${j.length} bases of ${left.name}, carried by the forward primer of ${right.name}` : `first ${j.length} bases of ${right.name}, carried by the reverse primer of ${left.name}`
+      for (const note of j.notes ?? []) warnings.push(`Junction ${left.name} | ${right.name}: ${note}`)
+      out.push({ index: firstIndex + out.length, leftPart: left.name, rightPart: right.name, kind: 'overlap', sequence: j.sequence, stage: tube.stage, start: j.start, gc: j.gc, where, afterPart: userIndexEndingAt(prepared, left.start + left.length) })
+    }
+  }
+  return out
+}
+
+/**
+ * The oligos of the tubes, in one series of numbers, the steps and the junctions, in the order of the stages. `names` holds the name each oligo of each reaction got ("Tube A:0:forward"),
+ * for the messages of the simulation; `warnings` takes the notes of the junctions.
+ */
+function describeTubes(prepared: PreparedParts, ordered: PlannedTube[], warnings: string[]): { primers: DesignedPrimer[]; names: Map<string, string>; junctions: Junction[]; stages: StageInfo[] } {
   const primers: DesignedPrimer[] = []
   const names = new Map<string, string>()
   const junctions: Junction[] = []
   const stages: StageInfo[] = []
   let counter = 0
-  // The names of the oligos that already exist (the lab's own, kept as they are): a number the planner makes up never repeats one of them. Before, an existing
-  // oligo named "Primer 3" and the third new oligo shared a name, so that a Tm gap, a binding length and a rename read the wrong one of the two.
-  const takenNames = new Set<string>()
-  for (const tube of ordered) {
-    for (const [i, m] of moleculesOf(tube).entries()) {
-      if (tube.kind === 'gibson' && isArcProduct(m.id)) continue
-      for (const dir of ['forward', 'reverse'] as const) {
-        const kept = ((dir === 'forward' ? primersOf(tube, i).forward : primersOf(tube, i).reverse) as { existingName?: string }).existingName
-        if (kept) takenNames.add(kept)
-      }
-    }
-  }
+  const takenNames = namesOfExistingOligos(ordered)
   for (const tube of ordered) {
     let info = stages.find((s) => s.stage === tube.stage)
     if (!info) {
@@ -311,38 +373,13 @@ export function buildPlanFromTubes(prepared: PreparedParts, tubes: PlannedTube[]
     for (const [i, m] of mols.entries()) {
       if (tube.kind === 'gibson' && isArcProduct(m.id)) continue
       for (const dir of ['forward', 'reverse'] as const) {
-        const d = dir === 'forward' ? primersOf(tube, i).forward : primersOf(tube, i).reverse
-        const kept = (d as { existingName?: string }).existingName
-        let name = kept
+        let name = (primersOf(tube, i)[dir] as { existingName?: string }).existingName
         while (!name) {
           const made = `Primer ${++counter}`
           if (!takenNames.has(made)) name = made
         }
         names.set(`${tube.label}:${i}:${dir}`, name)
-        // the enzyme whose site the tail really carries (a tail that is a Gibson overlap carries none)
-        const siteOf = tube.kind === 'typeIIS' && d.tail ? primerGeo(tube, i, dir) : undefined
-        const tailEnzyme = siteOf && d.tail.toUpperCase().includes(siteOf.site) ? siteOf.name : undefined
-        // a tail of a Type IIS tube is only an enzyme's tail where it holds the site: the outer primer of an arc that a later Gibson reaction joins carries the neighbouring arc's native bases (cc2-10)
-        const how = (d as { existing?: boolean }).existing ? 'existing oligo' : tube.kind === 'typeIIS' ? (d.tail ? (tailEnzyme ? primerEnzyme(tube, i, dir) : 'carries an overlap') : 'plain') : d.tail ? 'carries an overlap' : 'plain'
-        const relaxedTo = (d as { relaxedTo?: number }).relaxedTo
-        const notes = (d as { notes?: string[] }).notes ?? []
-        primers.push({
-          name,
-          sequence: d.sequence,
-          direction: dir,
-          tail: d.tail,
-          annealing: d.annealing,
-          template: m.name,
-          stage: tube.stage,
-          purpose: `${m.name}, ${dir === 'forward' ? 'left' : 'right'} end (${how})`,
-          ...(tailEnzyme ? { enzyme: tailEnzyme } : {}),
-          ...((d as { carried?: number }).carried ? { carried: (d as { carried?: number }).carried } : {}),
-          annealingGc: d.annealingGc,
-          clampGc: d.clampGc,
-          tm: d.tm,
-          existing: (d as { existing?: boolean }).existing || undefined,
-          warning: [relaxedTo ? `its 3′ end also matches another site of the template (shared stretch up to ${relaxedTo} nt)` : '', ...notes].filter(Boolean).join('; ') || undefined,
-        })
+        primers.push(designedPrimerOf(tube, i, dir, m, name))
       }
       lines.push(`${m.name}: ${names.get(`${tube.label}:${i}:forward`)} + ${names.get(`${tube.label}:${i}:reverse`)}`)
     }
@@ -352,23 +389,13 @@ export function buildPlanFromTubes(prepared: PreparedParts, tubes: PlannedTube[]
       name: `${tube.label}: ${tube.kind === 'typeIIS' ? tubeEnzymeLabel(tube) : 'Gibson'}`,
       text: tube.kind === 'typeIIS' ? `digest and ligate ${joinedNames}${tube.closed ? ' into the circle' : ' (one linear product)'}` : `assemble ${joinedNames}${tube.closed ? ' into the circle' : ' (one linear product)'}`,
     })
-    if (tube.kind === 'typeIIS') {
-      for (const j of tube.design.junctions) {
-        const left = tube.design.primers[j.after].molecule
-        const right = tube.design.primers[(j.after + 1) % tube.design.primers.length].molecule
-        junctions.push({ index: junctions.length, leftPart: left.name, rightPart: right.name, kind: 'overhang', sequence: j.window.seq, enzyme: j.geo.name, stage: tube.stage, start: j.window.start, gc: j.window.gc, where: j.window.where, afterPart: userIndexEndingAt(prepared, left.start + left.length), alternatives: j.alternatives })
-      }
-    } else {
-      for (const [i, j] of tube.junctions.entries()) {
-        const left = tube.molecules[i]
-        const right = tube.molecules[(i + 1) % tube.molecules.length]
-        const where = j.carrier === 'left' ? `last ${j.length} bases of ${left.name}, carried by the forward primer of ${right.name}` : `first ${j.length} bases of ${right.name}, carried by the reverse primer of ${left.name}`
-        for (const note of j.notes ?? []) warnings.push(`Junction ${left.name} | ${right.name}: ${note}`)
-        junctions.push({ index: junctions.length, leftPart: left.name, rightPart: right.name, kind: 'overlap', sequence: j.sequence, stage: tube.stage, start: j.start, gc: j.gc, where, afterPart: userIndexEndingAt(prepared, left.start + left.length) })
-      }
-    }
+    junctions.push(...junctionsOfTube(prepared, tube, junctions.length, warnings))
   }
+  return { primers, names, junctions, stages }
+}
 
+/** Every reaction of the plan simulated on the sequence, in the order of the stages: what each one makes (a linear product a later reaction works on, or the finished circle) and what the simulation found. */
+function simulateTubes(prepared: PreparedParts, ordered: PlannedTube[], names: Map<string, string>): { ctx: Context; products: CloningPlan['products']; circle: string | null } {
   const ctx: Context = {
     templates: partTemplates(prepared),
     problems: [],
@@ -384,6 +411,11 @@ export function buildPlanFromTubes(prepared: PreparedParts, tubes: PlannedTube[]
     if (tube.outputId) ctx.templates.set(tube.outputId, { seq: out.sequence, circular: false })
     else circle = out.sequence
   }
+  return { ctx, products, circle }
+}
+
+/** How many sites of each Type IIS enzyme of the plan the finished circle holds (none are counted where no circle came out). */
+function sitesInProductOf(circle: string | null, tubes: PlannedTube[]): Record<string, number> {
   const enzymeNames = [...new Set(tubes.flatMap((t) => (t.kind === 'typeIIS' ? tubeGeos(t).map((g) => g.name) : [])))]
   const sitesInProduct: Record<string, number> = {}
   if (circle) {
@@ -392,6 +424,14 @@ export function buildPlanFromTubes(prepared: PreparedParts, tubes: PlannedTube[]
       if (e) sitesInProduct[name] = countSites(circle, true, e)
     }
   }
+  return sitesInProduct
+}
+
+export function buildPlanFromTubes(prepared: PreparedParts, tubes: PlannedTube[], reports: EnzymeReport[], warnings: string[]): CloningPlan {
+  const ordered = [...tubes].sort((a, b) => a.stage - b.stage)
+  const { primers, names, junctions, stages } = describeTubes(prepared, ordered, warnings)
+  const { ctx, products, circle } = simulateTubes(prepared, ordered, names)
+  const sitesInProduct = sitesInProductOf(circle, tubes)
   const equals = !!circle && sameCircle(circle, prepared.target)
   if (circle && !equals) ctx.problems.push(`the simulated product (${circle.length} bp) is not the intended construct (${prepared.target.length} bp)`)
   if (!circle && !ctx.problems.length) ctx.problems.push('no finished molecule came out of the simulation')

@@ -8,46 +8,65 @@
 //
 // The list is the shared enzyme chooser (enzymes/EnzymeCombobox.tsx, also the one of the Golden Gate system editor): the enzyme manager's own rows,
 // same CSS, same kit annotation, same match on name or recognition site.
-import { useMemo } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { getAllEnzymeDefs } from '../../enzymes/enzymeData'
 import { getCustomEnzymes } from '../../enzymes/enzymeStorage'
-import EnzymeCombobox from '../../enzymes/EnzymeCombobox'
-import { readJSON, writeJSON } from '../../util/localStore'
-import { enzymeGeometry } from './typeIISDesign'
-import { candidateNames, choiceFromList, offeredEnzymes, restoreChoice, type EnzymeChoiceValue } from './enzymeChoiceModel'
+import EnzymeCombobox, { type EnzymeOption } from '../../enzymes/EnzymeCombobox'
+import { useEnzymeDefs } from '../../enzymes/useEnzymeUniverse'
+import { readJSON } from '../../util/localStore'
+import { storedKey } from '../../util/storedKey'
+import { enzymeGeometry } from './enzymeGeometry'
+import { choiceFromList, offeredEnzymes, restoreChoice, type EnzymeChoiceValue } from './enzymeChoiceModel'
 
 // v3: a choice is a RESTRICTION or nothing (null = every candidate). v2 held the full candidate list that new installations were given.
 const STORE_KEY = 'seqeditor.customCloning.enzymes.v3'
+const store = storedKey(STORE_KEY)
 
-/** The rows of the chooser: the enzymes the planners can use, one per enzyme, sorted. */
-export const offered = () =>
+/** The rows of the chooser for these enzyme definitions: the enzymes the planners can use, one per enzyme, sorted. */
+const rowsOf = (defs: readonly { name: string; site?: string }[]): EnzymeOption[] =>
   offeredEnzymes(
-    getAllEnzymeDefs(getCustomEnzymes())
+    defs
       .filter((e) => enzymeGeometry(e.name) !== null)
       .map((e) => ({ name: e.name, site: e.site })),
   )
 
-/** What an unrestricted choice stands for, in the order the planners try it (an overhang that holds: not EcoPI, 2 nt). */
-export const allCandidateEnzymes = (): string[] => candidateNames(offered())
+/** The rows of the chooser as the enzyme set of the app is now, for whoever reads them once. */
+export const offered = (): EnzymeOption[] => rowsOf(getAllEnzymeDefs(getCustomEnzymes()))
 
-/** The remembered restriction, or null (every candidate). */
-export const loadEnzymeChoice = (): EnzymeChoiceValue => restoreChoice(readJSON<unknown>(STORE_KEY, null), offered())
+/**
+ * The rows of the chooser as the window reads them: read again whenever the enzyme set of the app changes, so that an enzyme the user makes or takes away in the enzyme manager while the window
+ * is open is offered, or gone, at once (the rule of every view that draws from the enzyme set: subscribe, never read once; enzymes/useEnzymeUniverse.ts).
+ */
+export function useOfferedEnzymes(): EnzymeOption[] {
+  const defs = useEnzymeDefs()
+  return useMemo(() => rowsOf(defs), [defs])
+}
 
-export const saveEnzymeChoice = (choice: EnzymeChoiceValue) => writeJSON(STORE_KEY, choice)
+/**
+ * The restriction as the window holds it: the stored one (a name the rows no longer offer is dropped from it), read again whenever the store changes (a second window of the app changes it too) or
+ * the rows do, and the way to change it. The store is the one place the choice lives; the window keeps no copy of it in state.
+ */
+export function useEnzymeChoice(options: readonly EnzymeOption[]): [EnzymeChoiceValue, (choice: EnzymeChoiceValue) => void] {
+  const stored = useSyncExternalStore(store.subscribe, store.read)
+  // `stored` is what makes the choice stale: the choice itself is read from the store, the text only says when
+  return [useMemo(() => restoreChoice(readJSON<unknown>(STORE_KEY, null), options), [stored, options]), (choice) => store.write(JSON.stringify(choice))]
+}
 
 export default function EnzymeChoice({
   value,
+  options,
   candidates,
   onChange,
   title,
 }: {
   value: EnzymeChoiceValue
+  /** The rows to choose from (`useOfferedEnzymes`). */
+  options: EnzymeOption[]
   /** What "All" stands for: shown as the count and listed on hover. */
   candidates: string[]
   onChange: (next: EnzymeChoiceValue) => void
   title?: string
 }) {
-  const options = useMemo(offered, [])
   const restricted = value !== null
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

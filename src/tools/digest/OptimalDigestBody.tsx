@@ -14,6 +14,7 @@ import VirtualGel, { type GelLane } from './VirtualGel'
 import { bandsLargestFirst } from './gelModel'
 import { MethylationBadges } from '../../enzymes/MethylationBadge'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
+import { keyActivate } from '../../util/keyActivate'
 import { toolBody, toolTable, toolTh, toolTd } from '../toolWindowStyles'
 
 /** The plan for one construct, or null while its cut sites are still being read in the background
@@ -107,7 +108,7 @@ export default function OptimalDigestBody({
               onClick={() => setSel(i === selIdx ? null : i)}
               tabIndex={0}
               aria-selected={i === selIdx}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(i === selIdx ? null : i) } }}
+              onKeyDown={keyActivate(() => setSel(i === selIdx ? null : i))}
               title={i === selIdx ? 'Show all combinations' : 'Show this combination alone'}
               style={{ cursor: 'pointer', background: i === selIdx ? 'rgba(74,144,217,0.28)' : 'transparent' }}
             >

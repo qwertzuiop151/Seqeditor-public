@@ -9,6 +9,7 @@ import { readJSON, writeJSON } from '../../util/localStore'
 import { revComp } from '../../util/dna'
 import type { PartTemplate } from './cloningTypes'
 import { reversedAnnotations, type PartAnnotation } from './partAnnotations'
+import { mod } from '../../util/circular'
 
 export interface AssemblyPart {
   id: string
@@ -115,6 +116,16 @@ function save(next: AssemblyPart[]) {
 
 export const getAssemblyParts = (): AssemblyPart[] => load()
 
+/**
+ * Tell `onChange` whenever the list changes in this page (every write of it says so by ASSEMBLY_PARTS_CHANGED_EVENT); returns the way to stop. With `getAssemblyParts` this is the way for
+ * a view to read the list as it is, without a copy of its own: `useSyncExternalStore(subscribeAssemblyParts, getAssemblyParts)`. Every write replaces the list, so the list read is a new
+ * array exactly when something changed.
+ */
+export function subscribeAssemblyParts(onChange: () => void): () => void {
+  window.addEventListener(ASSEMBLY_PARTS_CHANGED_EVENT, onChange)
+  return () => window.removeEventListener(ASSEMBLY_PARTS_CHANGED_EVENT, onChange)
+}
+
 /** A name no other part of the list has: "Name", "Name (2)", ... */
 export function uniqueName(name: string, taken: readonly string[]): string {
   const base = name.trim() || 'Part'
@@ -159,7 +170,7 @@ export function reversedPart(p: AssemblyPart): AssemblyPart {
   const len = p.sequence.length
   const t = p.template
   const template = t
-    ? { ...t, sequence: revComp(t.sequence), start: t.circular ? (((t.sequence.length - t.start - len) % t.sequence.length) + t.sequence.length) % t.sequence.length : t.sequence.length - t.start - len }
+    ? { ...t, sequence: revComp(t.sequence), start: t.circular ? mod(t.sequence.length - t.start - len, t.sequence.length) : t.sequence.length - t.start - len }
     : undefined
   return { ...p, sequence: revComp(p.sequence), template, reversed: p.reversed ? undefined : true, annotations: p.annotations ? reversedAnnotations(p.annotations, len) : undefined }
 }

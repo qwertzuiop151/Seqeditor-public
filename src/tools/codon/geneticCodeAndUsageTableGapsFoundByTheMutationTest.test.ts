@@ -2,7 +2,7 @@
 // noticed (the id of dev/whole-app-review/stage2/package6/mutation-test/mutations-codon-core.mjs) and fails against it.
 import { describe, expect, it } from 'vitest'
 import { splitCodons, translate } from './geneticCode'
-import { cai, loadTableTsv, makeUsageTable, weights } from './usageTable'
+import { cai, makeUsageTable, weights } from './usageTable'
 
 describe('cod-60: a trailing one or two bases are no codon', () => {
   it('splitCodons keeps them as the remainder, translate ignores them', () => {
@@ -39,17 +39,6 @@ describe('cod-64: an amino acid that the table has no counts for is neutral, one
     expect(w.GCG).toBe(t.weightFloor)
     expect(w.GCT).toBe(1)
     expect(w.GCC).toBeCloseTo(0.5, 12)
-  })
-})
-
-describe('cod-65: a table in text form has the count in its third column', () => {
-  it('"codon, amino acid, count" per line; a comment, the header and a line without a number are left out; RNA spelling is read as DNA', () => {
-    const text = ['# usage of a species', 'codon\taa\tcount', 'GCT\tA\t42', 'GCU\tA\t8', 'GCC\tA\tabc', 'TTT\tF\t7'].join('\n')
-    const t = loadTableTsv(text, 11)
-    expect(t.counts.GCT).toBe(8) // GCU is the same codon, the later line wins
-    expect(t.counts.GCC).toBe(0)
-    expect(t.counts.TTT).toBe(7)
-    expect(t.provenance.source).toBe('custom TSV')
   })
 })
 

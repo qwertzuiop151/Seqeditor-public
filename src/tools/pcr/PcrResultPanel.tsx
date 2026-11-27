@@ -3,10 +3,9 @@
 // primers (the chosen pair), where it replaced a gel over all pairs (03.11.2026: better a PCR check for the chosen PCR,
 // which integrates the PCR check module into this one completely). It renders its parts one below the other; the host gives them the column.
 import { useMemo, type CSSProperties } from 'react'
-import type { BindingSite, PcrResult } from './inSilicoPcr'
-import { productsDrawn } from './pcrWorkbench'
+import { primerFloor, type BindingSite, type PcrResult } from './inSilicoPcr'
+import { crossedProductNotes, productsDrawn, productsDrawnNote } from './pcrWorkbench'
 import VirtualGel from '../digest/VirtualGel'
-import { formatNumber } from '../../util/formatNumber'
 
 export default function PcrResultPanel({ result }: { result: PcrResult }) {
   // NO product is labelled "off-target" (2026-10-11: the decision what is
@@ -35,6 +34,9 @@ export default function PcrResultPanel({ result }: { result: PcrResult }) {
   )
 
 
+  const drawnNote = productsDrawnNote(drawn.length, total)
+  const crossedNotes = useMemo(() => crossedProductNotes(drawn), [drawn])
+
   const posLabel = (s: BindingSite) => `${s.pos3}${s.strand === 1 ? ' (fwd)' : ' (rev)'}`
 
   return (
@@ -42,21 +44,25 @@ export default function PcrResultPanel({ result }: { result: PcrResult }) {
       {/* Degenerate primers are SKIPPED, and said so — the 3'-anchored search is exact, and the
           previous code deleted the ambiguous base, shortening the primer and every amplicon
           size computed from it. */}
-      {result.degeneratePrimers.length > 0 && (
+      {result.degeneratePrimers.length > 0 && <div style={warn}>Not analysed (degenerate bases): {namesOf(result.degeneratePrimers)}</div>}
+      {result.shortPrimers.length > 0 && (
         <div style={warn}>
-          Not analysed (degenerate bases):{' '}
-          {result.degeneratePrimers.slice(0, 8).join(', ')}{result.degeneratePrimers.length > 8 ? ', …' : ''}
+          Not analysed (shorter than {primerFloor(result.k)} nt): {namesOf(result.shortPrimers)}
         </div>
       )}
 
       {lanes.length > 0 && <VirtualGel lanes={lanes} seqLen={result.templateLen} />}
 
       <div>
-        <div style={sub} title={drawn.length < total ? `The ${formatNumber(drawn.length)} shortest of the ${formatNumber(total)} products are drawn.` : undefined}>
-          Products {result.amplicons.length ? `(${result.amplicons.length})` : ''}
-        </div>
+        <div style={sub}>Products {result.amplicons.length ? `(${result.amplicons.length})` : ''}</div>
+        {drawnNote && <div style={note}>{drawnNote}</div>}
+        {crossedNotes.map((text) => (
+          <div key={text} style={note}>
+            {text}
+          </div>
+        ))}
         {result.amplicons.length === 0 ? (
-          <div style={{ opacity: 0.6, fontSize: 12 }}>No product: no convergent primer pair.</div>
+          <div style={note}>No product: no convergent primer pair.</div>
         ) : (
           <table style={table}>
             <thead>
@@ -77,7 +83,7 @@ export default function PcrResultPanel({ result }: { result: PcrResult }) {
       <div>
         <div style={sub}>Binding sites {result.sites.length ? `(${result.sites.length})` : ''}</div>
         {result.sites.length === 0 ? (
-          <div style={{ opacity: 0.6, fontSize: 12 }}>No binding sites.</div>
+          <div style={note}>No binding sites.</div>
         ) : (
           <table style={table}>
             <thead>
@@ -103,6 +109,10 @@ export default function PcrResultPanel({ result }: { result: PcrResult }) {
   )
 }
 
+/** The names of primers that were not analysed, as many as fit a line. */
+const namesOf = (names: readonly string[]) => names.slice(0, 8).join(', ') + (names.length > 8 ? ', …' : '')
+
+const note: CSSProperties = { opacity: 0.6, fontSize: 12 }
 const warn: CSSProperties = { background: 'rgba(232,163,61,0.12)', border: '1px solid rgba(232,163,61,0.4)', color: '#f0c987', borderRadius: 4, padding: '8px 10px', fontSize: 12.5, lineHeight: 1.4 }
 const sub: CSSProperties = { fontSize: 12, fontWeight: 600, opacity: 0.7, marginBottom: 6 }
 const table: CSSProperties = { borderCollapse: 'collapse', width: '100%', fontSize: 13 }

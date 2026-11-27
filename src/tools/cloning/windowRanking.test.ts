@@ -4,8 +4,9 @@
 // primers of a junction each carry bases of the other part.
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_RULES, type CloningPart } from './cloningTypes'
-import { enzymeGeometry, junctionCandidates } from './typeIISDesign'
-import { partTpl, prepareParts } from './typeIISPlan'
+import { enzymeGeometry } from './enzymeGeometry'
+import { junctionCandidates } from './typeIISWindows'
+import { partTpl, prepareParts } from './prepareParts'
 import { planCloning } from './planCloning'
 import { isFailure } from './cloningTypes'
 import { ALL_SITES, randomDna } from './cloningTestSequences'

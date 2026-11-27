@@ -19,6 +19,7 @@ describe('the PCR window states products, not verdicts', () => {
       expect(code, f).not.toMatch(/off-target/i)
       expect(code, f).not.toMatch(/dominat/i)
       expect(code, f).not.toMatch(/OffTarget/)
+      expect(code, f).not.toMatch(/intended/i) // the third word a project rule names; the sentences the panel PRINTS are read in thePcrResultDrawsTheGelAndTheTablesFromTheSameProductsAndPassesNoJudgement.test.ts
     }
     expect(codeOf('PcrResultPanel.tsx')).toMatch(/Binding sites/) // the table this guard exists for is in the panel now
   })

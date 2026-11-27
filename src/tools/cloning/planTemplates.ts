@@ -2,7 +2,7 @@
 // earlier reaction for a later one. The window needs them to hand a PCR to the PCR check; the dev oracle export needs them to re-run
 // every PCR with an independent implementation.
 import { partTemplates } from './planTubes'
-import { prepareParts } from './typeIISPlan'
+import { prepareParts } from './prepareParts'
 import type { CloningPart, CloningPlan } from './cloningTypes'
 
 export interface PlanTemplate {

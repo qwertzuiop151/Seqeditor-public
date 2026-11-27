@@ -46,9 +46,11 @@ export interface Amplicon {
   revSite: BindingSite
   /** Product size in bp (includes both primers' full length, i.e. any 5' flaps). */
   length: number
+  /** The product of two primers whose 3' ends have crossed: the union of the two primers (`crossedAmpliconLength`), not the stretch of the template between a forward and a reverse primer. */
+  crossed: boolean
 }
 
-export interface PcrOptions {
+interface PcrOptions {
   /** Exact 3'-terminal match length. Default 12; expose 10-15. */
   k?: number
   /** Drop enumerated products longer than this (bp). Default: no cap. */
@@ -62,6 +64,9 @@ export interface PcrOptions {
  * (review finding pcr1-10). A caller that asks for a smaller `k` itself (a test on a 20 bp template) is not held to it.
  */
 export const MATCH_K_MIN = 10
+
+/** The length below which a primer is not placed for an exact 3' match of `k`: `MATCH_K_MIN`, or `k` where that is smaller. */
+export const primerFloor = (k: number): number => Math.min(k, MATCH_K_MIN)
 
 export interface PcrResult {
   k: number
@@ -87,14 +92,8 @@ export interface PcrResult {
 // 2026-07-25 review). `cleanBases` never changes length silently; ambiguity is rejected explicitly
 // below, because this matcher is exact. SCOPE (2026-07-25): degenerate primers are not
 // used here, so that rejection is the intended final behaviour, not a missing feature.
-import { cleanBases, isPureAcgt, revComp } from '../../util/dna'
-
-/** Uppercase, RNA->DNA, strip whitespace/digits/punctuation. LETTERS are preserved. */
-export function normalizeSeq(s: string): string {
-  return cleanBases(s)
-}
-
-export const reverseComplement = revComp
+import { cleanBases, indicesOf, isPureAcgt, revComp } from '../../util/dna'
+import { mod } from '../../util/circular'
 
 /**
  * The primers with names that tell them apart. A PCR result is keyed by NAME (a row of the binding-site table, the pair a product is labelled with), so two
@@ -109,7 +108,7 @@ export function uniquePrimerNames(primers: readonly PcrPrimer[]): PcrPrimer[] {
   const held = new Set<string>() // names that a primer of the result carries
   const assigned = new Map<string, string>() // `${name}\0${sequence}` -> the name that primer carries in the result
   return primers.map((p) => {
-    const key = `${p.name}\0${normalizeSeq(p.sequence)}`
+    const key = `${p.name}\0${cleanBases(p.sequence)}`
     const known = assigned.get(key)
     if (known !== undefined) return known === p.name ? p : { ...p, name: known }
     let name = p.name
@@ -125,18 +124,6 @@ export function uniquePrimerNames(primers: readonly PcrPrimer[]): PcrPrimer[] {
   })
 }
 
-/** All start indices of `needle` in `hay` (overlapping matches). */
-function indicesOf(hay: string, needle: string): number[] {
-  const res: number[] = []
-  if (!needle) return res
-  let i = hay.indexOf(needle)
-  while (i !== -1) {
-    res.push(i)
-    i = hay.indexOf(needle, i + 1)
-  }
-  return res
-}
-
 /**
  * Every 3'-anchored binding site of one primer on both strands. The 3'-terminal `k` nt must match
  * exactly; sites are reported by the 1-based top-strand position of the primer's 3' base.
@@ -150,9 +137,9 @@ export function findBindingSites(
   primer: PcrPrimer,
   k = 12,
 ): BindingSite[] {
-  const seq = normalizeSeq(template)
+  const seq = cleanBases(template)
   const N = seq.length
-  const p = normalizeSeq(primer.sequence)
+  const p = cleanBases(primer.sequence)
   const kk = Math.min(k, p.length)
   if (N === 0 || kk === 0) return []
   // An ambiguous base cannot be placed by an exact 3'-anchored search. Report no site rather than
@@ -160,8 +147,8 @@ export function findBindingSites(
   if (!isPureAcgt(p)) return []
 
   const t = p.slice(p.length - kk) // 3'-terminal window
-  const tRc = reverseComplement(t)
-  // Wrap by (kk-1) so an origin-spanning window is matched exactly once (starts filtered to < N).
+  const tRc = revComp(t)
+  // Wrap by (kk-1) so an origin-spanning window is matched exactly once: the copy is N + kk - 1 long (N linear), so no window of kk starts at N or later.
   const hay = circular ? seq + seq.slice(0, Math.max(0, kk - 1)) : seq
 
   const sites: BindingSite[] = []
@@ -173,14 +160,8 @@ export function findBindingSites(
     sites.push({ primer: primer.name, pos3, strand, primerLen: p.length })
   }
 
-  for (const m of indicesOf(hay, t)) {
-    if (m >= N) continue
-    push(((m + kk - 1) % N) + 1, 1) // forward: 3' base at right edge of the match
-  }
-  for (const m of indicesOf(hay, tRc)) {
-    if (m >= N) continue
-    push((m % N) + 1, -1) // reverse: 3' base at left edge of the rc-match
-  }
+  for (const m of indicesOf(hay, t)) push(((m + kk - 1) % N) + 1, 1) // forward: 3' base at right edge of the match
+  for (const m of indicesOf(hay, tRc)) push((m % N) + 1, -1) // reverse: 3' base at left edge of the rc-match
   sites.sort((a, b) => a.pos3 - b.pos3 || a.strand - b.strand)
   return sites
 }
@@ -192,7 +173,7 @@ export function findBindingSites(
  * what two primers whose 3' ends crossed make is `crossedAmpliconLength`).
  */
 export function ampliconLength(a: number, b: number, fwdLen: number, revLen: number, templateLen: number, circular: boolean): number | null {
-  const arc = circular ? (((b - a) % templateLen) + templateLen) % templateLen : b - a
+  const arc = circular ? mod(b - a, templateLen) : b - a
   if (!circular && arc < 0) return null
   return fwdLen + revLen - 1 + arc
 }
@@ -210,7 +191,7 @@ export function ampliconLength(a: number, b: number, fwdLen: number, revLen: num
  * `fwd` and `rev` are the cleaned 5'->3' primer sequences; k is the exact 3' match of the PCR.
  */
 export function crossedAmpliconLength(a: number, b: number, fwd: string, rev: string, k: number, templateLen: number, circular: boolean): number | null {
-  const d = circular ? (((a - b) % templateLen) + templateLen) % templateLen : a - b
+  const d = circular ? mod(a - b, templateLen) : a - b
   if (d < 1 || d > Math.min(fwd.length, rev.length) - 2) return null
   const revTop = revComp(rev) // the reverse primer on the top strand: its first base lies at position b
   const kFwd = Math.min(k, fwd.length)
@@ -241,7 +222,7 @@ export function inSilicoPcr(
   primers: PcrPrimer[],
   opts: PcrOptions = {},
 ): PcrResult {
-  const seq = normalizeSeq(template)
+  const seq = cleanBases(template)
   const N = seq.length
   const k = Math.max(1, opts.k ?? 12)
 
@@ -249,10 +230,10 @@ export function inSilicoPcr(
   const siteCountByPrimer: Record<string, number> = {}
   const degeneratePrimers: string[] = []
   const shortPrimers: string[] = []
-  const floor = Math.min(k, MATCH_K_MIN)
+  const floor = primerFloor(k)
   const basesOf = new Map<string, string>() // name -> cleaned 5'->3' sequence of every primer that was searched (the names are unique here)
   for (const p of uniquePrimerNames(primers)) {
-    const clean = normalizeSeq(p.sequence)
+    const clean = cleanBases(p.sequence)
     if (!isPureAcgt(clean)) {
       degeneratePrimers.push(p.name)
       continue
@@ -272,14 +253,14 @@ export function inSilicoPcr(
   const amplicons: Amplicon[] = []
   for (const f of fwd) {
     for (const r of rev) {
-      const lengths: number[] = []
+      const products: { length: number; crossed: boolean }[] = []
       const downstream = ampliconLength(f.pos3, r.pos3, f.primerLen, r.primerLen, N, circular)
-      if (downstream !== null) lengths.push(downstream) // linear: the reverse site has to lie downstream of the forward one
-      const crossed = crossedAmpliconLength(f.pos3, r.pos3, basesOf.get(f.primer)!, basesOf.get(r.primer)!, k, N, circular)
-      if (crossed !== null) lengths.push(crossed)
-      for (const length of lengths) {
+      if (downstream !== null) products.push({ length: downstream, crossed: false }) // linear: the reverse site has to lie downstream of the forward one
+      const union = crossedAmpliconLength(f.pos3, r.pos3, basesOf.get(f.primer)!, basesOf.get(r.primer)!, k, N, circular)
+      if (union !== null) products.push({ length: union, crossed: true })
+      for (const { length, crossed } of products) {
         if (opts.maxProductLen != null && length > opts.maxProductLen) continue
-        amplicons.push({ fwdPrimer: f.primer, revPrimer: r.primer, fwdSite: f, revSite: r, length })
+        amplicons.push({ fwdPrimer: f.primer, revPrimer: r.primer, fwdSite: f, revSite: r, length, crossed })
       }
     }
   }

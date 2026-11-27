@@ -13,9 +13,10 @@
 // rule it misses (`notes`).
 import { primerTm } from '../../seqview/primerTm'
 import { revComp } from '../../util/dna'
-import { gcOf, mod } from './cloningMath'
 import { siteCount } from './pcrSim'
 import type { CloningRules } from './cloningTypes'
+import { mod } from '../../util/circular'
+import { gcCount } from '../../util/dna'
 
 /**
  * What a primer anneals to: the molecule the PCR runs on, which is the part itself or a larger molecule that carries it (the
@@ -35,6 +36,28 @@ export interface Tpl {
   lo?: number
   hi?: number
 }
+
+/**
+ * Where a template position lies relative to the part: 0 is the part's first base, the part runs to length - 1. On a circular template the rest of the circle is shared half and half
+ * before and behind the part, so a part longer than half the template does not wrap onto its own start. Read by the oligos of the lab's tables that are matched at a part's ends
+ * (existingOligos.ts) and by the use of such an oligo as a primer (`fixedAnnealing`): one definition of the place an oligo's footprint lies in.
+ */
+export function positionInPart(t: Pick<Tpl, 'seq' | 'circular' | 'offset' | 'length'>): (x: number) => number {
+  return (x) => (t.circular ? positionOnCircle(x, t.offset, t.length, t.seq.length) : x - t.offset)
+}
+
+/**
+ * Where the position `x` of a circle of `size` bases lies relative to a stretch of it that starts at `start` and is `length` long: 0 is the first base of the stretch, the stretch runs to
+ * length - 1, the bases behind it are length, length + 1 ..., the ones before it -1, -2 ... The rest of the circle is shared half and half between behind and before, so that a long stretch
+ * does not wrap onto its own start. The design of the windows of a junction (typeIISPrimers.ts) reads a molecule of the construct the same way.
+ */
+export function positionOnCircle(x: number, start: number, length: number, size: number): number {
+  const r = mod(x - start, size)
+  return r > length + Math.floor((size - length) / 2) ? r - size : r
+}
+
+/** How far from the part's end the footprint of an existing oligo may lie (a cassette whose template carries a bit of the neighbour). */
+export const OLIGO_REACH = 300
 
 /** A part that is its own template. */
 export const plainTpl = (s: string): Tpl => ({ seq: s, circular: false, offset: 0, length: s.length })
@@ -63,7 +86,7 @@ export interface AnnealingChoice {
   notes?: string[]
 }
 
-export type AnnealingResult = { ok: true; choice: AnnealingChoice } | { ok: false; reason: string }
+type AnnealingResult = { ok: true; choice: AnnealingChoice } | { ok: false; reason: string }
 
 /**
  * `read(n)` returns the candidate annealing part of length n as the primer carries it (5' to 3'), or null when the template
@@ -91,8 +114,8 @@ export function chooseAnnealing(
     const ann = read(n)
     if (ann === null) break
     sawAny = true
-    const gc = gcOf(ann)
-    const clamp = gcOf(ann.slice(-5))
+    const gc = gcCount(ann)
+    const clamp = gcCount(ann.slice(-5))
     if (gc < rules.minAnnealGc || clamp < rules.clampGc) {
       if (gc < rules.minAnnealGc) reasons.gc = true
       if (clamp < rules.clampGc) reasons.clamp = true
@@ -234,14 +257,8 @@ export function fixedAnnealing(template: string | Tpl, oligo: string, direction:
   const seq = t.seq
   const N = seq.length
   if (!N || o.length < minMatch) return null
-  // position relative to the part's first base: inside the part 0 to length - 1, the rest of a circular template shared half and
-  // half before and behind it (a part longer than half the template must not wrap onto its own start)
-  const behind = t.length + Math.floor((N - t.length) / 2)
-  const rel = (x: number) => {
-    if (!t.circular) return x - t.offset
-    const r = mod(x - t.offset, N)
-    return r > behind ? r - N : r
-  }
+  // position relative to the part's first base: inside the part 0 to length - 1
+  const rel = positionInPart(t)
   const comp: Record<string, string> = { A: 'T', C: 'G', G: 'C', T: 'A' }
   let best: { n: number; dist: number } | null = null
   for (let x = 0; x < N; x++) {
@@ -256,7 +273,7 @@ export function fixedAnnealing(template: string | Tpl, oligo: string, direction:
       }
       if (n < minMatch) continue
       const start = rel(x - n + 1)
-      if (start > 0 || rel(x) < -300) continue // the footprint must begin at or before the part's first base
+      if (start > 0 || rel(x) < -OLIGO_REACH) continue // the footprint must begin at or before the part's first base
       const dist = Math.abs(rel(x) + 1)
       if (!best || n > best.n || (n === best.n && dist < best.dist)) best = { n, dist }
     } else {
@@ -271,12 +288,12 @@ export function fixedAnnealing(template: string | Tpl, oligo: string, direction:
       // the end is counted from the START of the footprint, not placed on its own: placed on its own, an end more than half of the gap behind the part's last base is
       // taken for one before the part's first (cui2-06: a 35 nt oligo on a part that leaves 40 bases of its circle out was refused from 22 bases into the gap on)
       const end = rel(x) + n - 1
-      if (end < t.length - 1 || rel(x) > t.length + 300) continue // the footprint must reach the part's last base
+      if (end < t.length - 1 || rel(x) > t.length + OLIGO_REACH) continue // the footprint must reach the part's last base
       const dist = Math.abs(rel(x) - t.length)
       if (!best || n > best.n || (n === best.n && dist < best.dist)) best = { n, dist }
     }
   }
   if (!best) return null
   const annealing = o.slice(o.length - best.n)
-  return { annealing, tail: o.slice(0, o.length - best.n), annealingGc: gcOf(annealing), clampGc: gcOf(annealing.slice(-5)), tm: primerTm(annealing) }
+  return { annealing, tail: o.slice(0, o.length - best.n), annealingGc: gcCount(annealing), clampGc: gcCount(annealing.slice(-5)), tm: primerTm(annealing) }
 }

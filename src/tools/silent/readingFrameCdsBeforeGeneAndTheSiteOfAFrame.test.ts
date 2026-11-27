@@ -5,7 +5,7 @@
 //    a mark of 86 bases for a site of 6 at 88..3;
 //  - the position the Codon window names for a site is the construct's, not the index in the stretch that was optimized.
 import { describe, expect, it } from 'vitest'
-import { codingFramesForSelection, sitePlusSpan, toConstructPosition, type CodingFrame, type FrameFeature } from './readingFrame'
+import { codingFramesForSelection, sitePlusSpan, toConstructPosition, type CodingFrame, type FrameFeature } from '../../util/readingFrame'
 import { constructPositionOf } from '../codon/codingWindow'
 
 const gene = (over: Partial<FrameFeature> = {}): FrameFeature => ({ id: 'g', name: 'x', type: 'gene', start: 0, end: 301, strand: 1, forward: true, codonStart: 1, ...over })

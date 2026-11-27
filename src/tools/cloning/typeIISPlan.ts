@@ -15,17 +15,17 @@
 // construct is reported with the reason; it is never returned as a plan. The second step is designed on what the first step
 // really makes (the simulated product, tails of existing oligos included), not on the arc as it is drawn.
 import { countSites } from '../goldengate/assemble'
-import { getKnownEnzyme } from '../../enzymes/enzymeData'
-import { isLabStock, labStockNumber } from '../../enzymes/labStockCatalog'
-import { displayEnzymeName } from '../../enzymes/enzymeDisplayName'
-import { cleanBases, isPureAcgt } from '../../util/dna'
-import { designTube, enzymeGeometry, type CandidateSet, type EnzymeGeometry, type Molecule } from './typeIISDesign'
+import { designTube } from './typeIISDesign'
+import { enzymeGeometry, type EnzymeGeometry } from './enzymeGeometry'
+import { type CandidateSet } from './typeIISWindows'
+import { type Molecule } from './typeIISPrimers'
 import { buildPlanFromTubes, partTemplates, reactionProduct, type PlannedTube, type PreparedParts, type TypeIISTube } from './planTubes'
 import { betterPlan, isClean } from './planPreference'
-import { plainTpl, tplSlice, type Tpl } from './primerDesign'
-import { DEFAULT_RULES, isFailure, type CloningPart, type CloningPlan, type CloningRules, type EnzymeReport, type PartSpan, type PlanFailure } from './cloningTypes'
-
-export const DEFAULT_ENZYMES = ['BsaI', 'BsmBI', 'BbsI', 'SapI', 'AarI']
+import type { Tpl } from './primerDesign'
+import { DEFAULT_ENZYMES, analyseEnzymes, cutKey, enzymeAssignments, unusableEnzymes, type EnzymeAnalysis } from './enzymeRanking'
+import { TUBE_LABELS, arcMolecule, groupingsWithinBudget, moleculeOfSpan } from './groupings'
+import { partTpl, prepareParts } from './prepareParts'
+import { DEFAULT_RULES, isFailure, type CloningPart, type CloningPlan, type CloningRules, type EnzymeReport, type PlanFailure } from './cloningTypes'
 
 export interface TypeIISOptions {
   rules?: Partial<CloningRules>
@@ -48,241 +48,6 @@ export interface TypeIISOptions {
   timeBudgetMs?: number
 }
 
-export type { PreparedParts }
-
-export function prepareParts(input: CloningPart[]): PreparedParts | PlanFailure {
-  if (input.length < 2) return { failed: true, reason: 'at least two parts are needed', details: [] }
-  const parts: PreparedParts['parts'] = []
-  const spans: PartSpan[] = []
-  let at = 0
-  for (const [i, p] of input.entries()) {
-    const seq = cleanBases(p.sequence)
-    if (!seq) return { failed: true, reason: `${p.name} has no bases`, details: [] }
-    if (!isPureAcgt(seq)) return { failed: true, reason: `${p.name} contains bases other than A, C, G and T`, details: [] }
-    // short parts the primers of this part carry, before and behind it
-    const carriedLeft = (p.carriedLeft ?? []).map((c) => ({ ...c, sequence: cleanBases(c.sequence) }))
-    const carriedRight = (p.carriedRight ?? []).map((c) => ({ ...c, sequence: cleanBases(c.sequence) }))
-    const bad = [...carriedLeft, ...carriedRight].find((c) => !c.sequence || !isPureAcgt(c.sequence))
-    if (bad) return { failed: true, reason: `${bad.name} has no bases or contains bases other than A, C, G and T`, details: [] }
-    const left = carriedLeft.map((c) => c.sequence).join('')
-    const right = carriedRight.map((c) => c.sequence).join('')
-    let template: PreparedParts['parts'][number]['template']
-    if (p.template) {
-      // A base other than A, C, G and T somewhere in the template (an N, an IUPAC code) is no reason to refuse it: every primer is matched with exact
-      // bases, so such a base matches none and the rest of the template is still read in full. Only the part itself must be unambiguous (checked above).
-      const ts = cleanBases(p.template.sequence)
-      const t: Tpl = { seq: ts, circular: p.template.circular, offset: p.template.start, length: seq.length }
-      if (tplSlice(t, 0, seq.length) !== seq) return { failed: true, reason: `the template of ${p.name} does not carry the part at the given position`, details: [] }
-      template = { sequence: ts, circular: p.template.circular, start: p.template.start }
-    }
-    // an existing oligo is used as it is, so it cannot carry bases it was not made with: a side that carries short parts gets a new primer
-    const fixedForward = p.fixedForward && !left ? cleanBases(p.fixedForward) : undefined
-    const fixedReverse = p.fixedReverse && !right ? cleanBases(p.fixedReverse) : undefined
-    if ((fixedForward && !isPureAcgt(fixedForward)) || (fixedReverse && !isPureAcgt(fixedReverse))) return { failed: true, reason: `an oligo given for ${p.name} contains bases other than A, C, G and T`, details: [] }
-    const full = left + seq + right
-    const name = carriedLeft.length || carriedRight.length ? [...carriedLeft, { name: p.name }, ...carriedRight].map((c) => c.name).join(' + ') : p.name
-    const members: NonNullable<PartSpan['members']> = []
-    let cursor = at
-    for (const c of carriedLeft) {
-      members.push({ id: c.id, name: c.name, start: cursor, length: c.sequence.length, carried: true })
-      cursor += c.sequence.length
-    }
-    members.push({ id: p.id, name: p.name, start: cursor, length: seq.length, carried: false })
-    cursor += seq.length
-    for (const c of carriedRight) {
-      members.push({ id: c.id, name: c.name, start: cursor, length: c.sequence.length, carried: true })
-      cursor += c.sequence.length
-    }
-    parts.push({ id: p.id, name, sequence: full, lo: left.length, hi: left.length + seq.length, template, fixedForward, fixedReverse, fixedForwardName: p.fixedForwardName, fixedReverseName: p.fixedReverseName })
-    spans.push({ index: i, id: p.id, name, start: at, length: full.length, members })
-    at += full.length
-  }
-  const ids = parts.map((p) => p.id)
-  if (new Set(ids).size !== ids.length) return { failed: true, reason: 'two parts have the same id', details: [] }
-  return { parts, spans, target: parts.map((p) => p.sequence).join('') }
-}
-
-/** What a part is amplified from, as a template the primer design reads: its source when given, else the part itself. */
-export function partTpl(prepared: PreparedParts, i: number): Tpl {
-  const p = prepared.parts[i]
-  // the molecule is the part plus the short parts its primers carry; only the bases from `lo` to `hi` are on the template
-  if (p.lo === 0 && p.hi === p.sequence.length) return p.template ? { seq: p.template.sequence, circular: p.template.circular, offset: p.template.start, length: p.sequence.length } : plainTpl(p.sequence)
-  return p.template
-    ? { seq: p.template.sequence, circular: p.template.circular, offset: p.template.start - p.lo, length: p.sequence.length, lo: p.lo, hi: p.hi }
-    : { seq: p.sequence.slice(p.lo, p.hi), circular: false, offset: -p.lo, length: p.sequence.length, lo: p.lo, hi: p.hi }
-}
-
-/** The bases a molecule's primers carry in front of and behind its template part ('' where it carries none, and for an arc made by an earlier reaction). */
-export function carryOf(prepared: PreparedParts, id: string): { left: string; right: string } {
-  const p = prepared.parts.find((x) => x.id === id)
-  return p ? { left: p.sequence.slice(0, p.lo), right: p.sequence.slice(p.hi) } : { left: '', right: '' }
-}
-
-export interface EnzymeAnalysis {
-  geo: EnzymeGeometry
-  report: EnzymeReport
-}
-
-/**
- * Why a typed enzyme name cannot be used: not in the library at all, or in it but with a site or a cut geometry the planners do
- * not handle (a degenerate site, a cut upstream of the site). A name typed twice is reported once.
- */
-export function unusableEnzymes(names: string[]): string[] {
-  const out: string[] = []
-  const seen = new Set<string>()
-  for (const name of names) {
-    const key = name.trim().toLowerCase()
-    if (!key || seen.has(key)) continue
-    seen.add(key)
-    if (enzymeGeometry(name)) continue
-    out.push(getKnownEnzyme(name) ? `${name} is in the library but is not a Type IIS enzyme that cuts downstream of an unambiguous site` : `${name} is not in the enzyme library`)
-  }
-  return out
-}
-
-/**
- * The candidate enzymes in the order the planners try them (issue #191, 03.11.2026: every Type IIS enzyme is a candidate and the
- * best is chosen). Enzymes that cut alike (same site, same cut positions: BsaI and Eco31I, SapI and LguI) are ONE candidate, so a plan
- * is not designed twice and a failure is not reported twice. Order: an enzyme the lab stocks as a kit tube first (whichever name of the
- * tube was given: SapI counts as the LguI tube, and a group is named by the spelling the sheet uses), then the longer overhang (4 nt
- * before 3 nt), then the order given. The old default list keeps its order under this rule (BsaI BsmBI BbsI SapI AarI). Fewest reactions comes first in the planners themselves:
- * every candidate is tried in one reaction before any two-step plan. Names the planners cannot use are left out (reported by
- * `unusableEnzymes`).
- */
-/** Two enzymes cut alike when site and both snip offsets agree (BsaI and Eco31I, SapI and LguI). */
-export const cutKey = (e: { site: string; topSnipOffset: number; bottomSnipOffset: number }): string => `${e.site.toUpperCase()}|${e.topSnipOffset}|${e.bottomSnipOffset}`
-
-/** The lab stocks this enzyme as a kit tube, under this spelling or under another name of the same tube (SapI is the LguI tube, 581). */
-const onKitSheet = (name: string): boolean => (labStockNumber(name) ?? labStockNumber(displayEnzymeName(name))) !== undefined
-
-/** Enzymes that cut alike (isoschizomers: same recognition sequence, same cut) are ONE enzyme here. `name` is the one shown, `names` all that were given. */
-export interface EnzymeGroup {
-  name: string
-  names: string[]
-  site: string
-  overhangLen: number
-}
-
-/**
- * The enzymes in the order the planners try them, one entry per cut (issue #191; 03.11.2026: it makes no sense to treat
- * isoschizomers differently when they recognise the same sequence). The group is shown under the spelling the kit sheet
- * uses, else under the first name given; the other names stay on the group so a search for any of them finds it.
- */
-export function enzymeGroups(names: string[]): EnzymeGroup[] {
-  const best = new Map<string, { name: string; names: string[]; at: number; spelled: boolean; stock: boolean; overhang: number; site: string }>()
-  names.forEach((name, at) => {
-    const geo = enzymeGeometry(name)
-    if (!geo) return
-    const cut = cutKey(geo.enzyme)
-    const entry = { name, names: [name], at, spelled: isLabStock(name), stock: onKitSheet(name), overhang: geo.overhangLen, site: geo.enzyme.site.toUpperCase() }
-    const held = best.get(cut)
-    if (!held) best.set(cut, entry)
-    else if (entry.spelled && !held.spelled) best.set(cut, { ...entry, names: [...held.names, name], at: held.at })
-    else held.names.push(name) // the name the kit sheet spells replaces another name of the same cut; the group keeps its earliest place in the list
-  })
-  return [...best.values()]
-    .sort((a, b) => Number(b.stock) - Number(a.stock) || b.overhang - a.overhang || a.at - b.at)
-    .map((e) => ({ name: e.name, names: e.names, site: e.site, overhangLen: e.overhang }))
-}
-
-export function rankEnzymes(names: string[]): string[] {
-  return enzymeGroups(names).map((g) => g.name)
-}
-
-/** The shortest overhang an enzyme may leave to be a default candidate: two nucleotides do not hold a ligation (`overhangPairing.pairKind`). */
-export const MIN_DEFAULT_OVERHANG = 3
-
-/**
- * The candidates a new installation starts with (issue #191, and 03.11.2026 on EcoPI: removed): `rankEnzymes` of the enzymes whose
- * overhang is long enough to hold. EcoPI (a type III enzyme the library carries with a 2 nt overhang) stays selectable by hand and is
- * ranked like any other enzyme then; it is only left out of the automatic choice.
- */
-export const defaultCandidates = (names: string[]): string[] => rankEnzymes(names.filter((n) => (enzymeGeometry(n)?.overhangLen ?? 0) >= MIN_DEFAULT_OVERHANG))
-
-export function analyseEnzymes(names: string[], prepared: PreparedParts): EnzymeAnalysis[] {
-  const out: EnzymeAnalysis[] = []
-  const seen = new Set<string>()
-  for (const name of rankEnzymes(names)) {
-    const key = name.trim().toLowerCase()
-    if (!key || seen.has(key)) continue
-    seen.add(key)
-    const geo = enzymeGeometry(name)
-    if (!geo) continue
-    const sitesPerPart = prepared.parts.map((p) => countSites(p.sequence, false, geo.enzyme))
-    const inConstruct = countSites(prepared.target, true, geo.enzyme)
-    out.push({ geo, report: { enzyme: name, sitesPerPart, sitesInConstruct: inConstruct, cleanEverywhere: inConstruct === 0 } })
-  }
-  return out
-}
-
-/** The molecule an arc of parts is: one part itself, or the parts joined in an earlier reaction. */
-export function arcMolecule(spans: PartSpan[], idx: number[], arcNo: number): Molecule {
-  return {
-    id: idx.length === 1 ? spans[idx[0]].id : `arc ${arcNo}`,
-    name: idx.length === 1 ? spans[idx[0]].name : idx.map((i) => spans[i].name).join(' + '),
-    start: spans[idx[0]].start,
-    length: idx.reduce((s, i) => s + spans[i].length, 0),
-  }
-}
-
-/** How many ways there are to cut the circle of n parts into 2 or more arcs: 2^n - n - 1 (a number, however large). */
-export const groupingCount = (n: number): number => 2 ** n - n - 1
-
-/** The ways to choose `a` of the `n` junctions, in the order of the number that has exactly those bits set (the last, highest junction changes slowest). */
-function* choicesOfJunctions(n: number, a: number): Generator<number[]> {
-  const c = Array.from({ length: a }, (_, i) => i)
-  for (;;) {
-    yield c.slice()
-    let i = 0
-    while (i < a && c[i] + 1 === (i + 1 < a ? c[i + 1] : n)) i++
-    if (i === a) return
-    c[i]++
-    for (let j = 0; j < i; j++) c[j] = j
-  }
-}
-
-/**
- * Every way to cut the circle of n parts into >= 2 arcs, fewest arcs first, then the shortest longest arc, then by the number of the junction set, ONE AT A TIME
- * (cc2-03: all 2^n of them as arrays were 2 GB for 20 parts and more than the heap of the window for 22, before anything was planned and before the time budget
- * could be looked at). Arcs are lists of part indices, the arc holding part 0 leads. Junction i lies after part i.
- */
-export function* groupingsInOrder(n: number): Generator<number[][]> {
-  const arcsOf = (bounds: number[]): number[][] => {
-    const arcs: number[][] = []
-    for (let b = 0; b < bounds.length; b++) {
-      const from = (bounds[b] + 1) % n
-      const to = bounds[(b + 1) % bounds.length]
-      const arc: number[] = []
-      for (let i = from; ; i = (i + 1) % n) {
-        arc.push(i)
-        if (i === to) break
-      }
-      arcs.push(arc)
-    }
-    // rotate so that the arc holding part 0 leads (a stable order)
-    const lead = arcs.findIndex((a) => a.includes(0))
-    return [...arcs.slice(lead), ...arcs.slice(0, lead)]
-  }
-  const longestArc = (bounds: number[]): number => {
-    let longest = bounds[0] + n - bounds[bounds.length - 1]
-    for (let b = 1; b < bounds.length; b++) longest = Math.max(longest, bounds[b] - bounds[b - 1])
-    return longest
-  }
-  for (let a = 2; a <= n; a++) {
-    // with `a` arcs the longest one has at least ceil(n / a) parts and at most n - a + 1
-    for (let longest = Math.ceil(n / a); longest <= n - a + 1; longest++) {
-      for (const bounds of choicesOfJunctions(n, a)) if (longestArc(bounds) === longest) yield arcsOf(bounds)
-    }
-  }
-}
-
-/** All ways to cut the circle of n parts into >= 2 arcs as an array (for small n: tests and scripts; the planners take them one at a time). */
-export function groupings(n: number): number[][][] {
-  return Array.from(groupingsInOrder(n))
-}
-
-export const TUBE_LABELS = 'ABCDEFGH'
-
 /** The reaction that joins the parts of one arc (a chain with plain, existing or tailed outer primers), with the first enzyme that works. */
 export function designChainTube(
   prepared: PreparedParts,
@@ -304,7 +69,7 @@ export function designChainTube(
   const { spans, target } = prepared
   const mol = arcMolecule(spans, arc, arcNo)
   const seq = arc.map((i) => prepared.parts[i].sequence).join('')
-  const molecules: Molecule[] = arc.map((i) => ({ id: spans[i].id, name: spans[i].name, start: spans[i].start, length: spans[i].length }))
+  const molecules: Molecule[] = arc.map((i) => moleculeOfSpan(spans[i]))
   const templates = arc.map((i) => partTpl(prepared, i))
   const outerPer = arc.map((_, k) => ({ left: k === 0 ? outer.left : '', right: k === arc.length - 1 ? outer.right : '' }))
   // existing oligos at the chain's two ends
@@ -368,48 +133,6 @@ function designGrouping(prepared: PreparedParts, arcs: number[][], analyses: Enz
   return null
 }
 
-/**
- * Every way to give the junctions of a ring one of `k` enzymes (a pinned junction keeps its enzyme), the ones most likely to be wanted
- * first: all enzymes used, then the most parts flanked by one enzyme (a part that enters one slot), then the most even use of the
- * enzymes, then the order of preference. At most `limit` assignments are made.
- */
-export function enzymeAssignments(junctions: number, k: number, pinned: readonly (number | undefined)[], limit = 20000): number[][] {
-  // RANKED BEFORE IT IS CUT (cc1b-03): the ways were listed depth first and the list stopped at the first `limit`, so from ten junctions with three enzymes
-  // the first junctions never got the later enzymes, and the ranking below was applied to a list that had lost most of what ranks well. The ranking is made
-  // of two things that can be told without listing the k^n ways: whether every enzyme is used, and how often the enzyme changes round the ring (a part flanked
-  // by one enzyme on both sides is one that did not). So each LEVEL, the ways with one answer to both, is listed on its own, best level first, and the list is
-  // cut inside the level where it runs out: every level before that one is complete. Within a level, the more even use of the enzymes first, then the order of listing.
-  const out: number[][] = []
-  const choicesAt = (j: number): number[] => (pinned[j] !== undefined ? [pinned[j] as number] : Array.from({ length: k }, (_, e) => e))
-  const uses = (a: number[]) => Array.from({ length: k }, (_, e) => a.filter((x) => x === e).length)
-  for (const everyUsed of [true, false]) {
-    for (let changes = 0; changes <= junctions && out.length < limit; changes++) {
-      const level: { a: number[]; fewest: number }[] = []
-      const room = limit - out.length
-      const cur: number[] = []
-      const walk = (j: number, changed: number) => {
-        if (level.length >= room || changed > changes) return
-        if (j === junctions) {
-          // the last junction meets the first one: the ring closes
-          if (changed + (cur[junctions - 1] !== cur[0] ? 1 : 0) !== changes) return
-          const u = uses(cur)
-          if (u.every((n) => n > 0) === everyUsed) level.push({ a: cur.slice(), fewest: Math.min(...u) })
-          return
-        }
-        for (const e of choicesAt(j)) {
-          cur.push(e)
-          walk(j + 1, changed + (j > 0 && cur[j] !== cur[j - 1] ? 1 : 0))
-          cur.pop()
-        }
-      }
-      walk(0, 0)
-      level.sort((x, y) => y.fewest - x.fewest)
-      for (const x of level) out.push(x.a)
-    }
-  }
-  return out
-}
-
 /** All chosen enzymes in ONE tube; see the header. */
 function planOnePot(prepared: PreparedParts, analyses: EnzymeAnalysis[], rules: CloningRules, options: TypeIISOptions, reports: EnzymeReport[], unusable: string[], deadline: number): CloningPlan | PlanFailure {
   const fail = (reason: string, details: string[] = []): PlanFailure => ({ failed: true, reason, details: [...unusable, ...details] })
@@ -436,7 +159,7 @@ function planOnePot(prepared: PreparedParts, analyses: EnzymeAnalysis[], rules: 
     if (at < 0) return fail(`the enzyme ${wanted} chosen after ${prepared.parts[i].name} is not among the chosen enzymes`)
     pinned.push(at)
   }
-  const molecules: Molecule[] = prepared.spans.map((s) => ({ id: s.id, name: s.name, start: s.start, length: s.length }))
+  const molecules: Molecule[] = prepared.spans.map(moleculeOfSpan)
   const templates = prepared.parts.map((_, i) => partTpl(prepared, i))
   const pins = prepared.parts.map((_, i) => options.overhangs?.[i])
   const tubeSites = analyses.map((a) => a.geo.site)
@@ -557,7 +280,7 @@ export function planTypeIIS(input: CloningPart[], options: TypeIISOptions = {}):
   if (stages !== 'two-step') {
     for (const a of analyses) {
       if (!a.report.cleanEverywhere) continue
-      const molecules: Molecule[] = prepared.spans.map((s) => ({ id: s.id, name: s.name, start: s.start, length: s.length }))
+      const molecules: Molecule[] = prepared.spans.map(moleculeOfSpan)
       const pins = prepared.parts.map((_, i) => options.overhangs?.[i])
       const res = designTube({ target: prepared.target, molecules, templates: prepared.parts.map((_, i) => partTpl(prepared, i)), closed: true, geo: a.geo, rules, pins })
       if (res.ok) {
@@ -577,16 +300,9 @@ export function planTypeIIS(input: CloningPart[], options: TypeIISOptions = {}):
   const cannotClose = !analyses.some((a) => a.report.cleanEverywhere)
   if (stages !== 'single' && cannotClose) reasons.push('no enzyme without a site in the construct can close the circle')
   if (stages !== 'single' && !cannotClose) {
-    const candidates: Iterable<number[][]> = options.groups ? [options.groups] : groupingsInOrder(prepared.parts.length)
     // one set of junction windows for the whole search (designChainTube)
     const candidateCache = new Map<string, CandidateSet>()
-    let tried = 0
-    for (const arcs of candidates) {
-      if (Date.now() > deadline) {
-        reasons.push(`stopped after ${tried} of ${options.groups ? 1 : groupingCount(prepared.parts.length)} ways to group the parts (time budget)`)
-        break
-      }
-      tried++
+    for (const arcs of groupingsWithinBudget(options.groups, prepared.parts.length, deadline, reasons)) {
       const tubes = designGrouping(prepared, arcs, analyses, rules, reasons, options.overhangs, candidateCache)
       if (!tubes) continue
       const plan = buildPlanFromTubes(prepared, tubes, reports, [...unusable])

@@ -335,7 +335,7 @@ function LibraryMenu({
           <span className="app-bar-library__text">
             <span className="app-bar-library__label">
               {item.label}
-              {item.info?.wip && <WipBadge />}
+              <WipBadge module={item.id} />
               {via && <span className="app-bar-library__via">{via}</span>}
             </span>
             {/* The catalogue sentence on every row: it is how a newcomer learns what a module is

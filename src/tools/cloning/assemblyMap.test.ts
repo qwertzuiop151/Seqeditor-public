@@ -73,6 +73,31 @@ describe('the assembly map of a plan', () => {
       }
       expect(checked).toBeGreaterThan(0)
     })
+
+    it(`${chemistry}: the bases a primer added to a part are named by the primer: the ones in front of the part by the forward primer of the product, the ones behind it by the reverse primer`, () => {
+      const plan = planOf(chemistry, 31)
+      const map = assemblyMapOfPlan(plan, 'map')
+      let front = 0
+      let back = 0
+      let cursor = 0
+      for (const a of plan.amplicons) {
+        const o = cursor
+        cursor += a.length + ASSEMBLY_MAP_SPACER
+        const span = plan.parts.find((p) => p.id === a.moleculeId)
+        if (!span) continue
+        for (const f of map.features.filter((x) => /nt added$/.test(x.name) && x.start >= o && x.end <= o + a.length - 1)) {
+          const inFront = f.start === o
+          expect(inFront || f.end === o + a.length - 1, `${a.name}: ${f.name} is at an end of the product`).toBe(true)
+          expect(f.name).toBe(`${f.end - f.start + 1} nt added`)
+          expect(f.notes.note, `${a.name}: ${f.name}`).toEqual([`not part of ${span.name}; from ${inFront ? a.primers[0] : a.primers[1]}`])
+          if (inFront) front++
+          else back++
+        }
+      }
+      expect(front + back).toBeGreaterThan(0)
+      // the tails of a Type IIS primer pair stand at both ends of a product (a Gibson overlap is carried by one of the two primers of a junction, so this plan may have bars on one side only)
+      if (chemistry === 'typeIIS') expect(Math.min(front, back)).toBeGreaterThan(0)
+    })
   }
 
   it('Type IIS: sites, overhangs and the fragment kept after the digest lie on the bases they name', () => {
@@ -150,12 +175,15 @@ describe('the annotations of the original plasmids on the assembly map (issue #1
         id: 'P',
         annotations: [
           { ...note, name: 'cutPrimer', type: 'PCR_primer', start: 5, end: 24 },
+          // the product lacks the last ten bases of the part as well: a primer annotation over them is cut at its right end
+          { ...note, name: 'cutPrimerRight', type: 'PCR_primer', start: 275, end: 294 },
           { ...note, name: 'cutFeature', type: 'CDS', start: 5, end: 24 },
           { ...note, name: 'wholePrimer', type: 'primer_bind', start: 50, end: 69 },
         ],
       },
     ])
-    expect(map.features.some((f) => f.name === 'cutPrimer')).toBe(false)
+    // a cut piece of an annotation is named with a sign (<cutFeature below), so a dropped primer is looked for as part of a name: nothing of either primer is on the map
+    expect(map.features.filter((f) => /cutPrimer/.test(f.name))).toEqual([])
     // the product cuts it short at its left end: the sign says so, and the note says how much of it is here
     expect(map.features.some((f) => f.name === 'cutFeature')).toBe(false)
     const cut = map.features.find((f) => f.name === '<cutFeature')!
@@ -163,6 +191,24 @@ describe('the annotations of the original plasmids on the assembly map (issue #1
     expect(cut.notes.note!.at(-1)).toBe('Partial annotation: 15 of 20 bp are in this product; the original continues past its left end.')
     const whole = map.features.find((f) => f.name === 'wholePrimer')!
     expect(baseAt(map.sequence, whole)).toBe(target.slice(50, 70))
+  })
+
+  it('an annotation on the reverse strand that its part has cut already keeps its strand and its sign on the map, and says how much of it is in the product', () => {
+    const target = randomDna(300, 78, ALL_SITES).toUpperCase()
+    const plan = {
+      target,
+      parts: [{ index: 0, id: 'P', name: 'P', start: 0, length: 300 }],
+      primers: [],
+      junctions: [],
+      amplicons: [{ name: 'P', length: 280, template: 'P', moleculeId: 'P', stage: 1, primers: ['f', 'r'], sequence: target.slice(10, 290), tube: 'A' }],
+    } as unknown as CloningPlan
+    // 60 of the 200 bp of the original lie in the part (it goes on past the part's left end), on bases 100 to 159 of the molecule
+    const map = assemblyMapOfPlan(plan, 'map', [{ id: 'P', annotations: [{ ...note, name: 'revgene', strand: -1 as const, clipped: true, clippedStart: true, fullLength: 200 }] }])
+    expect(map.features.some((f) => f.name === 'revgene')).toBe(false)
+    const drawn = map.features.find((f) => f.name === '<revgene')!
+    expect(drawn, 'the cut piece is drawn, with the sign of its cut end').toBeTruthy()
+    expect([drawn.start, drawn.end, drawn.strand]).toEqual([90, 149, -1]) // molecule bases 100 to 159 are bases 90 to 149 of a product that begins at molecule base 10
+    expect(drawn.notes.note).toEqual(['Partial annotation: 60 of 200 bp are in this product; the original continues past its left end.'])
   })
 
   it('leaves out the bar of where a part came from where the part IS its own feature, and keeps it for a plain selection', () => {

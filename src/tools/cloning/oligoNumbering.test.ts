@@ -95,7 +95,7 @@ describe('namesForNew: an oligo the list already holds keeps its name', () => {
   })
 })
 
-// Found 12.11.2026 on the real oJF list: row 1669 is oJF1500 with the sequence "cgtcattagtagctcagagc-riboG-riboG-riboG". The reader does not take that as an oligo (under
+// Found 12.11.2026 on a real oligo list: one row (number 1500) holds an RNA oligo, DNA bases followed by three ribonucleotides marked riboG. The reader does not take that as an oligo (under
 // 80 % plain bases), so 1500 looked free and was offered as the next name, while the file has a row with that name AND a sequence. The names of such rows travel beside the
 // oligos (OligoTableParse.unreadNames) and take their numbers.
 describe('a row whose sequence the reader does not take as an oligo still takes its number', () => {

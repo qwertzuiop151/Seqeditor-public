@@ -6,7 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { inSilicoPcr, type PcrPrimer } from './inSilicoPcr'
 import { parsePrimers } from './parsePrimers'
-import { addToReaction, MAX_REACTION_PRIMERS, nameTypedPrimers, primerKey, primerLength, reactionOf, whyNotAdded } from './pcrWorkbench'
+import { addToReaction, MAX_REACTION_PRIMERS, nameTypedPrimers, primerKey, primerLength, reactionOf, whyNotAdded, type ReactionPrimer } from './pcrWorkbench'
 import PcrManualPanel from './PcrView'
 import { rowsToOligos } from '../../io/oligoTable'
 
@@ -100,8 +100,8 @@ describe('the reaction as it is listed and simulated (finding pcr2-07, the map p
   const table = [{ name: 'oX', sequence: full }]
 
   it('a map primer and the table oligo of the same name are ONE primer once the map primer is completed from the table: 2 sites and the one product, not 3 sites and two', () => {
-    const selected: PcrPrimer[] = [{ name: 'oX', sequence: onMap }, { name: 'oX', sequence: full }, { name: 'oR', sequence: rev }]
-    const reaction = reactionOf(selected, new Set(['oX', 'oR']), table)
+    const selected: ReactionPrimer[] = [{ name: 'oX', sequence: onMap, fromMap: true }, { name: 'oX', sequence: full }, { name: 'oR', sequence: rev, fromMap: true }]
+    const reaction = reactionOf(selected, table)
     expect(reaction.map((e) => e.primer.name)).toEqual(['oX', 'oR'])
     expect(reaction[0].primer.sequence).toBe(full)
     expect(reaction[0].sources).toEqual([selected[0], selected[1]]) // removing the entry removes both
@@ -112,13 +112,13 @@ describe('the reaction as it is listed and simulated (finding pcr2-07, the map p
 
   it('two different primers under one name stay two, told apart by name; a list of distinct primers is as it was', () => {
     const other = dna(24, 99)
-    const reaction = reactionOf([{ name: 'oX', sequence: full }, { name: 'oX', sequence: other }, { name: 'oR', sequence: rev }], new Set(), [])
+    const reaction = reactionOf([{ name: 'oX', sequence: full }, { name: 'oX', sequence: other }, { name: 'oR', sequence: rev }], [])
     expect(reaction.map((e) => e.primer.name)).toEqual(['oX', 'oX (2)', 'oR'])
     expect(reaction.map((e) => e.sources.length)).toEqual([1, 1, 1])
   })
 
   it('a primer that is no map primer is not touched by a table that holds its name', () => {
-    const reaction = reactionOf([{ name: 'oX', sequence: onMap }], new Set(), table)
+    const reaction = reactionOf([{ name: 'oX', sequence: onMap }], table)
     expect(reaction[0].primer.sequence).toBe(onMap)
   })
 })
@@ -136,7 +136,8 @@ describe('the length a list shows (finding pcr2-11)', () => {
     expect(parsed.map(primerLength)).toEqual([22, 22, 22])
   })
 
-  it('is what the real panel prints for every primer of the reaction and for the typed primer', () => {
+  // The entries of the search list and the typed primer print their lengths too: primerMatchListPrintsTheLengthInBasesOfEveryEntryAndNamesTheReasonOfAnEmptyList.test.ts (review finding pcrt-04: this test used to claim both).
+  it('is what the real panel prints for every primer of the reaction', () => {
     const bare = dna(22, 5)
     const T = dna(3000, 7)
     const parsed = rowsToOligos([
@@ -146,7 +147,7 @@ describe('the length a list shows (finding pcr2-11)', () => {
       ['oBlocks', `${bare.slice(0, 10)} ${bare.slice(10, 20)} ${bare.slice(20)}`],
     ]).oligos
     const html = renderToStaticMarkup(
-      createElement(PcrManualPanel, { sequence: T, circular: true, k: 12, tableOligos: parsed, selected: parsed, setSelected: () => undefined, fromMap: new Set<string>(), setFromMap: () => undefined, api: {} as never }),
+      createElement(PcrManualPanel, { sequence: T, circular: true, k: 12, tableOligos: parsed, selected: parsed, setSelected: () => undefined, api: {} as never }),
     )
     const shown = [...html.matchAll(/<span[^>]*>([^<]*)<\/span><span[^>]*>(\d+) nt<\/span><button/g)].map((m) => [m[1], Number(m[2])])
     expect(shown).toEqual([['oPlain', 22], ['oNotation', 22], ['oBlocks', 22]])
@@ -156,7 +157,7 @@ describe('the length a list shows (finding pcr2-11)', () => {
     const T = dna(3000, 7)
     const render = (selected: PcrPrimer[]) =>
       renderToStaticMarkup(
-        createElement(PcrManualPanel, { sequence: T, circular: true, k: 12, tableOligos: [], selected, setSelected: () => undefined, fromMap: new Set<string>(), setFromMap: () => undefined, api: {} as never }),
+        createElement(PcrManualPanel, { sequence: T, circular: true, k: 12, tableOligos: [], selected, setSelected: () => undefined, api: {} as never }),
       )
     const pickButton = (html: string) => /<button[^>]*>Pick from map<\/button>/.exec(html)?.[0] ?? ''
     const full = pickButton(render(primers(0, MAX_REACTION_PRIMERS)))

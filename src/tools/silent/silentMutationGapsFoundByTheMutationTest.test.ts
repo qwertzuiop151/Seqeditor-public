@@ -1,8 +1,8 @@
 // Gaps in the tests of silentMutation.ts that the mutation test of the silent core found (stage 2, package 6, follow-up order of 25.11.2026). Each block names the fault that no test noticed (the
 // id of dev/whole-app-review/stage2/package6/mutation-test/mutations-silent-core.mjs) and fails against it.
 import { describe, expect, it } from 'vitest'
-import { adjustGc, applyProposals, findMotif, removeMotif } from './silentMutation'
-
+import { adjustGc, applyProposals, removeMotif } from './silentMutation'
+import { findMotif } from '../../enzymes/motifSearch'
 describe('sil-13, sil-14: a site of another listed motif that the rewrite creates on the very edge of the rewritten codons is seen', () => {
   it('sil-13: the site ends on the FIRST base of the first rewritten codon (GGA + T from TTA): the cheapest rewrite TTA is refused, CTT is taken', () => {
     // region GGA CTA GCT; the site to remove is CTAG (CTA + the G of GCT); TTA would destroy it and make GGAT, which is on the list

@@ -16,6 +16,7 @@
 // io/quickOpen.ts and the UI in LibrarySearchView.tsx.
 import { translate } from '../tools/codon/geneticCode'
 import { revComp } from '../util/dna'
+import { IUPAC_BASES } from '../util/iupac'
 
 // --- record model (GenBank-grade) ---
 
@@ -54,6 +55,21 @@ export interface SearchRecord {
   features: SearchFeature[]
 }
 
+/**
+ * The key of a file of the picked folders: the NUMBER of its folder in the folder set and its path inside that folder ("2:parts/pGGA000.gb"). The one place that
+ * spells it: the key of a result or list row, the set of plasmids that carry a name, the id the Golden Gate window gives a plasmid (`recordId`) and the fallback identity
+ * the library search hands on for a hit that has no path (io/openIdentity.ts) are all made with it. It names the folder by its number, so it means the same file only
+ * while the folder set is the one it was made from.
+ */
+export const idOfFile = (folderIdx: number, rel: string): string => `${folderIdx}:${rel}`
+
+/** The folder number and the path an id was made of (the first colon ends the number, a path may hold more), or null for a string that is no id. */
+export function fileOfId(id: string): { folderIdx: number; rel: string } | null {
+  const at = id.indexOf(':')
+  const folderIdx = at > 0 && /^\d+$/.test(id.slice(0, at)) ? Number(id.slice(0, at)) : NaN
+  return Number.isInteger(folderIdx) ? { folderIdx, rel: id.slice(at + 1) } : null
+}
+
 export type SearchMode = 'feature' | 'sequence' | 'protein'
 
 export interface SearchQuery {
@@ -86,12 +102,6 @@ export interface FileHits {
 }
 
 // --- sequence utilities (IUPAC-aware) ---
-
-const IUPAC: Record<string, string> = {
-  A: 'A', C: 'C', G: 'G', T: 'T', U: 'T',
-  R: 'AG', Y: 'CT', S: 'CG', W: 'AT', K: 'GT', M: 'AC',
-  B: 'CGT', D: 'AGT', H: 'ACT', V: 'ACG', N: 'ACGT',
-}
 
 // This file's IUPAC table WAS the only complete one in the codebase; it now lives in
 // src/util/iupac.ts and every reverse complement in the app comes from src/util/dna.ts.
@@ -126,7 +136,7 @@ export function cleanSequenceInput(s: string): string {
 /** True when every character is a usable IUPAC nucleotide code. */
 export function isNucleotideQuery(s: string): boolean {
   const q = cleanSequenceInput(s)
-  return q.length > 0 && [...q].every((c) => c in IUPAC)
+  return q.length > 0 && [...q].every((c) => c in IUPAC_BASES)
 }
 
 /**
@@ -136,7 +146,7 @@ export function isNucleotideQuery(s: string): boolean {
  */
 export function nonNucleotideChars(s: string): string[] {
   const seen = new Set<string>()
-  for (const c of cleanSequenceInput(s)) if (!(c in IUPAC)) seen.add(c)
+  for (const c of cleanSequenceInput(s)) if (!(c in IUPAC_BASES)) seen.add(c)
   return [...seen]
 }
 
@@ -147,7 +157,7 @@ export function nonNucleotideChars(s: string): string[] {
  * match (whole-app review, packet 3). A concrete query base still does not match an ambiguity code of the file.
  */
 const COVERED: Record<string, string> = Object.fromEntries(
-  Object.entries(IUPAC).map(([code, bases]) => [code, Object.keys(IUPAC).filter((other) => [...IUPAC[other]].every((b) => bases.includes(b))).join('')]),
+  Object.entries(IUPAC_BASES).map(([code, bases]) => [code, Object.keys(IUPAC_BASES).filter((other) => [...IUPAC_BASES[other]].every((b) => bases.includes(b))).join('')]),
 )
 
 /** Build a regex character class per IUPAC code, so an ambiguous query matches the bases and codes it covers. */
@@ -270,7 +280,8 @@ export function matchFeatureField(hay: string[], needle: string): string | undef
 /**
  * The terms of a feature query. A "+" separates features that must all be present in ONE construct: "GFP + NOS terminator" finds the constructs
  * that have a feature matching "GFP" and a feature matching "NOS terminator" (the same one or two different ones). Words without a "+" between
- * them still mean one feature that has all of them. Empty terms (a trailing "+" while typing) are ignored.
+ * them still mean one feature that has all of them. Empty terms (a trailing "+" while typing) are ignored. The one place where a query is split on
+ * "+": the search field of the Golden Gate window (`fragmentMatcher`) reads its terms from here too.
  */
 export function featureTerms(text: string): string[] {
   return text.split('+').map((t) => t.trim()).filter(Boolean)
@@ -278,6 +289,9 @@ export function featureTerms(text: string): string[] {
 
 /** Does this query ask for several features at once (a "+" with a term on each side)? */
 export const isCombinedFeatureQuery = (text: string): boolean => featureTerms(text).length > 1
+
+/** The example of such a query that the search fields show (the library search and the Golden Gate window split theirs with `featureTerms` alike). */
+export const COMBINED_FEATURE_EXAMPLE = 'GFP + NOS terminator'
 
 function featureHit(f: SearchFeature, where: string, needle: string): SearchHit {
   return {

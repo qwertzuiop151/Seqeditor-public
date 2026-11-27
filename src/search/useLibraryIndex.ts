@@ -43,8 +43,17 @@ export interface LibraryIndexApi {
   rescan: () => Promise<void>
 }
 
+export interface LibraryIndexOptions {
+  /**
+   * A stored index of the folder set is shown at once and the files are read again behind it (`completeIndex` stays the stored one until that scan ends), every time the set is
+   * shown: when the window opens and when a folder is added or removed. For a window that builds a product from the files, where a plasmid edited since the last scan must not
+   * go into it with its old bases (whole-app review stage 2, ggB-01). Left out, a stored index stands until Rescan.
+   */
+  rescanStoredIndex?: boolean
+}
+
 /** `storeKey`: the persisted folder set to read (see useFolderSet). Left out, the general set; Golden Gate assembly keeps its own. */
-export function useLibraryIndex(storeKey?: string): LibraryIndexApi {
+export function useLibraryIndex(storeKey?: string, { rescanStoredIndex = false }: LibraryIndexOptions = {}): LibraryIndexApi {
   const runIdRef = useRef(0)
   const [index, setIndex] = useState<LibraryIndexState | null>(null)
   const [completeIndex, setCompleteIndex] = useState<LibraryIndexState | null>(null)
@@ -142,9 +151,10 @@ export function useLibraryIndex(storeKey?: string): LibraryIndexApi {
       if (cached) {
         setIndex(cached)
         setCompleteIndex(cached)
+        if (rescanStoredIndex) await buildIndex(next)
       } else await buildIndex(next)
     },
-    [buildIndex],
+    [buildIndex, rescanStoredIndex],
   )
 
   const folderSet = useFolderSet(onFoldersChanged, storeKey)

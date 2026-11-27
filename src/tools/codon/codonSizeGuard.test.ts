@@ -11,7 +11,8 @@
 // and the message differs by intent: with no selection the advice is "select the CDS" (a whole
 // plasmid is not a reading frame); with a selection it is "do it in parts".
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { codonTool, MAX_OPTIMIZE_BASES } from './codonTool'
+import { codonTool } from './codonTool'
+import { MAX_OPTIMIZE_BASES } from './maxOptimizeBases'
 import type { ToolContext } from '../toolTypes'
 
 // The tool reads the CDS annotations of the editor for the reading frame (codingWindow.ts); this file is about the size guard, and the real store would pull OVE's

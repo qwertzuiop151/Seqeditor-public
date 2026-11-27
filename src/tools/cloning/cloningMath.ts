@@ -1,20 +1,5 @@
 // Small sequence helpers of the cloning planners (pure). Positions are 0-based; the construct is a circle.
-import { countBases, revComp } from '../../util/dna'
-
-export const mod = (a: number, n: number) => ((a % n) + n) % n
-
-/** `len` bases from `start` on a circle (wraps the origin). */
-export function circSlice(seq: string, start: number, len: number): string {
-  const n = seq.length
-  if (len <= 0 || n === 0) return ''
-  const s = mod(start, n)
-  if (s + len <= n) return seq.slice(s, s + len)
-  let out = seq.slice(s)
-  while (out.length < len) out += seq.slice(0, Math.min(n, len - out.length))
-  return out
-}
-
-export const gcOf = (s: string): number => countBases(s).gc
+import { indicesOf, revComp } from '../../util/dna'
 
 export const isPalindrome = (s: string): boolean => s.length > 0 && s === revComp(s)
 
@@ -57,27 +42,15 @@ export function nearCopies(pool: string, circular: boolean, query: string, maxMi
   return out.sort((a, b) => a.mismatches - b.mismatches || a.position - b.position)
 }
 
-/** Start indices of `needle` in `hay`, overlapping matches included. */
-export function findAll(hay: string, needle: string): number[] {
-  const out: number[] = []
-  if (!needle) return out
-  let i = hay.indexOf(needle)
-  while (i >= 0) {
-    out.push(i)
-    i = hay.indexOf(needle, i + 1)
-  }
-  return out
-}
-
 /** How often `q` occurs on a circle, both strands (a palindromic `q` counts once per place). */
 export function circularCopies(circle: string, q: string): number {
   const n = circle.length
   if (!q || !n) return 0
   const doubled = circle + circle.slice(0, Math.max(0, q.length - 1))
-  const fwd = findAll(doubled, q).filter((i) => i < n)
+  const fwd = indicesOf(doubled, q).filter((i) => i < n)
   const rc = revComp(q)
   if (rc === q) return fwd.length
-  return fwd.length + findAll(doubled, rc).filter((i) => i < n).length
+  return fwd.length + indicesOf(doubled, rc).filter((i) => i < n).length
 }
 
 /** The same circle, either strand, any start. */
@@ -86,9 +59,4 @@ export function sameCircle(a: string, b: string): boolean {
   const x = a.toUpperCase()
   const y = b.toUpperCase()
   return (y + y).includes(x) || (revComp(y) + revComp(y)).includes(x)
-}
-
-/** Position of `inner` (as a start index of its first base) inside `circle`, either strand ignored: forward only. */
-export function indexOnCircle(circle: string, inner: string): number {
-  return (circle + circle).indexOf(inner)
 }

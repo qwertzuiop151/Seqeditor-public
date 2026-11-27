@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { SearchRecord } from '../../search/librarySearch'
 import { revComp } from '../../util/dna'
-import type { SourceFeature, SourcePart } from './assemble'
+import { cutLayout, type SourceFeature, type SourcePart } from './assemble'
 import { groupIdentical, groupMemberNames, indexFragments, siteFree, type IndexedFragment } from './fragmentIndex'
 import { BSAI, OH, dest, filler } from './syntheticParts'
 
@@ -46,6 +46,25 @@ describe('plasmids that give the same fragment are one group', () => {
     const frags = listed([a, mutant, vector('pB', 12)])
     expect(frags).toHaveLength(3) // the change made no recognition site
     expect(groupIdentical(frags).map((g) => g.members.map((m) => m.partName))).toEqual([['pA', 'pB'], ['pMutant']])
+  })
+
+  it('a changed base at the very END of the fragment makes its own group: the hash reads the bases to their last one (finding ggt-09)', () => {
+    // The backbone of a destination vector reads: the overhang that begins it, the right backbone, the left backbone (`bbL`), and there its top strand ends; the overhang at the far end is the bottom strand's,
+    // so the last base of the top strand is the last base of `bbL`. Changing it moves no overhang and makes no site: only the bases differ.
+    const a = vector('pA', 11)
+    const span = cutLayout(a.sequence, true, BSAI).spans.find((s) => s.siteCount === 0)!
+    const lastOfTop = base.backboneLeft.length - 1
+    expect((span.topStart + span.topLen) % a.sequence.length, 'control: the top strand of the listed fragment ends at the end of the left backbone').toBe(lastOfTop + 1)
+    let tried = 0
+    for (const at of [lastOfTop, lastOfTop - 1, lastOfTop - 2, BACKBONE_START + OH.A.length]) {
+      const changed = a.sequence.slice(0, at) + (a.sequence[at] === 'A' ? 'C' : 'A') + a.sequence.slice(at + 1)
+      const mutant: SourcePart = { ...a, id: 'pEnd', name: 'pEnd', sequence: changed }
+      const frags = listed([a, mutant, vector('pB', 12)])
+      expect(frags, `the change at ${at} made or took a recognition site`).toHaveLength(3)
+      expect(groupIdentical(frags).map((g) => g.members.map((m) => m.partName)), `a change at ${at} of ${a.sequence.length}`).toEqual([['pA', 'pB'], ['pEnd']])
+      tried++
+    }
+    expect(tried).toBe(4)
   })
 
   it('the same bases with another annotation inside are two groups, and an annotation at another position as well', () => {
@@ -128,9 +147,10 @@ describe('the tooltip names the plasmids of a group', () => {
 
 describe('the window shows the groups', () => {
   const view = readFileSync(new URL('./GoldenGateView.tsx', import.meta.url), 'utf8')
+  const derived = readFileSync(new URL('./useFragmentsAndAssembly.ts', import.meta.url), 'utf8') // the chain of memos the window takes its lists from
 
   it('groups the rows after filtering, shows a number on a row and a chip that stands for several plasmids, and counts the rows that are left', () => {
-    expect(view).toMatch(/groupIdentical\(rows\)/)
+    expect(derived).toMatch(/groupIdentical\(rows\)/)
     expect(view).toMatch(/groupIdentical\(plasmids\)/)
     expect(view).toMatch(/groups\.length - MAX_ROWS/)
     expect(view).toMatch(/×\{formatNumber\(n\)\}/)

@@ -2,7 +2,7 @@
 // the list stopped at the first 20000, so that from about ten junctions with three enzymes the first junctions never got the later enzymes, and a plan that needs one of
 // them there was reported as "no one-pot plan" (the overhang AGC after the first part, readable only with SapI).
 import { describe, expect, it } from 'vitest'
-import { enzymeAssignments } from './typeIISPlan'
+import { enzymeAssignments } from './enzymeRanking'
 import { planCloning } from './planCloning'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'

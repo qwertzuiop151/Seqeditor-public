@@ -6,7 +6,7 @@
 //   - a near copy of an overlap in the pool (up to 12 % mismatches) is reported, never a reason to stop,
 //   - a part of up to 70 bp rides on a neighbour's primer: one fragment less.
 import { describe, expect, it } from 'vitest'
-import { nearCopies, circSlice } from './cloningMath'
+import { nearCopies } from './cloningMath'
 import { chooseAnnealing, plainTpl, tplSlice } from './primerDesign'
 import { chooseOverlap, circularPool } from './gibsonPlan'
 import { planCloning } from './planCloning'
@@ -95,12 +95,18 @@ describe('a plan the rules refuse is made with the misses named', () => {
     expect(p.warnings.join(' ')).toMatch(/Junction .* \| .*: the overlap carries \d+ G\/C \(minimum 10\)/)
   })
 
-  it('stays a failure when a hard rule is what stops it (no unique overlap at all)', () => {
+  it('stays a failure when a hard rule is what stops it (no unique overlap at all), with the misses allowed as without', () => {
     const repeat = randomDna(200, 41, ALL_SITES)
-    // the same 200 bp as two parts: every overlap occurs twice in the pool
+    // the same 200 bp as two parts: every overlap between them occurs twice in the pool
     const parts = [{ id: 'a', name: 'a', sequence: repeat }, { id: 'b', name: 'b', sequence: repeat }, part('v', 900, 42)]
-    const p = planCloning(parts, { chemistry: 'gibson', gibson: { stages: 'single' } })
-    expect(isFailure(p) || p.verification.problems.length > 0).toBe(true)
+    for (const allowRuleMisses of [false, true]) {
+      const p = planCloning(parts, { chemistry: 'gibson', gibson: { stages: 'single', rules: { allowRuleMisses } } })
+      expect(isFailure(p), `allowRuleMisses ${allowRuleMisses}`).toBe(true)
+      if (isFailure(p)) {
+        expect(p.reason).toBe('no Gibson plan reproduces the construct')
+        expect(p.details).toEqual(['no overlap at a | b (last bases of a: no unique overlap up to 60 nt; first bases of b: no unique overlap up to 60 nt)'])
+      }
+    }
   })
 })
 
@@ -136,12 +142,33 @@ describe('a short part rides on a neighbour\'s primer', () => {
 })
 
 describe('chooseOverlap keeps the hard floors', () => {
-  it('never takes an overlap shorter than the join floor even when the rules are being missed', () => {
-    const target = randomDna(400, 81, [], 0.15)
-    const left = { id: 'l', name: 'l', start: 0, length: 200 }
-    const right = { id: 'r', name: 'r', start: 200, length: 200 }
-    const res = chooseOverlap(target, left, right, circularPool(target), { ...DEFAULT_RULES, allowRuleMisses: true })
-    if (typeof res !== 'string') expect(res.length).toBeGreaterThanOrEqual(15)
-    expect(circSlice(target, 0, 1)).toHaveLength(1)
+  const target = randomDna(400, 81, [], 0.15)
+  const left = { id: 'l', name: 'l', start: 0, length: 200 }
+  const right = { id: 'r', name: 'r', start: 200, length: 200 }
+  const pool = circularPool(target)
+  // rules that no overlap can meet (100 G/C), so that the second pass, the one that may miss the rules, is the one that answers
+  const unmeetable = { ...DEFAULT_RULES, minOverlapGc: 100 }
+  const gcOf = (s: string) => [...s].filter((c) => c === 'G' || c === 'C').length
+
+  it('with the rules out of reach the first pass has no answer and the second takes the unique overlap that misses them least, and says which rule it misses', () => {
+    expect(chooseOverlap(target, left, right, pool, unmeetable)).toMatch(/^no overlap at l \| r \(last bases of l: fewer than 100 G\/C up to 60 nt; first bases of r: fewer than 100 G\/C up to 60 nt\)$/)
+    const res = chooseOverlap(target, left, right, pool, { ...unmeetable, allowRuleMisses: true })
+    if (typeof res === 'string') throw new Error(res)
+    // the overlap is the last bases of the left molecule or the first bases of the right one, as long as it says (the junction lies at base 200), and it occurs once
+    expect(res.sequence).toBe(res.carrier === 'left' ? target.slice(200 - res.length, 200) : target.slice(200, 200 + res.length))
+    expect(pool(res.sequence)).toBe(1)
+    expect(res.gc).toBe(gcOf(res.sequence))
+    expect(res.notes).toEqual([`the overlap carries ${res.gc} G/C (minimum 100)`])
+  })
+
+  it('never takes an overlap shorter than the join floor of 15 nt even when the rules are being missed', () => {
+    // the longest overlap the rules allow is 14 nt, below the floor: there is none, whatever the second pass would be willing to miss
+    const tooShort = chooseOverlap(target, left, right, pool, { ...unmeetable, allowRuleMisses: true, maxOverlapLen: 14 })
+    expect(tooShort).toMatch(/^no overlap at l \| r /)
+    // with room for the floor itself the overlap is 15 nt, and it says that it is shorter than the rules ask for
+    const atTheFloor = chooseOverlap(target, left, right, pool, { ...unmeetable, allowRuleMisses: true, maxOverlapLen: 15 })
+    if (typeof atTheFloor === 'string') throw new Error(atTheFloor)
+    expect(atTheFloor.length).toBe(15)
+    expect(atTheFloor.notes).toContain('the overlap is 15 nt (minimum 20)')
   })
 })

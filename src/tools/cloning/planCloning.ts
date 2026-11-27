@@ -4,10 +4,12 @@
 // exists, parts whose ends take no primer are carried too. Every way to hand them to their neighbours is planned and the best plan wins.
 import { planGibson, type GibsonOptions } from './gibsonPlan'
 import { planHybrid, type HybridOptions } from './hybridPlan'
-import { cutKey, planTypeIIS, prepareParts, type TypeIISOptions } from './typeIISPlan'
-import { enzymeGeometry } from './typeIISDesign'
+import { cutKey } from './enzymeRanking'
+import { planTypeIIS, type TypeIISOptions } from './typeIISPlan'
+import { prepareParts } from './prepareParts'
+import { enzymeGeometry } from './enzymeGeometry'
 import { MAX_CARRIED, carriedVariants, carriesAtAnEnd, primerObstacles, tooShortToAmplify, unprimableButCarriable, type CarriedVariant } from './carryParts'
-import { isClean } from './planPreference'
+import { comparePlans, isClean } from './planPreference'
 import { cleanBases } from '../../util/dna'
 import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure } from './cloningTypes'
 
@@ -89,14 +91,15 @@ function movePins(pins: Record<number, string> | undefined, members: number[][])
 }
 
 const oligoLength = (p: CloningPlan) => p.primers.reduce((a, x) => a + x.sequence.length, 0)
-/** Better of two plans: clean first, then fewer simulation problems, then fewer oligo bases in total. */
+/**
+ * Better of two plans (two ways to carry the short parts): by the ranking the planners use (planPreference.ts: clean first, then a circle that equals the construct, then fewer
+ * simulation problems, then fewer oligos), and of two plans that rank alike the one with fewer oligo bases in all. The ways to carry have no order of their own to prefer, so this
+ * tie goes to the cheaper one; the planners keep the plan they found first, which is the one of the better enzyme or grouping.
+ */
 export function better(a: CloningPlan | null, b: CloningPlan): CloningPlan {
   if (!a) return b
-  const ca = isClean(a)
-  const cb = isClean(b)
-  if (ca !== cb) return cb ? b : a
-  if (a.verification.circleEqualsTarget !== b.verification.circleEqualsTarget) return b.verification.circleEqualsTarget ? b : a
-  if (a.verification.problems.length !== b.verification.problems.length) return b.verification.problems.length < a.verification.problems.length ? b : a
+  const ranked = comparePlans(b, a)
+  if (ranked !== 0) return ranked < 0 ? b : a
   return oligoLength(b) < oligoLength(a) ? b : a
 }
 

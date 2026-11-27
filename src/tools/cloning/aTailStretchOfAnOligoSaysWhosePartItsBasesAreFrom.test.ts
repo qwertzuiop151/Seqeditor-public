@@ -1,12 +1,11 @@
-// A "tail" stretch in the oligo diagram is made of the construct's OWN bases, and the diagram says so (25.11.2026: "tail" was completely misleading; it has to be clear that these
-// are not random nucleotides). Between the overhang and the part an oligo anneals to, an oligo can carry bases of the neighbouring part: the overhang is the seam of two PCR products, so everything in
+// A "tail" stretch in the oligo diagram is made of the construct's OWN bases, and the diagram says so (25.11.2026: the word "tail" misled, as it reads as bases that were added; the diagram has to make clear
+// that these are the construct's bases). Between the overhang and the part an oligo anneals to, an oligo can carry bases of the neighbouring part: the overhang is the seam of two PCR products, so everything in
 // front of it comes from the left product, even where the overhang lies a few bases inside the right part. The stretch is named after the part its bases come from ("P1, 3 nt"), never "tail", and its note
 // says that they are not added bases. The claim is checked against the sequences of the parts, not against the planner's own bookkeeping.
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { junctionLine } from './junctionLine'
-import { bindingLengths, OWN_BASES_LEGEND, oligoSegmentLabel, oligoSegments, oligoTailNote } from './cloningViewModel'
+import { bindingLengths, OWN_BASES_LEGEND, oligoSegmentLabel, oligoSegments, oligoTailNote, pairedBases } from './cloningViewModel'
 import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { isFailure, type CloningPart } from './cloningTypes'
@@ -33,7 +32,8 @@ describe('oligoSegmentLabel and oligoTailNote', () => {
 })
 
 describe('the junction line of a Type IIS plan', () => {
-  // six parts of 50 % G/C: the planner puts the overhang a few bases inside the neighbouring part where the first four bases at the seam are not a usable overhang (measured: about 3 of 10 oligos carry such bases)
+  // six parts of 50 % G/C: the planner puts the overhang a few bases inside the neighbouring part where the first four bases at the seam are not a usable overhang (measured 27.11.2026: 2 of the 12 oligos of this plan
+  // carry such bases, at the junctions P0 | P1 and P2 | P3)
   const parts: CloningPart[] = Array.from({ length: 6 }, (_, i) => ({ id: 'p' + i, name: 'P' + i, sequence: randomDna(300 + 40 * i, 100 + i, [], 0.5).toUpperCase() }))
   const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'auto', enzymes: ['BpiI', 'BsaI', 'Esp3I', 'SapI'], candidates: true } })
   if (isFailure(plan)) throw new Error(plan.reason)
@@ -67,7 +67,7 @@ describe('the junction line of a Type IIS plan', () => {
       const fwd = plan.primers.find((p) => p.name === plan.amplicons.find((a) => a.name === j.rightPart)?.primers[0])
       if (!rev || !fwd) continue
       for (const [primer, own, neighbour] of [[rev, left, right], [fwd, right, left]] as const) {
-        for (const seg of oligoSegments(primer, j.enzyme, binding.get(primer.name) ?? primer.annealing.length)) {
+        for (const seg of oligoSegments(primer, j.enzyme, pairedBases(binding, primer))) {
           if (seg.role !== 'tail' || seg.binds) continue
           checked++
           const onTheConstructStrand = primer.direction === 'reverse' ? revComp(seg.text) : seg.text
@@ -95,10 +95,6 @@ describe('the junction line of a Type IIS plan', () => {
     expect(OWN_BASES_LEGEND).toMatch(/bases of the construct itself, not added bases/)
     expect(OWN_BASES_LEGEND).not.toMatch(/[–—]/) // no dash in a text of the window
   })
-
-  it('draws the explaining line once above the junction lines, and only where such a stretch is drawn', () => {
-    const view = readFileSync(new URL('./JunctionLines.tsx', import.meta.url), 'utf8')
-    expect(view).toContain("lines.some(({ r }) => r.ok && r.line.ownBases)")
-    expect(view).toMatch(/\{ownBases && <div style=\{toolMuted\}>\{OWN_BASES_LEGEND\}<\/div>\}/)
-  })
+  // where the line stands (once, above the lines, and only where such a stretch is drawn) is run on the mounted window in
+  // theLineThatSaysWhatOwnBasesAreStandsOnceAboveTheJunctionLinesAndOnlyWhereSuchAStretchIsDrawn.test.tsx
 })

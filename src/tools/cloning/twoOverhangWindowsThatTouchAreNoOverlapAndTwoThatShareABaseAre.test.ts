@@ -1,7 +1,7 @@
-// The windows of a tube may not overlap (typeIISDesign.ts chooseWindows): two that lie side by side, the end of one next to the start of the other, are fine; one shared base is an overlap.
+// The windows of a tube may not overlap (typeIISWindows.ts chooseWindows): two that lie side by side, the end of one next to the start of the other, are fine; one shared base is an overlap.
 // Found by the mutation test of the Custom cloning core (stage 2, level D): "touching is overlapping" was seen by no unit test and not by the gate against pydna.
 import { describe, expect, it } from 'vitest'
-import { chooseWindows, type CandidateSet, type WindowCandidate } from './typeIISDesign'
+import { chooseWindows, type CandidateSet, type WindowCandidate } from './typeIISWindows'
 import { DEFAULT_RULES } from './cloningTypes'
 
 const window = (start: number, seq: string) => ({ start, seq }) as unknown as WindowCandidate

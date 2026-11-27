@@ -1,8 +1,8 @@
 // The enzyme control of Custom cloning (issue #191): one row per enzyme, "every candidate" until the user restricts, and what a remembered choice means.
 import { describe, expect, it } from 'vitest'
 import { getAllEnzymeDefs } from '../../enzymes/enzymeData'
-import { enzymeGeometry } from './typeIISDesign'
-import { enzymeGroups } from './typeIISPlan'
+import { enzymeGeometry } from './enzymeGeometry'
+import { enzymeGroups } from './enzymeRanking'
 import { candidateNames, choiceFromList, enzymesOf, offeredEnzymes, restoreChoice } from './enzymeChoiceModel'
 
 // the enzymes the planners can use, as the window lists them (EnzymeChoice.offered without the .tsx import)
@@ -40,6 +40,15 @@ describe('one row per enzyme (03.11.2026: isoschizomers are not treated differen
 
   it('every row carries a recognition site', () => {
     for (const o of offered) expect(o.site, o.name).toMatch(/^[ACGT]+$/)
+  })
+
+  it('the rows are sorted by name, however the library lists the enzymes', () => {
+    // the order the planners try the enzymes in is another one (a kit tube first, then the longer overhang): the chooser lists by name
+    const rows = (names: string[]) => offeredEnzymes(names.map((name) => ({ name }))).map((o) => o.name)
+    expect(rows(['LguI', 'BsaI', 'BpiI', 'AarI'])).toEqual(['AarI', 'BpiI', 'BsaI', 'LguI'])
+    expect(rows(['AarI', 'BsaI', 'BpiI', 'LguI'])).toEqual(['AarI', 'BpiI', 'BsaI', 'LguI'])
+    // upper and lower case do not order apart: a plain comparison of the letters would put BsaI before bpiI
+    expect(rows(['bpiI', 'BsaI', 'AarI'])).toEqual(['AarI', 'bpiI', 'BsaI'])
   })
 })
 

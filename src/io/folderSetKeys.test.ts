@@ -1,5 +1,5 @@
 // A module can keep a set of plasmid folders of its own (Golden Gate assembly: the plasmids that fit one another live in a folder of their own).
-// 2026-10-25: it explicitly does NOT reuse the general plasmid folders that already exist; that would be a bad idea.
+// Decided 2026-10-25: its folders are a set of their own and nothing is taken over from the general plasmid folders of Quick-open and Search library, which would bury the kit's plasmids under every other construct.
 // So: a folder saved in one set is in no other set, a module's set starts empty however full the general set is, and the window asks for its
 // folders through its own key, never through the general one.
 import { readFileSync } from 'node:fs'
@@ -63,9 +63,14 @@ describe('the Golden Gate window', () => {
   const search = readFileSync(new URL('../search/LibrarySearchView.tsx', import.meta.url), 'utf8')
 
   it('reads its folders through its own key', () => {
-    expect(view).toContain('useLibraryIndex(GOLDEN_GATE_FOLDERS_KEY)')
+    expect(view).toMatch(/useLibraryIndex\(GOLDEN_GATE_FOLDERS_KEY[,)]/)
     expect(view).not.toMatch(/useLibraryIndex\(\s*\)/)
     expect(view).not.toContain('getStoredPlasmidFolders')
+  })
+
+  it('reads the files again every time it opens, behind the stored index (the product is built from the files as they are now)', () => {
+    expect(view).toContain('useLibraryIndex(GOLDEN_GATE_FOLDERS_KEY, { rescanStoredIndex: true })')
+    expect(search).not.toContain('rescanStoredIndex')
   })
 
   it('Search library keeps the general set', () => {

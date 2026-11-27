@@ -2,7 +2,7 @@
 // parts has n junctions, not one more for every chain), and the template of a molecule that carries short parts in front of its part starts that many bases BEFORE the first base of the part.
 import { describe, expect, it } from 'vitest'
 import { planGibson } from './gibsonPlan'
-import { partTpl, prepareParts } from './typeIISPlan'
+import { partTpl, prepareParts } from './prepareParts'
 import { partTemplates } from './planTubes'
 import { randomDna } from './cloningTestSequences'
 import { isFailure, type CloningPart } from './cloningTypes'

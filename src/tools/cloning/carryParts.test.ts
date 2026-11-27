@@ -94,12 +94,15 @@ describe('a plan with a carried part', () => {
     expect(new Set(plan.junctions.map((j) => j.afterPart)).size).toBe(plan.junctions.length)
   })
 
-  it('a recognition site inside the carried part is found: that enzyme is not used, or the primer is refused', () => {
+  it('a recognition site inside the carried part is found, and that enzyme is not used', () => {
+    // the carried part holds GGTCTC, the site of BsaI; the other parts are made free of every site, so it is the one site in the construct
     const parts = [part('promoter', 300, 21), { id: 'rbs', name: 'rbs', sequence: 'AAGGAGGTCTCATATGAAAAAAAAAA' }, part('gene', 600, 22), part('vector', 1000, 23)]
     const plan = planOf(parts, 'typeIIS')
     expect(plan.verification.circleEqualsTarget).toBe(true)
-    // BsaI cannot join these in one tube (the site is in the construct), so the plan does not use it for a reaction that carries the part
-    expect(plan.enzymes.find((e) => e.enzyme === 'BsaI')?.sitesInConstruct).toBeGreaterThan(0)
+    expect(plan.enzymes.find((e) => e.enzyme === 'BsaI')?.sitesInConstruct).toBe(1)
+    // BsaI cannot join these in one tube (the site is in the construct), so no junction of the plan is cut by it
+    expect(plan.junctions.length).toBeGreaterThan(0)
+    expect(plan.junctions.filter((j) => j.enzyme === 'BsaI')).toEqual([])
   })
 
   it('a part that is long enough by size but whose ends take no primer is carried when nothing else works', () => {
@@ -142,29 +145,61 @@ describe('a plan with a carried part', () => {
     expect(plan.verification.circleEqualsTarget).toBe(true)
   })
 
-  it('an existing oligo is not used at the end of a part that carries bases (it was not made with them); the other end keeps it', () => {
-    const gene = part('gene', 700, 81)
-    const parts: CloningPart[] = [part('promoter', 300, 82), { id: 'rbs', name: 'rbs', sequence: rbs }, { ...gene, fixedForward: gene.sequence.slice(0, 25), fixedForwardName: 'oGeneF', fixedReverse: revComp(gene.sequence.slice(-25)), fixedReverseName: 'oGeneR' }, part('vector', 1100, 83)]
-    const plan = planCloning(parts, { chemistry: 'gibson', gibson: {} })
-    expect(isFailure(plan)).toBe(false)
+  // An oligo of the lab is used as an outer primer where a part ends an arc of a two-step plan (an end that joins a neighbour inside the arc needs a tailed primer of its own). The RBS rides on the forward primer of the gene.
+  const gene = part('gene', 700, 81)
+  const geneOligos = { fixedForward: gene.sequence.slice(0, 25), fixedForwardName: 'oGeneF', fixedReverse: revComp(gene.sequence.slice(-25)), fixedReverseName: 'oGeneR' }
+  const twoStep = (groups: number[][]) => ({ chemistry: 'typeIIS' as const, typeIIS: { stages: 'two-step' as const, groups } })
+
+  it('an existing oligo is not used at the end of a part that carries bases (it was not made with them), where it is used at the other ends', () => {
+    const vector = part('vector', 1100, 83)
+    const vectorReverse = revComp(vector.sequence.slice(-25))
+    const parts: CloningPart[] = [part('promoter', 300, 82), { id: 'rbs', name: 'rbs', sequence: rbs }, { ...gene, ...geneOligos }, { ...vector, fixedReverse: vectorReverse, fixedReverseName: 'oVectorR' }]
+    // the gene (with the RBS) starts the arc rbs + gene, vector: its forward end is an end of the arc, where the lab's oligo would be used if it carried the RBS
+    const plan = planCloning(parts, twoStep([[1, 2, 3], [0]]))
+    expect(isFailure(plan) ? plan.reason + ' | ' + plan.details.join(' | ') : '').toBe('')
     if (isFailure(plan)) return
     expect(plan.verification.circleEqualsTarget).toBe(true)
-    // the plan never lists the existing forward oligo as the gene's left primer when the RBS rides on it
-    const gl = plan.primers.find((x) => x.purpose.startsWith('rbs + gene, left') || x.purpose.startsWith('gene, left'))
-    expect(gl).toBeDefined()
+    // the forward primer of the gene is a new one with the RBS in its tail, and the lab's forward oligo is not in the plan at all
+    const left = plan.primers.find((x) => x.purpose.startsWith('rbs + gene, left'))!
+    expect(left.existing).toBeUndefined()
+    expect(left.tail.includes(rbs)).toBe(true)
+    expect(plan.primers.some((x) => x.name === 'oGeneF')).toBe(false)
+    // the end of the vector, which carries nothing, is the only end that uses an oligo of the lab
+    expect(plan.primers.filter((x) => x.existing).map((x) => [x.name, x.sequence, x.tail])).toEqual([['oVectorR', vectorReverse, '']])
   })
 
-  it('an overhang chosen for a junction of the user list is kept, and a choice at a junction that lies inside a carried molecule is dropped', () => {
+  it('the other end of a part that carries bases at one end keeps the oligo of the lab', () => {
+    const parts: CloningPart[] = [part('promoter', 300, 82), { id: 'rbs', name: 'rbs', sequence: rbs }, { ...gene, ...geneOligos }, part('vector', 1100, 83)]
+    // the gene (with the RBS) ends the arc promoter, rbs + gene: its reverse end is an end of the arc
+    const plan = planCloning(parts, twoStep([[0, 1, 2], [3]]))
+    expect(isFailure(plan) ? plan.reason + ' | ' + plan.details.join(' | ') : '').toBe('')
+    if (isFailure(plan)) return
+    expect(plan.verification.circleEqualsTarget).toBe(true)
+    const used = plan.primers.filter((x) => x.existing)
+    expect(used.map((x) => [x.name, x.sequence, x.tail])).toEqual([['oGeneR', geneOligos.fixedReverse, '']])
+    expect(used[0].purpose.startsWith('rbs + gene, right')).toBe(true)
+    // the forward end of the gene is inside the arc and carries the RBS: a primer of the plan, not the lab's oligo
+    expect(plan.primers.some((x) => x.name === 'oGeneF')).toBe(false)
+  })
+
+  it('an overhang chosen for a junction of the user list is kept, also at the junction after a carried part, by the way of carrying that puts a junction there', () => {
     const parts = [part('promoter', 300, 91), { id: 'rbs', name: 'rbs', sequence: rbs }, part('gene', 700, 92), part('vector', 1100, 93)]
+    const molecules = (p: CloningPlan) => p.parts.map((s) => (s.members ?? []).map((m) => m.name).join('+'))
     const free = planOf(parts, 'typeIIS')
     const after0 = free.junctions.find((j) => j.afterPart === 0)!
     // choose another overhang that also occurs near that junction: the one the free plan used is certainly usable
     const pinned = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { overhangs: { 0: after0.sequence } } })
     expect(isFailure(pinned)).toBe(false)
     if (!isFailure(pinned)) expect(pinned.junctions.find((j) => j.afterPart === 0)!.sequence).toBe(after0.sequence)
-    // a pin at the junction after the RBS: it exists only when the promoter carries the RBS, and the plan stays valid either way
+    // free, the gene carries the RBS on its forward primer (promoter | rbs + gene), so there is no junction after the RBS; a choice there is kept by the way that has one: the promoter carries the RBS
+    expect(molecules(free)).toEqual(['promoter', 'rbs+gene', 'vector'])
+    expect(free.junctions.find((j) => j.afterPart === 1)).toBeUndefined()
     const odd = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { overhangs: { 1: 'AAAA' } } })
-    if (!isFailure(odd)) expect(odd.verification.circleEqualsTarget).toBe(true)
+    expect(isFailure(odd) ? odd.reason : '').toBe('')
+    if (isFailure(odd)) return
+    expect(molecules(odd)).toEqual(['promoter+rbs', 'gene', 'vector'])
+    expect(odd.junctions.find((j) => j.afterPart === 1)!.sequence).toBe('AAAA')
+    expect(odd.verification.circleEqualsTarget).toBe(true)
   })
 
   describe('a chosen overhang is kept or the plan says why not', () => {

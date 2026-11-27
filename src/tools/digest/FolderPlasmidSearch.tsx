@@ -11,6 +11,7 @@ import { useQuickOpenApi } from '../../workspace/QuickOpen'
 import { parseSequenceFile } from '../../io/openFile'
 import type { PlasmidInput } from './comparator'
 import { fileErrorText } from '../../io/fileErrorText'
+import { idOfFile } from '../../search/librarySearch'
 
 export default function FolderPlasmidSearch({ onAdd }: { onAdd: (p: PlasmidInput) => void }) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -113,7 +114,7 @@ export default function FolderPlasmidSearch({ onAdd }: { onAdd: (p: PlasmidInput
           <ScanNotice scan={qo.scan} />
           {matches.map((m, i) => (
             <div
-              key={`${m.folderIdx}:${m.rel}`}
+              key={idOfFile(m.folderIdx, m.rel)}
               role="option"
               aria-selected={i === highlight}
               onMouseEnter={() => setHighlight(i)}

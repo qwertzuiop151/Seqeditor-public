@@ -102,6 +102,8 @@ describe('the finished construct and the assembly map of a plan whose part carri
     // the exons keep their lengths (81 and 101 bases) and their distance (their first bases lie 200 apart in the source)
     expect(exons.map((l) => l.end - l.start + 1)).toEqual([81, 101])
     expect(exons[1].start - exons[0].start).toBe(200)
+    // and they lie on the bases of the source they name: the exons are bases 100 to 180 and 300 to 400 of it (0-based)
+    expect(exons.map((l) => map.sequence.slice(l.start, l.end + 1))).toEqual([source.slice(100, 181), source.slice(300, 401)])
     expect(map.features.some((f) => f.locations && f.name !== 'ndhB')).toBe(false)
     expect(genbankTextOfRebuilt({ ...map })).toMatch(/CDS\s+join\(\d+\.\.\d+,\d+\.\.\d+\)/)
   })

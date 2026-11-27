@@ -7,7 +7,7 @@ import { revComp } from '../../util/dna'
 import { APPEARANCE_PALETTE } from '../../editor/appearance'
 import type { CloningPlan, DesignedPrimer, Junction } from './cloningTypes'
 import { primersOfAmplicon } from './ampliconPrimers'
-import { OLIGO_ROLE_COLOR, oligoSegmentLabel, oligoSegments, oligoTailNote, type OligoSegment } from './cloningViewModel'
+import { OLIGO_ROLE_COLOR, oligoSegmentLabel, oligoSegments, oligoTailNote, pairedBases, type OligoSegment } from './cloningViewModel'
 
 /** The N between the two ends. */
 export const JUNCTION_GAP = 10
@@ -18,7 +18,7 @@ export const CLONING_CHAR_WIDTH = 15
 const ANNEAL_SHOWN = 10
 
 /** The colour of the stretch of an oligo that pairs with the template. */
-export const ANNEAL_COLOR = '#d6dbe6'
+const ANNEAL_COLOR = '#d6dbe6'
 
 export interface JunctionFeature {
   id: string
@@ -34,7 +34,7 @@ export interface JunctionFeature {
   notes?: Record<string, string[]>
 }
 
-export interface JunctionLine {
+interface JunctionLine {
   name: string
   sequence: string
   circular: false
@@ -43,28 +43,31 @@ export interface JunctionLine {
   enzyme?: string
   /** Whether a stretch of the construct's own bases is drawn on it (named after its part or "native"): the window then explains it once (OWN_BASES_LEGEND). */
   ownBases: boolean
+  /**
+   * The oligo each primer bar was drawn from, by the id of the bar. A bar stands for the oligo of the plan it was drawn from and for no other: the names are the user's and two oligos of
+   * a plan may carry one (ampliconPrimers.ts), so whoever copies or renames a bar takes the oligo from here, never from the plan by the bar's name.
+   */
+  oligoOfBar: Record<string, DesignedPrimer>
 }
 
-export type JunctionLineResult = { ok: true; line: JunctionLine } | { ok: false; reason: string }
+type JunctionLineResult = { ok: true; line: JunctionLine } | { ok: false; reason: string }
 
 /**
- * The name of the oligo whose drawing is exactly the range `sel` (a primer clicked on the line selects its whole stretch), or null. A line draws only
- * the 5' part of each oligo, so the bases of that stretch are NOT the oligo: whoever copies a clicked primer has to be handed the whole oligo of the
- * plan by this name.
+ * The oligo whose drawing is exactly the range `sel` (a primer clicked on the line selects its whole stretch), or null. A line draws only the 5' part of each oligo, so the bases of that
+ * stretch are NOT the oligo: whoever copies a clicked primer has to be handed the whole oligo of the plan, and the one this bar was drawn from, not one that carries the same name.
  */
-export function primerAtRange(line: JunctionLine, sel: { start: number; end: number }): string | null {
+export function primerAtRange(line: JunctionLine, sel: { start: number; end: number }): DesignedPrimer | null {
   const hit = Object.values(line.features).find((f) => f.type === 'PCR_primer' && f.start === sel.start && f.end === sel.end)
-  return hit ? hit.name : null
+  return hit ? (line.oligoOfBar[hit.id] ?? null) : null
 }
 
 /**
- * The oligo of the plan that a double-clicked bar of a junction line stands for, when it can be renamed: a primer bar (its name is the oligo's), and
- * an oligo the plan designed. An oligo that is one of the lab's tables keeps the name it has there, and a stretch of an oligo (site, overhang,
- * annealed) is no oligo.
+ * The oligo that a double-clicked bar of a junction line stands for, when it can be renamed: a primer bar, and an oligo the plan designed. An oligo that is one of the lab's tables keeps the
+ * name it has there, and a stretch of an oligo (site, overhang, annealed) is no oligo. It is the oligo the bar was drawn from (`oligoOfBar`), whatever other oligos carry its name.
  */
-export function renamableOligoOfBar(plan: CloningPlan, bar: { name: string; type: string }): DesignedPrimer | null {
+export function renamableOligoOfBar(line: JunctionLine, bar: { id: string; type: string }): DesignedPrimer | null {
   if (bar.type !== 'PCR_primer') return null
-  const oligo = plan.primers.find((p) => p.name === bar.name)
+  const oligo = line.oligoOfBar[bar.id]
   return oligo && !oligo.existing ? oligo : null
 }
 
@@ -94,16 +97,18 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
   const enzyme = j.enzyme ?? left.enzyme ?? right.enzyme
 
   const features: Record<string, JunctionFeature> = {}
+  const oligoOfBar: Record<string, DesignedPrimer> = {}
   let ownBases = false
   let k = 0
-  const add = (f: Omit<JunctionFeature, 'id' | 'forward'>) => {
+  const add = (f: Omit<JunctionFeature, 'id' | 'forward'>): string => {
     const id = `junction-${k++}`
     features[id] = { ...f, id, forward: f.strand === 1 }
+    return id
   }
   // the oligo as far as it is shown, in the colour the app gives a forward / reverse primer, then its stretches by what they are for
   // `own` is the part this oligo anneals to, `neighbour` the part on the other side of the junction: the bases of a "tail" stretch are the construct's own, and the label says whose
   const draw = (p: DesignedPrimer, footprintAt: number, strand: 1 | -1, n: number, own: string, neighbour: string) => {
-    add({
+    const barId = add({
       name: p.name,
       type: 'PCR_primer',
       start: footprintAt,
@@ -114,10 +119,11 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
       arrowheadType: strand === 1 ? 'TOP' : 'BOTTOM',
       notes: { note: [`${p.sequence.length} nt, 5' to 3': ${p.sequence.toUpperCase()}`] },
     })
+    oligoOfBar[barId] = p
     // runs of one role are one stretch here, whether or not all of their bases pair with the template (the oligo list shows that in bold); a "tail" is cut where the pairing begins,
     // because its two halves come from two parts (the bases that pair from the oligo's own part, the bases beyond them from the neighbour)
     const stretches: OligoSegment[] = []
-    const whole = oligoSegments(p, enzyme, binding.get(p.name) ?? p.annealing.length)
+    const whole = oligoSegments(p, enzyme, pairedBases(binding, p))
     const withSite = whole.some((w) => w.role === 'site')
     let seen = 0
     for (const piece of whole) {
@@ -153,7 +159,7 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
     }
     // The bases of the oligo that really pair with the template, from its 3' end back: the annealing part the design chose plus the native bases of
     // the tail (a window of the junction inside this part is read off the part, so its bases pair too). Where nothing of it is shown, nothing is drawn.
-    const paired = binding.get(p.name) ?? p.annealing.length
+    const paired = pairedBases(binding, p)
     const a = Math.max(0, p.sequence.length - paired)
     if (a < n) {
       add({
@@ -173,6 +179,6 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
 
   return {
     ok: true,
-    line: { name: `${j.leftPart} | ${j.rightPart}`, sequence: leftEnd + 'N'.repeat(JUNCTION_GAP) + rightEnd, circular: false, features, enzyme, ownBases },
+    line: { name: `${j.leftPart} | ${j.rightPart}`, sequence: leftEnd + 'N'.repeat(JUNCTION_GAP) + rightEnd, circular: false, features, enzyme, ownBases, oligoOfBar },
   }
 }

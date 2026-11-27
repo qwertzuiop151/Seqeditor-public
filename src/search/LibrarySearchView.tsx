@@ -8,6 +8,8 @@
 // Files that fail to parse are counted and reported honestly rather than silently skipped.
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useDragGesture } from '../util/useDragGesture'
+import { useDebouncedValue } from '../util/useDebouncedValue'
+import { keyActivate } from '../util/keyActivate'
 import { readFolderFile } from '../io/quickOpen'
 import { useLibraryIndex } from './useLibraryIndex'
 import { FolderChips, ScanNotice } from '../workspace/FolderBar'
@@ -21,6 +23,7 @@ import {
   matchedBases,
   isRunnableQuery,
   isCombinedFeatureQuery,
+  COMBINED_FEATURE_EXAMPLE,
   queryLengthOf,
   MIN_QUERY_LEN,
   isNucleotideQuery,
@@ -28,6 +31,7 @@ import {
   parseLengthBound,
   lengthFieldProps,
   effectiveFeatureType,
+  idOfFile,
   type SearchMode,
   type SearchQuery,
   type FileHits,
@@ -53,7 +57,7 @@ function agoLabel(savedAt: number, now: number): string {
 }
 
 const MODES: { id: SearchMode; label: string; hint: string }[] = [
-  { id: 'feature', label: 'Features', hint: 'Feature name or description, e.g. "terminator" or "GFP + NOS terminator"' },
+  { id: 'feature', label: 'Features', hint: `Feature name or description, e.g. "terminator" or "${COMBINED_FEATURE_EXAMPLE}"` },
   { id: 'sequence', label: 'Sequence / oligo', hint: 'DNA motif or oligo sequence; both strands, IUPAC codes' },
   { id: 'protein', label: 'Protein motif', hint: 'Amino acid motif, e.g. "HHHHHH"; six frames, X = any residue' },
 ]
@@ -71,7 +75,7 @@ export default function LibrarySearchView({
   const [text, setText] = useState('')
   // Typing must stay responsive on a big library: the input updates instantly, the SEARCH runs on
   // a slightly debounced copy of the text.
-  const [debouncedText, setDebouncedText] = useState('')
+  const [debouncedText] = useDebouncedValue(text, 120)
   const [featureType, setFeatureType] = useState('')
   const [minLength, setMinLength] = useState('')
   const [maxLength, setMaxLength] = useState('')
@@ -82,11 +86,6 @@ export default function LibrarySearchView({
   // Sort: click a header to sort by that characteristic; click again to reverse. null = default
   // order (by name, then file — the reading order groupHits already produces).
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 } | null>(null)
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedText(text), 120)
-    return () => clearTimeout(t)
-  }, [text])
 
   const folders = folderSet.folders
   const supported = folderSet.supported
@@ -139,7 +138,7 @@ export default function LibrarySearchView({
       // select from its start to the end of the molecule so the view still lands on the find.
       const start = hit.start - 1
       const end = hit.end >= hit.start ? hit.end - 1 : Math.max(start, rec.length - 1)
-      onOpenFile(file, { select: { start, end }, sourceKey: `${rec.folderIdx}:${rec.rel}` })
+      onOpenFile(file, { select: { start, end }, sourceKey: idOfFile(rec.folderIdx, rec.rel) })
     } catch (err) {
       window.toastr?.error(fileErrorText(err, 'read'), 'Could not open file')
     }
@@ -402,7 +401,7 @@ export default function LibrarySearchView({
                     tabIndex={0}
                     aria-expanded={open}
                     onClick={(e) => { e.stopPropagation(); toggleGroup(g.key) }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleGroup(g.key) } }}
+                    onKeyDown={keyActivate(() => toggleGroup(g.key), { stopPropagation: true })}
                     title={open ? 'Hide matches' : `Show all ${g.count} matches`}
                   >
                     {groupCountLabel(g)}
@@ -433,12 +432,7 @@ export default function LibrarySearchView({
                     aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
                     style={{ ...headerCellStyle, justifyContent: c.align === 'right' ? 'flex-end' : c.align === 'center' ? 'center' : 'flex-start', cursor: 'pointer', color: sort?.key === c.key ? ACCENT : undefined }}
                     onClick={() => toggleSort(c.key)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault() // Space would scroll the list instead
-                        toggleSort(c.key)
-                      }
-                    }}
+                    onKeyDown={keyActivate(() => toggleSort(c.key))}
                     title={`Sort by ${c.label.toLowerCase()}`}
                   >
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.label}</span>
@@ -472,7 +466,7 @@ export default function LibrarySearchView({
                         tabIndex={multi ? 0 : undefined}
                         aria-expanded={multi ? open : undefined}
                         aria-label={multi ? (open ? 'Collapse matches' : 'Expand matches') : undefined}
-                        onKeyDown={multi ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleGroup(g.key) } } : undefined}
+                        onKeyDown={multi ? keyActivate(() => toggleGroup(g.key), { stopPropagation: true }) : undefined}
                         onClick={multi ? (e) => { e.stopPropagation(); toggleGroup(g.key) } : undefined}
                         onMouseEnter={multi ? (e) => (e.currentTarget.style.background = 'rgba(127,178,229,0.2)') : undefined}
                         onMouseLeave={multi ? (e) => (e.currentTarget.style.background = 'transparent') : undefined}
@@ -488,17 +482,12 @@ export default function LibrarySearchView({
                       <div style={memberListStyle}>
                         {g.members.map((m, i) => (
                           <div
-                            key={`${m.record.folderIdx}:${m.record.rel}:${i}`}
+                            key={`${idOfFile(m.record.folderIdx, m.record.rel)}:${i}`}
                             role="button"
                             tabIndex={0}
                             style={memberRowStyle}
                             onClick={() => void openHit(m)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault()
-                                void openHit(m)
-                              }
-                            }}
+                            onKeyDown={keyActivate(() => void openHit(m))}
                             onMouseEnter={(e) => (e.currentTarget.style.background = ROW_HOVER)}
                             onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                             title={`${m.record.folderName}/${m.record.rel} · ${formatNumber(m.record.length)} bp · ${m.record.circular ? 'circular' : 'linear'} · click to open and select this match`}

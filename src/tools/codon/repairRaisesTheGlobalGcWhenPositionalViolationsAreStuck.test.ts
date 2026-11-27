@@ -2,8 +2,9 @@
 // violation that no swap lowers (a run of Met codons, a repeat that has no synonym to break) kept the GC of the whole sequence out of its window for good, with the same shape as cs1-08: one
 // stuck violation held back everything after it. Now, when no positional swap lowers anything, the global GC is repaired all the same, under the same bound on the work.
 import { describe, expect, it } from 'vitest'
-import { defaultConstraintSet, forbiddenMotifConstraint, gcFraction, repair, repeatConstraint, type ConstraintSet } from './constraints'
+import { defaultConstraintSet, forbiddenMotifConstraint, repair, repeatConstraint, type ConstraintSet } from './constraints'
 import { translate } from './geneticCode'
+import { gcFractionOfLength as gcFraction } from '../../util/dna'
 
 /** AT-rich codons of amino acids that have a synonym with more G/C (K, N, I, L, F, Y, E, D, Q, H), in a fixed pseudo-random order: no repeat of 15 bases is made of them. */
 function atRichCodons(count: number, seed: number): string {

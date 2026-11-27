@@ -2,17 +2,17 @@
 // test of the Custom cloning core (stage 2, level D): refusing the part with exactly the minimum number of G/C was seen by no unit test and not by the gate against pydna.
 import { describe, expect, it } from 'vitest'
 import { fixedAnnealing, forwardAnnealing, reverseAnnealing } from './primerDesign'
-import { gcOf } from './cloningMath'
 import { randomDna } from './cloningTestSequences'
 import { DEFAULT_RULES } from './cloningTypes'
 import { revComp } from '../../util/dna'
+import { gcCount } from '../../util/dna'
 
 /** A template whose first minAnnealLen bases hold exactly minAnnealGc G/C, with at least clampGc of them in the last five (found by seed, so the bases are random but the counts are not). */
 function templateAtTheLimit(): string {
   for (let seed = 1; seed < 5000; seed++) {
     const t = randomDna(300, seed)
     const first = t.slice(0, DEFAULT_RULES.minAnnealLen)
-    if (gcOf(first) === DEFAULT_RULES.minAnnealGc && gcOf(first.slice(-5)) >= DEFAULT_RULES.clampGc) return t
+    if (gcCount(first) === DEFAULT_RULES.minAnnealGc && gcCount(first.slice(-5)) >= DEFAULT_RULES.clampGc) return t
   }
   throw new Error('set-up: no template at the limit')
 }
@@ -30,7 +30,7 @@ describe('the annealing part of the shortest length', () => {
   it('may be the whole of a template that has no more bases than that: read from its first base forward and from its last base back', () => {
     let seed = 1
     let t = randomDna(DEFAULT_RULES.minAnnealLen, seed)
-    while (gcOf(t) < DEFAULT_RULES.minAnnealGc || gcOf(t.slice(0, 5)) < DEFAULT_RULES.clampGc || gcOf(t.slice(-5)) < DEFAULT_RULES.clampGc) t = randomDna(DEFAULT_RULES.minAnnealLen, ++seed)
+    while (gcCount(t) < DEFAULT_RULES.minAnnealGc || gcCount(t.slice(0, 5)) < DEFAULT_RULES.clampGc || gcCount(t.slice(-5)) < DEFAULT_RULES.clampGc) t = randomDna(DEFAULT_RULES.minAnnealLen, ++seed)
     const forward = forwardAnnealing(t, 0, 25, DEFAULT_RULES)
     const reverse = reverseAnnealing(t, t.length, 25, DEFAULT_RULES)
     expect(forward.ok && forward.choice.annealing).toBe(t)

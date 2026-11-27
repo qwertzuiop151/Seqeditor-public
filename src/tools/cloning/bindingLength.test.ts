@@ -2,7 +2,7 @@
 // reading of the template (the longest 3' stretch of the oligo that occurs on it), not against the design's own annealing part.
 import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
-import { bindingLength, bindingLengths } from './cloningViewModel'
+import { bindingLength, bindingLengths, oligoKey } from './cloningViewModel'
 import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { isFailure, type CloningPart } from './cloningTypes'
@@ -26,8 +26,30 @@ describe('how far an oligo really pairs with its template', () => {
     const rev = revComp(tpl.slice(200, 224)) // 5' to 3' of an oligo whose 3' end is at 200
     const revSeq = revComp(tpl.slice(224, 227)) + rev
     expect(bindingLength(revSeq, rev.length, false, { seq: tpl, circular: false })).toBe(rev.length + 3)
-    // nothing native in the tail: the annealing part is all of it
-    expect(bindingLength('GGGG' + anneal, anneal.length, true, { seq: tpl, circular: false })).toBeGreaterThanOrEqual(anneal.length)
+    // nothing native in the tail: the annealing part is all of it (the base in front of the window is not the last base of the tail)
+    expect(tpl[99]).not.toBe('G')
+    expect(bindingLength('GGGG' + anneal, anneal.length, true, { seq: tpl, circular: false })).toBe(anneal.length)
+  })
+
+  it('where the annealing part occurs twice on the template the longest stretch counts, whichever site comes first', () => {
+    const anneal = randomDna(24, 7, ALL_SITES)
+    const filler = (len: number, seed: number) => randomDna(len, seed, ALL_SITES)
+    // the tail ends with the four bases GATC; at the first site the template has them in front of the window as well (and a C in front of them, where the tail has an A), at the other site the base in front is a T
+    const oligo = 'TTAAGATC' + anneal
+    const pairsWithFour = filler(60, 1) + 'CGATC' + anneal + filler(60, 2)
+    const pairsWithNone = filler(60, 3) + 'T' + anneal + filler(60, 4)
+    expect(pairsWithFour.split(anneal)).toHaveLength(2) // set-up: the window occurs once in each piece
+    expect(pairsWithNone.split(anneal)).toHaveLength(2)
+    const wanted = anneal.length + 4
+    expect(bindingLength(oligo, anneal.length, true, { seq: pairsWithFour + filler(40, 5) + pairsWithNone, circular: false }), 'the longer site first').toBe(wanted)
+    expect(bindingLength(oligo, anneal.length, true, { seq: pairsWithNone + filler(40, 5) + pairsWithFour, circular: false }), 'the longer site last').toBe(wanted)
+    // only the site that pairs with nothing but the window: the window itself
+    expect(bindingLength(oligo, anneal.length, true, { seq: pairsWithNone, circular: false })).toBe(anneal.length)
+    // three sites that pair with 2, 4 and 0 more bases: the 4 is found behind a site that already pairs with more than the window
+    const pairsWithTwo = filler(60, 6) + 'CTC' + anneal + filler(60, 8)
+    expect(pairsWithTwo.split(anneal)).toHaveLength(2)
+    expect(bindingLength(oligo, anneal.length, true, { seq: pairsWithTwo + pairsWithFour + pairsWithNone, circular: false }), 'a longer site behind a shorter one').toBe(wanted)
+    expect(bindingLength(oligo, anneal.length, true, { seq: pairsWithTwo, circular: false })).toBe(anneal.length + 2)
   })
 
   it('reads across the origin of a circular template', () => {
@@ -55,9 +77,9 @@ describe('how far an oligo really pairs with its template', () => {
             const strand = (fwd ? t.seq : revComp(t.seq)).toUpperCase()
             const hay = t.circular ? strand + strand.slice(0, p.sequence.length) : strand
             const expected = longestSuffixOn(p.sequence.toUpperCase(), hay, p.annealing.length)
-            expect(got.get(pn), `${chemistry} ${seed} ${pn}`).toBe(expected)
-            expect(got.get(pn)!).toBeGreaterThanOrEqual(p.annealing.length)
-            if (got.get(pn)! > p.annealing.length) extended++
+            expect(got.get(oligoKey(p)), `${chemistry} ${seed} ${pn}`).toBe(expected)
+            expect(got.get(oligoKey(p))!).toBeGreaterThanOrEqual(p.annealing.length)
+            if (got.get(oligoKey(p))! > p.annealing.length) extended++
           }
         }
       }

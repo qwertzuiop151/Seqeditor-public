@@ -73,7 +73,7 @@ const liveSets = new Map<string, { folders: QuickOpenFolder[] | null; consumers:
  * `storeKey` names the persisted set. Left out, it is the GENERAL set that Quick-open, Search library and
  * the digest comparator share. A module whose plasmids live in a folder of their own (Golden Gate assembly:
  * the kit's plasmids) passes its own key, so that its folders neither come from nor go into the general set
- * (2026-10-25: reusing the general folders there is a bad idea).
+ * (decided 2026-10-25: the general folders are not reused there).
  */
 export function useFolderSet(onChange?: (folders: QuickOpenFolder[]) => void | Promise<void>, storeKey: string = FOLDERS_KEY): FolderSetApi {
   const [supported] = useState(() => isQuickOpenSupported())

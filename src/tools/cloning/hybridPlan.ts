@@ -8,8 +8,11 @@
 import { circularPool, designGibsonTube, gibsonPrimers, outerTailsOf } from './gibsonPlan'
 import { buildPlanFromTubes, type GMolecule, type PlannedTube } from './planTubes'
 import type { Tpl } from './primerDesign'
-import type { CandidateSet } from './typeIISDesign'
-import { DEFAULT_ENZYMES, TUBE_LABELS, analyseEnzymes, arcMolecule, carryOf, designChainTube, groupingCount, groupingsInOrder, partTpl, prepareParts, unusableEnzymes } from './typeIISPlan'
+import type { CandidateSet } from './typeIISWindows'
+import { DEFAULT_ENZYMES, analyseEnzymes, unusableEnzymes } from './enzymeRanking'
+import { TUBE_LABELS, arcMolecule, groupingsInOrder, groupingsWithinBudget } from './groupings'
+import { carryOf, partTpl, prepareParts } from './prepareParts'
+import { designChainTube } from './typeIISPlan'
 import { betterPlan, isClean } from './planPreference'
 import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure } from './cloningTypes'
 
@@ -51,17 +54,10 @@ export function planHybrid(input: CloningPart[], options: HybridOptions = {}): C
     for (const arcs of groupingsInOrder(parts.length)) if (keepsChoices(arcs)) yield arcs
     for (const arcs of groupingsInOrder(parts.length)) if (!keepsChoices(arcs)) yield arcs
   }
-  const candidates: Iterable<number[][]> = options.groups ? [options.groups] : searched()
   const deadline = Date.now() + (options.timeBudgetMs ?? 30000)
   // one set of junction windows for the whole search (designChainTube)
   const candidateCache = new Map<string, CandidateSet>()
-  let tried = 0
-  for (const arcs of candidates) {
-    if (Date.now() > deadline) {
-      reasons.push(`stopped after ${tried} of ${options.groups ? 1 : groupingCount(parts.length)} ways to group the parts (time budget)`)
-      break
-    }
-    tried++
+  for (const arcs of groupingsWithinBudget(options.groups, parts.length, deadline, reasons, searched)) {
     // only arcs with several parts use an enzyme: a grouping of single parts is plain Gibson
     if (!arcs.some((a) => a.length > 1)) continue
     const arcMolecules: GMolecule[] = arcs.map((arc, ai) => arcMolecule(spans, arc, ai + 1))

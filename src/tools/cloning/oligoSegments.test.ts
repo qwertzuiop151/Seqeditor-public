@@ -1,8 +1,8 @@
 // An oligo read by what each base is for. Checked against the real plans: the pieces put the oligo back together, the pieces of a Type IIS
 // tail are the enzyme's own geometry, and the part that anneals is what the design says it is.
 import { describe, expect, it } from 'vitest'
-import { bindingLengths, oligoSegments } from './cloningViewModel'
-import { enzymeGeometry } from './typeIISDesign'
+import { bindingLengths, oligoKey, oligoSegments } from './cloningViewModel'
+import { enzymeGeometry } from './enzymeGeometry'
 import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { isFailure, type CloningPart } from './cloningTypes'
@@ -20,7 +20,7 @@ describe('the roles of the bases of an oligo', () => {
     for (const a of plan.amplicons) {
       for (const pn of a.primers) {
         const p = plan.primers.find((x) => x.name === pn)!
-        const segs = oligoSegments(p, a.enzyme, binding.get(pn)!)
+        const segs = oligoSegments(p, a.enzyme, binding.get(oligoKey(p))!)
         expect(segs.map((s) => s.text).join(''), pn).toBe(p.sequence.toUpperCase())
         const of = (role: string) => segs.filter((s) => s.role === role).map((s) => s.text).join('')
         expect(of('site'), pn).toBe(g.site)
@@ -32,7 +32,7 @@ describe('the roles of the bases of an oligo', () => {
         // what the design calls the annealing part is the template part; bases that pair carry on into the overhang only
         expect(segs.filter((s) => s.role === 'template').map((s) => s.text).join(''), pn).toBe(p.annealing.toUpperCase())
         const pairs = segs.filter((s) => s.binds).map((s) => s.text).join('')
-        expect(pairs.length, pn).toBe(binding.get(pn))
+        expect(pairs.length, pn).toBe(binding.get(oligoKey(p)))
         expect(p.sequence.toUpperCase().endsWith(pairs), pn).toBe(true)
       }
     }

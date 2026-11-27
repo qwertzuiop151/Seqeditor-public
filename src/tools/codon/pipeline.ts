@@ -15,7 +15,7 @@ import { gcByPosition, changeSummary, distributionComparison, repeatStats, type 
 // elsewhere is an ordinary internal residue and stays optimizable).
 const START_CODONS = new Set(['ATG', 'GTG', 'TTG', 'ATT', 'ATC', 'ATA', 'CTG'])
 
-export interface OptimizeInput {
+interface OptimizeInput {
   sequence: string
   isProtein: boolean
   table: UsageTable
@@ -27,7 +27,7 @@ export interface OptimizeInput {
   topCai?: TopCaiOptions
 }
 
-export interface OptimizeResult {
+interface OptimizeResult {
   optimizedDna: string
   inputProtein: string
   outputProtein: string

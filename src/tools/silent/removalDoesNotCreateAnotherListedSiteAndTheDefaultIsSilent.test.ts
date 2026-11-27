@@ -3,7 +3,8 @@
 //  - two rows that rewrite the same codon at different bases are written as one codon in which both changes stand, which can be another amino acid than either alone, and the
 //    default selection ticked both: Apply was blocked with a warning that named no row. The default now leaves out a row that does not fit with the ones ticked before it.
 import { describe, expect, it } from 'vitest'
-import { applyProposals, findMotif, removeMotif, verifyProteinUnchanged } from './silentMutation'
+import { applyProposals, removeMotif, verifyProteinUnchanged } from './silentMutation'
+import { findMotif } from '../../enzymes/motifSearch'
 import { defaultSelection, proposalsAreCompatible, rowKeyOf, selectedRowsOf, type ProposalRow } from './proposalSelection'
 import { AA_TO_CODONS, CODON_TO_AA, synonymousCodons } from '../codon/geneticCode'
 

@@ -3,10 +3,11 @@
 // which must give ONE product of the region's size with its sites on the region's edges. Pure logic; the window itself is pinned on its source in
 // pcrWorkbench.test.ts.
 import { describe, expect, it } from 'vitest'
-import { designNotes, designRegionPrimers, existingEdgeOligo, pairOfDesign, regionSize, minDesignRegion } from './designRegionPrimers'
+import { designNotes, designRegionPrimers, existingEdgeOligo, pairOfDesign, minDesignRegion } from './designRegionPrimers'
 import { simulatePair } from './primersForRegion'
 import { DEFAULT_RULES } from '../cloning/cloningTypes'
 import { revComp } from '../../util/dna'
+import { rangeLength } from '../../util/rangeGeometry'
 import type { Oligo } from '../../io/oligoMatch'
 import type { StoredOligoTable } from '../../io/oligoTableStore'
 import type { OligoTableWrite } from '../../io/oligoTableWriteNative'
@@ -79,7 +80,7 @@ describe('new primers for a selected region', () => {
     expect(d.ok).toBe(true)
     if (!d.ok) return
     const bases = regionBases(seq, region.start, region.end)
-    expect(regionSize(region, seq.length)).toBe(251)
+    expect(rangeLength(region.start, region.end, seq.length)).toBe(251)
     expect(d.length).toBe(251)
     expect(bases.startsWith(d.forward.sequence)).toBe(true)
     expect(bases.endsWith(revComp(d.reverse.sequence))).toBe(true)

@@ -12,7 +12,8 @@
 import { cleanBases, isPureAcgt } from '../../util/dna'
 import { rangeLength } from '../../util/rangeGeometry'
 import { prepareHost, matchOligoIn, type MatchMode, type OligoHit } from '../../io/oligoMatch'
-import { ampliconLength, inSilicoPcr, normalizeSeq, type Amplicon, type PcrPrimer, type PcrResult } from './inSilicoPcr'
+import { ampliconLength, inSilicoPcr, type Amplicon, type PcrPrimer, type PcrResult } from './inSilicoPcr'
+import { mod } from '../../util/circular'
 
 export interface RegionOligo {
   name: string
@@ -20,7 +21,7 @@ export interface RegionOligo {
 }
 
 /** One distinct primer sequence with every name it carries in the tables (a re-ordered oligo has two). */
-export interface RegionPrimer {
+interface RegionPrimer {
   names: string[]
   sequence: string
 }
@@ -45,7 +46,7 @@ export interface RegionPrimerOptions {
   minOligoLen?: number
 }
 
-export interface RegionPrimerResult {
+interface RegionPrimerResult {
   /** Every pair whose product contains the region and is within `maxProduct`, smallest product first. */
   pairs: RegionPair[]
   /** Distinct primer sequences considered. */
@@ -63,14 +64,13 @@ export const primerLabel = (p: RegionPrimer): string => p.names.join(' / ')
  * have crossed.
  */
 export function productExtent(f: OligoHit, r: OligoHit, seqLen: number): number {
-  const arc = (((r.start - f.end) % seqLen) + seqLen) % seqLen
+  const arc = mod(r.start - f.end, seqLen)
   return arc + (f.matchLen - 1) + r.matchLen
 }
 
 /** How far the product's template reaches beyond the region: bases before the region (from the forward primer) and after it (to the reverse primer). */
 export function flanksOf(f: OligoHit, r: OligoHit, region: { start: number; end: number }, seqLen: number): { before: number; after: number } {
-  const mod = (a: number) => ((a % seqLen) + seqLen) % seqLen
-  return { before: mod(region.start - f.start), after: mod(r.end - region.end) }
+  return { before: mod(region.start - f.start, seqLen), after: mod(r.end - region.end, seqLen) }
 }
 
 /**
@@ -92,7 +92,7 @@ export function productContainsRegion(
   const extent = productExtent(f, r, seqLen)
   // a product as long as the whole molecule (or longer: the two 3' ends have crossed) copies every base of it
   if (extent >= seqLen) return true
-  const offset = (((region.start - f.start) % seqLen) + seqLen) % seqLen
+  const offset = mod(region.start - f.start, seqLen)
   return offset + regionLen <= extent
 }
 
@@ -103,7 +103,7 @@ export function findRegionPrimerPairs(
   region: { start: number; end: number },
   opts: RegionPrimerOptions,
 ): RegionPrimerResult {
-  const seq = normalizeSeq(sequence)
+  const seq = cleanBases(sequence)
   const N = seq.length
   const minOligoLen = Math.max(1, opts.minOligoLen ?? 10)
 
@@ -158,7 +158,7 @@ export function findRegionPrimerPairs(
   return { pairs, considered: primers.length, degenerate }
 }
 
-export interface SimulatedPair {
+interface SimulatedPair {
   pair: RegionPair
   /** Every product the two primers make on the construct (the reaction of this pair alone), smallest first. */
   products: Amplicon[]
@@ -173,7 +173,7 @@ export interface SimulatedPair {
  * second binding site of either primer shows up as a second product.
  */
 export function simulatePair(sequence: string, circular: boolean, pair: RegionPair, k = 12): SimulatedPair {
-  // The primers carry their real names: the PCR result is shown as it is (PcrResultPanel), with "oJF487 + oJF061" in its tables and on its gel.
+  // The primers carry their real names: the PCR result is shown as it is (PcrResultPanel), with "oFwd + oRev" in its tables and on its gel.
   const { fwd: fwdName, rev: revName } = pairPrimerNames(pair)
   const res = inSilicoPcr(sequence, circular, pairPrimers(pair), { k })
   const a = pair.fwdHit.end + 1
@@ -185,7 +185,7 @@ export function simulatePair(sequence: string, circular: boolean, pair: RegionPa
 }
 
 /** A pair of ONE oligo: it binds the template in both orientations (the two ends of an inverted repeat), forward at one site and as the reverse primer at the other. */
-export const isOneOligoPair = (pair: Pick<RegionPair, 'fwd' | 'rev'>): boolean => normalizeSeq(pair.fwd.sequence) === normalizeSeq(pair.rev.sequence)
+export const isOneOligoPair = (pair: Pick<RegionPair, 'fwd' | 'rev'>): boolean => cleanBases(pair.fwd.sequence) === cleanBases(pair.rev.sequence)
 
 /**
  * The names the two primers of a pair carry in a reaction: all the names an oligo has (a re-ordered oligo has two), and the reverse primer marked "(reverse)"

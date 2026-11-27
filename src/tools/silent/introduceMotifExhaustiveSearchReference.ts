@@ -3,9 +3,14 @@
 // checked by scanning the whole rewritten region. That is exactly right and far too slow for a coding sequence of 3 kb (seconds per chip); for a few hundred bases it
 // is fine, so it stays the oracle. Nothing in the app imports this file; the tests and dev/silent-mutations/ do (an expectation is never taken from the
 // code under test, so this file carries its own copy of the scan and of the helpers and imports only the genetic code and the IUPAC regex, which were not touched).
+// One change from the code it was copied from: a motif written as RNA (AAUAAA) is read as DNA, U being T, as requirement cs1-09 = cs2-13 set for the app (the copy kept a literal U, which
+// no base of a construct is, and so found no site of such a motif on the top strand); the reading is written out again here, one line, and not taken from the app (review finding cst-07).
 import { CODON_TO_AA, synonymousCodons } from '../codon/geneticCode'
 import { bpsToRegexString, reverseComplementSite } from '../../enzymes/bpsToRegex'
 import type { BaseEdit, CodingRegion, SearchWindow, SilentProposal } from './silentMutation'
+
+/** The motif as DNA: a U of a motif written as RNA is a T. */
+const asDna = (typed: string): string => typed.replace(/U/gi, 'T')
 
 function inWindow(start: number, end: number, w?: SearchWindow): boolean {
   return !w || (end >= w.from && start <= w.to)
@@ -98,10 +103,11 @@ function editsFor(
 /** INTRODUCE by exhaustive search: every place the motif could be created by synonymous changes alone, cheapest first. */
 export function referenceIntroduceMotif(
   region: CodingRegion,
-  motif: string,
+  typedMotif: string,
   limit = 50,
   window?: SearchWindow,
 ): SilentProposal[] {
+  const motif = asDna(typedMotif)
   const codons = codonsOf(region)
   const trailing = region.sequence.toUpperCase().slice(codons.length * 3)
   const original = rebuild(codons, trailing)
@@ -141,7 +147,8 @@ export function referenceIntroduceMotif(
 }
 
 /** CAN the motif be created anywhere in the window without changing the protein, as the per-codon feasibility test decided it before 24.11.2026. */
-export function referenceCanIntroduceMotif(region: CodingRegion, motif: string, window?: SearchWindow): boolean {
+export function referenceCanIntroduceMotif(region: CodingRegion, typedMotif: string, window?: SearchWindow): boolean {
+  const motif = asDna(typedMotif)
   const codons = codonsOf(region)
   if (!codons.length) return false
   const trailing = region.sequence.toUpperCase().slice(codons.length * 3)

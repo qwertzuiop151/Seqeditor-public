@@ -13,9 +13,11 @@ import { cleanBases, degenerateBasesIn, isPureAcgt, revComp } from '../../util/d
 import { forwardAnnealing, reverseAnnealing, tplSlice, type AnnealingChoice, type Tpl } from '../cloning/primerDesign'
 import { DEFAULT_RULES, type CloningRules } from '../cloning/cloningTypes'
 import { MIN_EXISTING_ANCHOR } from '../cloning/existingOligos'
-import { gcOf } from '../cloning/cloningMath'
 import { primerTm } from '../../seqview/primerTm'
 import type { RegionOligo, RegionPair } from './primersForRegion'
+import { mod } from '../../util/circular'
+import { gcCount } from '../../util/dna'
+import { rangeLength } from '../../util/rangeGeometry'
 
 export interface DesignedRegionPrimer {
   direction: 'forward' | 'reverse'
@@ -32,7 +34,7 @@ export interface DesignedRegionPrimer {
   notes?: string[]
 }
 
-export type RegionPrimerDesign =
+type RegionPrimerDesign =
   | { ok: true; forward: DesignedRegionPrimer; reverse: DesignedRegionPrimer; /** Product size = region size (bp). */ length: number }
   | { ok: false; reason: string }
 
@@ -45,9 +47,6 @@ const asDesigned = (direction: 'forward' | 'reverse', c: AnnealingChoice): Desig
   relaxedTo: c.relaxedTo,
   notes: c.notes && c.notes.length ? c.notes : undefined,
 })
-
-/** Size of a 0-based inclusive region; start > end spans the origin of a circular construct. */
-export const regionSize = (r: { start: number; end: number }, n: number): number => (r.start > r.end ? n - r.start + r.end + 1 : r.end - r.start + 1)
 
 /** The shortest region two primers can be designed for: two shortest annealing parts. */
 export const minDesignRegion = (rules: CloningRules = DEFAULT_RULES): number => 2 * rules.minAnnealLen
@@ -66,7 +65,7 @@ export function existingEdgeOligo(tpl: Tpl, direction: 'forward' | 'reverse', ol
     // forward: the oligo as written is the first s.length bases of the region; reverse: it is the reverse complement of the last s.length bases
     const bases = tplSlice(tpl, direction === 'forward' ? 0 : tpl.length - s.length, s.length)
     if (bases === null || (direction === 'forward' ? bases : revComp(bases)) !== s) continue
-    best = { direction, sequence: s, existingName: o.name, annealingGc: gcOf(s), clampGc: gcOf(s.slice(-5)), tm: primerTm(s) }
+    best = { direction, sequence: s, existingName: o.name, annealingGc: gcCount(s), clampGc: gcCount(s.slice(-5)), tm: primerTm(s) }
   }
   return best
 }
@@ -109,7 +108,8 @@ export function designRegionPrimers(
   if (N === 0) return { ok: false, reason: 'The construct contains no sequence.' }
   if (region.start < 0 || region.end < 0 || region.start >= N || region.end >= N) return { ok: false, reason: 'The selection lies outside the construct.' }
   if (region.start > region.end && !circular) return { ok: false, reason: 'A linear construct has no origin: the selection cannot span it.' }
-  const size = regionSize(region, N)
+  // the region lies inside the construct (checked above), so the size is the plain length of the range, across the origin when start > end
+  const size = rangeLength(region.start, region.end, N)
   if (size < minDesignRegion(rules)) return { ok: false, reason: `The selection is ${size} nt; the shortest selection two primers can be designed for is ${minDesignRegion(rules)} nt.` }
 
   // The template is the region itself, read on the construct: an annealing part may only be taken from inside the region, but its 3' end must be
@@ -153,14 +153,13 @@ export function pairOfDesign(
   revName: string,
 ): RegionPair {
   const N = templateLength
-  const mod = (a: number) => ((a % N) + N) % N
   const lf = d.forward.sequence.length
   const lr = d.reverse.sequence.length
   return {
     fwd: { names: [d.forward.existingName ?? fwdName], sequence: d.forward.sequence },
     rev: { names: [d.reverse.existingName ?? revName], sequence: d.reverse.sequence },
-    fwdHit: { name: d.forward.existingName ?? fwdName, start: region.start, end: mod(region.start + lf - 1), strand: 1, forward: true, matchLen: lf, oligoLen: lf },
-    revHit: { name: d.reverse.existingName ?? revName, start: mod(region.end - lr + 1), end: region.end, strand: -1, forward: false, matchLen: lr, oligoLen: lr },
+    fwdHit: { name: d.forward.existingName ?? fwdName, start: region.start, end: mod(region.start + lf - 1, N), strand: 1, forward: true, matchLen: lf, oligoLen: lf },
+    revHit: { name: d.reverse.existingName ?? revName, start: mod(region.end - lr + 1, N), end: region.end, strand: -1, forward: false, matchLen: lr, oligoLen: lr },
     length: d.length,
   }
 }

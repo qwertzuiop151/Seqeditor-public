@@ -69,6 +69,38 @@ describe('which annotations a range holds', () => {
     expect(got.find((x) => x.name === 'oAnneals')).toBeDefined()
     expect(got.find((x) => x.name === 'whole primer')!.strand).toBe(-1)
   })
+  it('a primer annotation across the edge of the range is dropped, by its type (PCR_primer, the type the app writes for an oligo, among the features) and by its bucket; a feature across the same edge is kept and cut', () => {
+    const r = annotationsInRange(
+      sd(
+        {
+          pl: { id: 'pl', name: 'oLeft', type: 'PCR_primer', start: 80, end: 130, strand: 1, notes: {} },
+          pr: { id: 'pr', name: 'oRight', type: 'PCR_primer', start: 180, end: 230, strand: -1, notes: {} },
+          pb: { id: 'pb', name: 'oBoth', type: 'PCR_primer', start: 50, end: 260, strand: 1, notes: {} },
+          pi: { id: 'pi', name: 'oInside', type: 'PCR_primer', start: 120, end: 140, strand: 1, notes: {} },
+          fl: { id: 'fl', name: 'featLeft', type: 'misc_feature', start: 80, end: 130, strand: 1, notes: {} },
+        },
+        // in the bucket of primers the annotation is a primer whatever its type says
+        { bk: { id: 'bk', name: 'oBucket', type: 'misc_feature', start: 90, end: 120, forward: true, notes: {} } },
+      ),
+      { start: 100, end: 199 },
+      1000,
+    )
+    expect(r.map((x) => x.name).sort()).toEqual(['featLeft', 'oInside'])
+    expect(r.find((x) => x.name === 'oInside')).toMatchObject({ start: 20, end: 40, strand: 1 })
+    expect(r.find((x) => x.name === 'featLeft')).toMatchObject({ start: 0, end: 30, clipped: true, clippedStart: true })
+  })
+  it('the same across the origin of a circular source: a primer over both edges of the range is dropped, one wholly inside it (across the origin as well) stays', () => {
+    const r = annotationsInRange(
+      sd({
+        over: { id: 'o1', name: 'oOver', type: 'PCR_primer', start: 950, end: 30, strand: 1, notes: {} },
+        wrapped: { id: 'o2', name: 'oWrapped', type: 'PCR_primer', start: 990, end: 10, strand: -1, notes: {} },
+      }),
+      { start: 960, end: 20 },
+      1000,
+    )
+    // the range 960 to 20 is 61 bases: 990 is its base 30, 10 is its base 50
+    expect(r.map((x) => [x.name, x.start, x.end, x.strand])).toEqual([['oWrapped', 30, 50, -1]])
+  })
   it('a range across the origin of a circular source counts on past the origin, and a feature across it stays one piece', () => {
     const wrapData = sd({ w: { id: 'w', name: 'wraps', type: 'rep_origin', start: 950, end: 30, strand: 1, notes: {} }, x: { id: 'x', name: 'after', type: 'CDS', start: 40, end: 60, strand: 1, notes: {} } })
     const r = annotationsInRange(wrapData, { start: 900, end: 99 }, 1000)
@@ -79,6 +111,23 @@ describe('which annotations a range holds', () => {
   it('a two-headed or headless arrow (how the parser keeps /direction) is kept', () => {
     const r = annotationsInRange(sd({ q: { id: 'q', name: 'flank', type: 'misc_feature', start: 5, end: 20, strand: 1, notes: {}, arrowheadType: 'NONE' } }), { start: 0, end: 50 }, 100)
     expect(r[0].arrowheadType).toBe('NONE')
+  })
+})
+
+describe('an annotation of a linear sequence that OVE coerced to end at the length of the sequence', () => {
+  // OVE sets the end of an annotation whose start lies after its end, on a LINEAR sequence, to the length of the sequence: here 90..100 on 100 bases
+  const coerced = sd({ c: { id: 'c', name: 'coerced', type: 'CDS', start: 90, end: 100, strand: 1, notes: {} } })
+
+  it('is cut at the last base and says it goes on past it: one piece, no piece at the first base', () => {
+    const pieces = annotationsInRange(coerced, { start: 0, end: 99 }, 100)
+    expect(pieces).toHaveLength(1)
+    const [a] = pieces
+    expect([a.start, a.end, a.clippedStart ?? false, a.clippedEnd ?? false, a.fullLength]).toEqual([90, 99, false, true, 11])
+  })
+
+  it('in a part that begins inside it, goes on past the part\'s left end as well', () => {
+    const [a] = annotationsInRange(coerced, { start: 95, end: 99 }, 100)
+    expect([a.start, a.end, a.clippedStart ?? false, a.clippedEnd ?? false, a.fullLength]).toEqual([0, 4, true, true, 11])
   })
 })
 
@@ -233,6 +282,22 @@ describe('the finished construct keeps the annotations of the parts', () => {
     expect(product.features.filter((f) => f.name === 'P').map((f) => f.type)).toEqual(['misc_feature'])
     expect(product.features.filter((f) => f.name === 'promoter')).toHaveLength(1)
     expect(product.features.filter((f) => f.name === 'other').map((f) => f.type).sort()).toEqual(['CDS', 'misc_feature'])
+  })
+
+  it('a part named like a feature that covers only its first half, or only its second half, keeps its own marker beside that feature', () => {
+    const src = randomDna(900, 26, ALL_SITES)
+    // the part "firstHalf" is bases 100 to 399 of the source (300 bp); the feature of its name covers its bases 0 to 149 (the first half): it starts where the part starts and ends before the part ends
+    const first = sd({ g: { id: 'g', name: 'firstHalf', type: 'CDS', start: 100, end: 249, strand: 1, notes: {} } })
+    // the part "secondHalf" is bases 500 to 799; the feature of its name covers its bases 150 to 299 (the second half): it ends where the part ends and starts after the part starts
+    const second = sd({ h: { id: 'h', name: 'secondHalf', type: 'CDS', start: 650, end: 799, strand: 1, notes: {} } })
+    addAssemblyPart({ name: 'firstHalf', sequence: src.slice(100, 400), source: 's', template: { sequence: src, circular: true, start: 100 }, annotations: annotationsInRange(first, { start: 100, end: 399 }, 900) })
+    addAssemblyPart({ name: 'secondHalf', sequence: src.slice(500, 800), source: 's', template: { sequence: src, circular: true, start: 500 }, annotations: annotationsInRange(second, { start: 500, end: 799 }, 900) })
+    addAssemblyPart({ name: 'vec', sequence: randomDna(900, 27, ALL_SITES), source: 'v' })
+    const { plan, parts } = planOf()
+    expect(parts[0].annotations).toMatchObject([{ name: 'firstHalf', start: 0, end: 149 }])
+    expect(parts[1].annotations).toMatchObject([{ name: 'secondHalf', start: 150, end: 299 }])
+    const product = productOfPlan(plan, 'built', [], parts)
+    for (const name of ['firstHalf', 'secondHalf']) expect(product.features.filter((f) => f.name === name).map((f) => f.type).sort(), name).toEqual(['CDS', 'misc_feature'])
   })
 
   it('the annotations survive a restart', () => {

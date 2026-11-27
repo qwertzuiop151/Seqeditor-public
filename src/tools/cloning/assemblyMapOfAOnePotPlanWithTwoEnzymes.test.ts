@@ -7,7 +7,7 @@ import { revComp } from '../../util/dna'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { planCloning } from './planCloning'
 import { assemblyMapOfPlan, ASSEMBLY_MAP_SPACER, type AssemblyMap } from './assemblyMap'
-import { enzymeGeometry } from './typeIISDesign'
+import { enzymeGeometry } from './enzymeGeometry'
 import { isFailure, type CloningPlan } from './cloningTypes'
 
 const part = (name: string, len: number, seed: number) => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })

@@ -1,12 +1,12 @@
 // Parse a pasted primer set into {name, sequence} records. Accepts three shapes, mixed freely:
 //   FASTA        >oDC205 optional description        (name = first token after '>')
-//                GAGTCTTCGCGGCCGCATTAGGCACCCCAGGCT
-//   name + seq   oDC205<tab>GAGTCTTCGCGGCCGCATTAGG...   (a tab or a comma after the name)
-//                oDC205   GAGTCTTCGCGGCCGCATTAGG...      (spaces only: the first word is the name when it holds a character that is no base)
-//   bare seq     GAGTCTTCGCGGCCGCATTAGG...            (auto-named P1, P2, …)
+//                ACGTTGCAAGGCATTCGATCAGGCTTAGCCAT
+//   name + seq   oDC205<tab>ACGTTGCAAGGCATTCGATCAG...   (a tab or a comma after the name)
+//                oDC205   ACGTTGCAAGGCATTCGATCAG...      (spaces only: the first word is the name when it holds a character that is no base)
+//   bare seq     ACGTTGCAAGGCATTCGATCAG...            (auto-named P1, P2, …)
 // WHICH FIELD IS THE NAME (decision of 25.11.2026). A line with a TAB or a comma has its name in the FIRST FIELD, whatever letters it has ("MCS<tab>GATTACA..." is the primer MCS), and the
 // rest is the sequence, its spaces and commas removed: an Excel paste and an order sheet separate the name from the sequence so, and a name of base letters only ("MCS", "ADH") must stay a name.
-// A line with neither is read by the words: if EVERY word is made of bases only it is one sequence in blocks ("GAGTCTTCGC GGCCGCATTA GGCACCCCAG GCT", the way GenBank, SnapGene and order
+// A line with neither is read by the words: if EVERY word is made of bases only it is one sequence in blocks ("ACGTTGCAAG GCATTCGATC AGGCTTAGCC AT", the way GenBank, SnapGene and order
 // sheets print a sequence), so a name separated by spaces ONLY has to hold a character that is no base (a digit, an underscore, the letter o of oDC205). A name made of base letters
 // alone and separated by spaces only ("MCS GATTACA...") is AMBIGUOUS and is read as a sequence: use a tab, a comma or a FASTA header. The FASTA header takes any name.
 // Sequences may span multiple lines under a FASTA header. Non-base characters are tolerated by the matcher downstream (normalizeSeq strips them); here we only decide name vs sequence.

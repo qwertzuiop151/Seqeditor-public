@@ -2,11 +2,12 @@
 // after which part of the user's list, which parts the plan carries in a primer and by whom, the Tm gap inside a PCR's primer pair, and what
 // a PCR runs on. The window is a view of these; none of it is decided in the component.
 import type { CloningPlan, DesignedPrimer, Junction } from './cloningTypes'
-import { enzymeGeometry } from './typeIISDesign'
+import { enzymeGeometry } from './enzymeGeometry'
 import type { AssemblyPart } from './assemblyParts'
 import { revComp } from '../../util/dna'
 import type { PlanTemplate } from './planTemplates'
 import { primersOfAmplicon } from './ampliconPrimers'
+import { mod } from '../../util/circular'
 
 /** The junction that follows part `index` of the user's list (the last one closes the circle), or undefined where none is physical there (inside a carried run). */
 export function junctionsByPart(plan: CloningPlan | null): Map<number, Junction> {
@@ -67,17 +68,34 @@ export function planIsOfThisList(made: readonly { id: string }[] | null | undefi
   return !!made && made.length === now.length && made.every((p, i) => p.id === now[i].id)
 }
 
-/** For every oligo of a plan that is half of a PCR pair: how far its Tm lies from its partner's (null where either has none). */
+/**
+ * What tells one oligo of a plan from another in the maps of this file: its direction and its bases. Its name does not: the names are the user's and two oligos may carry one
+ * (the window marks both, ampliconPrimers.ts), so a map keyed by name would give them one entry.
+ */
+export const oligoKey = (p: Pick<DesignedPrimer, 'direction' | 'sequence'>): string => `${p.direction} ${p.sequence.toUpperCase()}`
+
+/** A PCR gap of this size (deg C) between the two primers of a pair is flagged on the primer with the lower Tm. */
+const TM_GAP_FLAG = 8
+
+/** For every oligo of a plan that is half of a PCR pair: how far its Tm lies from its partner's (keyed by `oligoKey`; none where either has no Tm). */
 export function tmGaps(plan: CloningPlan): Map<string, number> {
   const out = new Map<string, number>()
   for (const a of plan.amplicons) {
-    const [f, r] = a.primers
-    const ends = primersOfAmplicon(plan, a)
-    const tf = ends.forward?.tm
-    const tr = ends.reverse?.tm
-    if (tf == null || tr == null) continue
-    out.set(f, Math.abs(tf - tr))
-    out.set(r, Math.abs(tf - tr))
+    const { forward, reverse } = primersOfAmplicon(plan, a)
+    if (!forward || !reverse || forward.tm == null || reverse.tm == null) continue
+    out.set(oligoKey(forward), Math.abs(forward.tm - reverse.tm))
+    out.set(oligoKey(reverse), Math.abs(forward.tm - reverse.tm))
+  }
+  return out
+}
+
+/** The oligos a Tm gap flags (keyed by `oligoKey`): of each PCR whose two primers lie more than TM_GAP_FLAG apart, the one with the lower Tm. */
+export function lowerTmOligos(plan: CloningPlan): Set<string> {
+  const out = new Set<string>()
+  for (const a of plan.amplicons) {
+    const { forward, reverse } = primersOfAmplicon(plan, a)
+    if (!forward || !reverse || forward.tm == null || reverse.tm == null || Math.abs(forward.tm - reverse.tm) <= TM_GAP_FLAG) continue
+    out.add(oligoKey(forward.tm < reverse.tm ? forward : reverse))
   }
   return out
 }
@@ -99,7 +117,7 @@ export function bindingLength(sequence: string, annealingLength: number, forward
     let k = annealingLength
     while (k < seq.length) {
       const i = at - (k - annealingLength) - 1
-      const j = template.circular ? ((i % n) + n) % n : i
+      const j = template.circular ? mod(i, n) : i
       if (j < 0 || strand[j] !== seq[seq.length - k - 1]) break
       k++
     }
@@ -108,7 +126,7 @@ export function bindingLength(sequence: string, annealingLength: number, forward
   return best
 }
 
-/** For every oligo of a plan, its binding length on the template of the PCR it belongs to (see bindingLength). */
+/** For every oligo of a plan, its binding length on the template of the PCR it belongs to (see bindingLength), keyed by `oligoKey`. */
 export function bindingLengths(plan: CloningPlan, templates: Map<string, PlanTemplate>): Map<string, number> {
   const out = new Map<string, number>()
   for (const a of plan.amplicons) {
@@ -116,14 +134,14 @@ export function bindingLengths(plan: CloningPlan, templates: Map<string, PlanTem
     if (!t) continue
     const ends = primersOfAmplicon(plan, a)
     for (const [p, forward] of [[ends.forward, true], [ends.reverse, false]] as const) {
-      if (p) out.set(p.name, bindingLength(p.sequence, p.annealing.length, forward, t))
+      if (p) out.set(oligoKey(p), bindingLength(p.sequence, p.annealing.length, forward, t))
     }
   }
   return out
 }
 
-/** A PCR gap of this size (deg C) between the two primers of a pair is flagged on the primer with the lower Tm. */
-export const TM_GAP_FLAG = 8
+/** How many 3' bases of an oligo pair with its template, as `bindingLengths` read them; the annealing part the design chose where the oligo is in no PCR of the plan. */
+export const pairedBases = (binding: ReadonlyMap<string, number>, p: DesignedPrimer): number => binding.get(oligoKey(p)) ?? p.annealing.length
 
 /**
  * What a PCR of the plan runs on, in words: the source construct of a part, or the product of an earlier reaction. A part that has no template

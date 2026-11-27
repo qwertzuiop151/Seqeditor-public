@@ -2,7 +2,9 @@
 // is cut MORE often than designed (a site in the middle of a part that the design did not know) is reported with both numbers. Found by the mutation test of the Custom cloning core (stage 2,
 // level D): reporting only a count that is too small was seen by no unit test and not by the gate against pydna.
 import { describe, expect, it } from 'vitest'
-import { analyseEnzymes, partTpl, prepareParts, type PreparedParts } from './typeIISPlan'
+import { analyseEnzymes } from './enzymeRanking'
+import { partTpl, prepareParts } from './prepareParts'
+import { type PreparedParts } from './planTubes'
 import { designTube } from './typeIISDesign'
 import { buildPlanFromTubes, type TypeIISTube } from './planTubes'
 import { ALL_SITES, plant, randomDna } from './cloningTestSequences'

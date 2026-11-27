@@ -5,7 +5,7 @@
 //    AAUAAA site" with AATAAA in the sequence. U is T.
 import { describe, expect, it } from 'vitest'
 import { getAllEnzymeDefs } from '../../enzymes/enzymeData'
-import { findMotif } from '../silent/silentMutation'
+import { findMotif } from '../../enzymes/motifSearch'
 import { forbiddenMotifConstraint } from './constraints'
 import { isValidMotif, loadAvoidMotifs, MIN_SPECIFIC_BASES, resolveAvoidToken } from './avoidMotifs'
 

@@ -1,5 +1,5 @@
-// A plan as plain text: what a script prints and what the window shows in its report. Facts only (no verdict on whether a
-// reaction will work at the bench): the oligos, the junctions, the steps, and what the simulation found.
+// A plan as plain text, for the scripts of dev/cloning that print one (the gates and experiments); the window does not use it, it draws its own views (PlanResult.tsx). Facts only (no
+// verdict on whether a reaction will work at the bench): the oligos, the junctions, the steps, and what the simulation found.
 import type { CloningPlan, PlanFailure } from './cloningTypes'
 
 const rpad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length))

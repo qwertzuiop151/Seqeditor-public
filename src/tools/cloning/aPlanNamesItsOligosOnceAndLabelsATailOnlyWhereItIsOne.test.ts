@@ -4,6 +4,8 @@
 //   cc2-10 a primer of a Type IIS tube was labelled with the enzyme ("P3, left end (BsaI)") whatever its tail was; the outer primer of an arc that a Gibson reaction joins carries the
 //          neighbouring arc's native bases, no recognition site.
 import { describe, expect, it } from 'vitest'
+import { revComp } from '../../util/dna'
+import { enzymeGeometry } from './enzymeGeometry'
 import { planCloning } from './planCloning'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { isFailure, type CloningPart } from './cloningTypes'
@@ -50,7 +52,10 @@ describe('the names of the oligos of one plan', () => {
 
 describe('the purpose of a primer names an enzyme only where its tail carries the site', () => {
   it('in a hybrid plan, the outer primers of an arc that a Gibson reaction joins say so', () => {
-    let checked = 0
+    let named = 0
+    let overlaps = 0
+    // the five recognition sites the parts are made free of: the tail of a primer is told by them, not by what the plan says of itself
+    const sitesIn = (tail: string, sites: string[]) => sites.filter((s) => tail.includes(s) || tail.includes(revComp(s)))
     for (let seed = 1; seed <= 40; seed++) {
       const n = 4 + (seed % 3)
       const parts: CloningPart[] = Array.from({ length: n }, (_, i) => ({ id: 'P' + i, name: 'P' + i, sequence: randomDna(500 + 40 * i, seed * 100 + i, ALL_SITES) }))
@@ -59,13 +64,20 @@ describe('the purpose of a primer names an enzyme only where its tail carries th
       for (const p of plan.primers) {
         const labelled = /\((BsaI|BsmBI|BbsI|SapI|AarI|LguI|Esp3I|BpiI)[^)]*\)$/.exec(p.purpose)
         if (!labelled) continue
-        checked++
-        // the label names the enzyme only where the tail holds that enzyme's site (either strand)
+        named++
+        // the label names the enzyme only where the tail holds that enzyme's site (either strand), as the enzyme library says the site is
         expect(p.enzyme, `${p.name}: ${p.purpose}`).toBeDefined()
+        expect(sitesIn(p.tail.toUpperCase(), [enzymeGeometry(p.enzyme!)!.site]), `${p.name}: ${p.purpose}`).toHaveLength(1)
       }
-      // a tail without a site is not called an enzyme's
-      for (const p of plan.primers) if (p.tail && !p.enzyme && !p.existing) expect(p.purpose).toMatch(/carries an overlap/)
+      // a tail without a site is not called an enzyme's: it carries an overlap, and holds no recognition site of any enzyme the parts were made free of
+      for (const p of plan.primers) {
+        if (!p.tail || p.enzyme || p.existing) continue
+        overlaps++
+        expect(p.purpose).toMatch(/carries an overlap/)
+        expect(sitesIn(p.tail.toUpperCase(), ALL_SITES), `${p.name}: ${p.purpose}`).toEqual([])
+      }
     }
-    expect(checked).toBeGreaterThan(0)
+    expect(named).toBeGreaterThan(0)
+    expect(overlaps).toBeGreaterThan(0)
   })
 })

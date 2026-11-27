@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { planGibson } from './gibsonPlan'
 import { isFailure, type CloningPart } from './cloningTypes'
 import { randomDna } from './cloningTestSequences'
-import { gcOf } from './cloningMath'
 import { revComp } from '../../util/dna'
+import { gcCount } from '../../util/dna'
 
 const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed) })
 
@@ -19,7 +19,7 @@ describe('Gibson planner', () => {
     expect(plan.junctions).toHaveLength(4)
     for (const j of plan.junctions) {
       expect(j.kind).toBe('overlap')
-      expect(gcOf(j.sequence)).toBeGreaterThanOrEqual(10)
+      expect(gcCount(j.sequence)).toBeGreaterThanOrEqual(10)
       expect(j.sequence.length).toBeGreaterThanOrEqual(20)
     }
     // exactly one primer of each junction carries its overlap as its tail (forward: the overlap itself; reverse: its reverse complement)

@@ -4,7 +4,7 @@ import { synonymousCodons } from './geneticCode'
 import { weights, type UsageTable } from './usageTable'
 import { mulberry32, weightedChoice } from './rng'
 
-export interface StrategyResult {
+interface StrategyResult {
   dna: string
   usedSeed: number | null
   /** Mean number of codons that were available per residue (1.0 = no choice was ever made). */

@@ -8,7 +8,8 @@ import { ALL_SITES, SITES, plant, randomDna } from './cloningTestSequences'
 import { DEFAULT_RULES, isFailure, type CloningRules } from './cloningTypes'
 import { annealingWork, chooseAnnealing, forgetAnnealingAnswers, forwardAnnealing, plainTpl, reverseAnnealing, tplSlice, type Tpl } from './primerDesign'
 import { planCloning } from './planCloning'
-import { groupings, planTypeIIS } from './typeIISPlan'
+import { groupings } from './groupings'
+import { planTypeIIS } from './typeIISPlan'
 import { isClean } from './planPreference'
 
 beforeEach(forgetAnnealingAnswers)

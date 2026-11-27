@@ -19,12 +19,21 @@ describe('the actions of the Oligos section', () => {
   })
 
   it('the buttons stand next to the title, not pushed to the far edge by a spacer (they went unseen there)', () => {
-    const header = src.slice(src.indexOf('aria-expanded={oligosOpen}'), src.indexOf('Add to oligo tables'))
+    // the title row, from the fold button to the label of the last button: the label is searched AFTER the start (the comment above the table names the button too, earlier in the file, and a slice
+    // that ends before it starts is empty, so that a spacer in the row could not be seen: review of the tests, clt2-02)
+    const from = src.indexOf('aria-expanded={oligosOpen}')
+    const to = src.indexOf('Add to oligo tables\n', from)
+    expect(from).toBeGreaterThan(-1)
+    expect(to).toBeGreaterThan(from)
+    const header = src.slice(from, to)
+    for (const label of ['Number oligos\n', 'Copy\n']) expect(header, label).toContain(label)
     expect(header).not.toMatch(/flex: 1 \}\} \/>/)
   })
 
-  it('starts folded', () => {
-    expect(src).toMatch(/readString\(OLIGOS_OPEN_KEY, '0'\) === '1'/)
+  it('starts folded: it is open only where its store says "1", and it holds no copy of that in state', () => {
+    expect(src).toMatch(/useSyncExternalStore\(oligosOpenStore\.subscribe, oligosOpenStore\.read\) === '1'/)
+    expect(src).toMatch(/oligosOpenStore\.write\(oligosOpen \? '0' : '1'\)/)
+    expect(src).not.toMatch(/useState/)
   })
 
   it('the list is chosen with pills, not a native select, and Custom cloning uses the shared chooser', () => {
@@ -79,7 +88,12 @@ describe('the actions of the Oligos section', () => {
       expect(design).toMatch(/className=\{primaryButton\} onClick=\{\(\) => void copyOligos\(\)\}/)
       expect(design).toMatch(/className=\{primaryButton\} onClick=\{addToTables\}/)
       for (const label of ['Number oligos', 'Copy', 'Add to oligo tables']) expect(design).toMatch(new RegExp(`\\n\\s+${label}\\n\\s+</button>`))
-      const header = design.slice(design.indexOf('Primers for the selection'), design.indexOf('Add to oligo tables\n'))
+      const from = design.indexOf('Primers for the selection')
+      const to = design.indexOf('Add to oligo tables\n', from)
+      expect(from).toBeGreaterThan(-1)
+      expect(to).toBeGreaterThan(from)
+      const header = design.slice(from, to)
+      for (const label of ['Number oligos\n', 'Copy\n']) expect(header, label).toContain(label)
       expect(header).not.toMatch(/flex: 1 \}\} \/>/)
     })
 
@@ -91,5 +105,28 @@ describe('the actions of the Oligos section', () => {
       expect(design).toMatch(/<OligoListChooser [^>]*standalone=\{false\}/) // the window's own bar adds lists; the pills only choose
       expect(design).not.toMatch(/<select/)
     })
+  })
+})
+
+// The Golden Gate window hands its product on with Open product: the same class of action (a window's result taken out to where the user works on with it), so the same look and the same place
+// (review layer D, finding ggt-06: a project rule and the UX contract U15 name it, and the guard had no line for it; the button turned minimal changed no test). The class of the button that the
+// window really renders is read by the behaviour flow B8 of dev/golden-gate/golden-gate-end-to-end-window-behaviours.mjs; this is the source guard beside it.
+describe('the Open product button of the Golden Gate window', () => {
+  const golden = readFileSync(join(__dirname, '../goldengate/GoldenGateView.tsx'), 'utf8').replace(/\r\n/g, '\n')
+  const button = /<button\b([^>]*)>\s*Open product\s*<\/button>/.exec(golden)
+
+  it('is a primary (blue) button, not a minimal one', () => {
+    expect(button).not.toBeNull()
+    expect(button![1]).toMatch(/className="bp3-button bp3-small bp3-intent-primary"/)
+    expect(button![1]).not.toMatch(/bp3-minimal/)
+    expect(golden.match(/Open product\s*<\/button>/g)).toHaveLength(1) // the one button
+  })
+
+  it('stands next to the name of the product, not pushed to the far edge by a spacer', () => {
+    const from = golden.indexOf('aria-label="Product name"')
+    const header = golden.slice(from, golden.indexOf('Open product', from)) // the first mention of the button is in the comment on top of the file
+    expect(from).toBeGreaterThan(0)
+    expect(header.length).toBeGreaterThan(0)
+    expect(header).not.toMatch(/flex: 1 \}\} \/>/)
   })
 })

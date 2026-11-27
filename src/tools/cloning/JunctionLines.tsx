@@ -44,13 +44,12 @@ export default function JunctionLines({ plan, binding, onRenamePrimer }: { plan:
                 blankN
                 strongCuts
                 copyOverride={(sel) => {
-                  // a clicked primer is copied WHOLE, 5' to 3' as it is ordered, although the line draws only its 5' part
-                  const name = primerAtRange(r.line, sel)
-                  return name ? (plan.primers.find((p) => p.name === name)?.sequence.toUpperCase() ?? null) : null
+                  // a clicked primer is copied WHOLE, 5' to 3' as it is ordered, although the line draws only its 5' part; it is the oligo the bar was drawn from (two oligos may carry one name)
+                  return primerAtRange(r.line, sel)?.sequence.toUpperCase() ?? null
                 }}
                 renameFeature={(bar) => {
-                  // the Name field of OVE's own Edit Feature dialog is live on a primer bar; the name is the oligo's everywhere (primerNames.ts)
-                  const oligo = renamableOligoOfBar(plan, bar)
+                  // the Name field of OVE's own Edit Feature dialog is live on a primer bar; the name is the oligo's everywhere (primerNames.ts), and the oligo is the one the bar was drawn from
+                  const oligo = renamableOligoOfBar(r.line, bar)
                   return oligo ? (name) => name !== oligo.name && onRenamePrimer(oligo.sequence, name) : null
                 }}
                 releaseOnUnmount

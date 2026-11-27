@@ -9,9 +9,10 @@ import { describe, it, expect } from 'vitest'
 import { countBases, gcFractionOfKnown, gcFractionOfLength } from './dna'
 import { countAtGc } from '../seqview/atgcContent'
 import { gcFraction as gcProfileFraction } from '../tools/gc/gcProfile'
-import { gcFraction as gcCodonConstraint } from '../tools/codon/constraints'
-import { gcFraction as gcSilent } from '../tools/silent/silentMutation'
+import { readFileSync } from 'node:fs'
+import { adjustGc } from '../tools/silent/silentMutation'
 import { gcPercentOf } from '../tools/random/randomSequence'
+import { defaultConstraintSet, repair } from '../tools/codon/constraints'
 
 const WITH_N = 'GGCCAATTNNNNAATT' // 4 GC, 8 AT, 4 N
 
@@ -53,10 +54,30 @@ describe('each consumer keeps the denominator it had before the merge', () => {
     expect(gcProfileFraction(WITH_N)).toBeCloseTo(4 / 12, 10)
   })
 
-  it('codon, silent-mutation and random-sequence divide by the FULL length', () => {
-    expect(gcCodonConstraint(WITH_N)).toBeCloseTo(4 / 16, 10)
-    expect(gcSilent(WITH_N)).toBeCloseTo(4 / 16, 10)
+  it('silent-mutation and random-sequence divide by the FULL length', () => {
+    // the silent-mutation window reports the GC it starts from as `gcBefore`: ATG GCC AAT TNN NNA ATT has 18 bases and 4 of them are G or C, 4 of 18 (22.2 %) over the full length; over the 12 known bases it would be 4 of 12
+    expect(adjustGc({ offset: 0, sequence: 'ATGGCCAATTNNNNAATT' }, 0.5).gcBefore).toBeCloseTo(4 / 18, 10)
     expect(gcPercentOf(WITH_N)).toBeCloseTo((4 / 16) * 100, 10)
+  })
+
+  it('the codon repair judges the GC of the whole sequence over its FULL length: unknown bases stay in the denominator', () => {
+    // ten Trp codons (TGG, 2 of 3 bases G or C, no synonym) and ten unknown codons (NNN): 20 of 60 bases is 33 %, inside the window of 20 to 55 % that the default set holds; over the 30
+    // known bases it would be 20 of 30, 67 %, outside it
+    const cs = defaultConstraintSet('chloroplast')
+    expect(cs.gc).toEqual({ gcMin: 0.2, gcMax: 0.55 })
+    const withN = repair('TGG'.repeat(10) + 'NNN'.repeat(10), cs, {})
+    expect(withN.unresolved.filter((v) => v.kind === 'gc_global')).toEqual([])
+    // control: the known bases alone are outside the window, and the repair says so (nothing can change them: Trp has one codon)
+    const known = repair('TGG'.repeat(10), cs, {})
+    expect(known.unresolved.filter((v) => v.kind === 'gc_global').map((v) => v.detail)).toEqual(['GC 0.667 outside [0.2, 0.55]'])
+  })
+
+  it('the codon constraints and the silent mutations count with the shared functions and keep no counter of their own (a guard on the source, in addition to the behaviour above and in adjustGc)', () => {
+    for (const file of ['../tools/codon/constraints.ts', '../tools/silent/silentMutation.ts']) {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8')
+      expect(source, file).toContain('gcFractionOfLength')
+      expect(source, file).not.toMatch(/function countGc|const gcCount =|\[\.\.\.s\]\.filter\(\(c\) => GC\.has/)
+    }
   })
 
   it('gcPercentOf no longer reads 0 % for a lowercase sequence', () => {

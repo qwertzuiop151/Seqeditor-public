@@ -83,3 +83,18 @@ describe('pcr-54: a product exactly as large as the limit is listed', () => {
     expect(findRegionPrimerPairs(T, true, [fwd, rev], { start: 1000, end: 1500 }, { ...opts, maxProduct: 1999 }).pairs).toHaveLength(0)
   })
 })
+
+describe('pcrt-11: one oligo that two lists write differently carries its name once', () => {
+  it('the same name over the same bases, written in lower case, is one primer with one name (the tables merge only exact duplicates)', () => {
+    const spelled = { name: 'oF', sequence: fwd.sequence.toLowerCase() }
+    const res = findRegionPrimerPairs(T, true, [fwd, spelled, rev], { start: 1000, end: 1500 }, opts)
+    expect(res.considered).toBe(2)
+    expect(res.pairs).toHaveLength(1)
+    expect(res.pairs[0].fwd.names).toEqual(['oF'])
+  })
+
+  it('and a second NAME for the same bases is kept, in the order the oligos came', () => {
+    const res = findRegionPrimerPairs(T, true, [fwd, { name: 'oF_reorder', sequence: fwd.sequence.toLowerCase() }, { name: 'oF', sequence: fwd.sequence }, rev], { start: 1000, end: 1500 }, opts)
+    expect(res.pairs[0].fwd.names).toEqual(['oF', 'oF_reorder'])
+  })
+})

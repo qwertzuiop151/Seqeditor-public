@@ -19,7 +19,7 @@ export interface Piece {
   start: number
 }
 
-export interface Digest {
+interface Digest {
   pieces: Piece[]
   /** Recognition sites in the whole molecule, cut or not. */
   sites: number
@@ -55,7 +55,7 @@ export function digestLinear(seq: string, enzyme: Enzyme | readonly Enzyme[]): D
 /** The pieces that carry no site: what is left of a molecule once its tails are cut off. */
 export const mainPieces = (d: Digest): Piece[] => d.pieces.filter((p) => p.sites === 0)
 
-export interface Joined {
+interface Joined {
   /** The top strand of the joined molecule. */
   sequence: string
   /** The last right end meets the first left end: a ring. */
@@ -75,7 +75,7 @@ export function joinInOrder(chain: readonly Piece[]): Joined | null {
   return { sequence: chain.map((p) => p.top).join(''), circular }
 }
 
-export interface EndPairing {
+interface EndPairing {
   a: string
   aSide: 'left' | 'right'
   b: string

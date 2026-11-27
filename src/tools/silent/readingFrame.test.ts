@@ -14,7 +14,7 @@ import {
   toConstructBase,
   toConstructPosition,
   type FrameFeature,
-} from './readingFrame'
+} from '../../util/readingFrame'
 import { revComp } from '../../util/dna'
 import { translate } from '../codon/geneticCode'
 
@@ -174,8 +174,25 @@ describe('the selection is the SEARCH scope, never the frame', () => {
       { start: 100, end: 199 },
       300,
     )
-    // Plus-strand 100..199 is coding 100..199 counted from the other end: 299-199 .. 299-100.
+    // Plus-strand 100..199 is coding 100..199 counted from the other end: 299-199 .. 299-100 (the middle of a gene is its own mirror image: this case shows nothing of the mirroring, the next do)
     expect(selectionWindowInFrame(f, { start: 100, end: 199 }, 300)).toEqual({ from: 100, to: 199 })
+  })
+
+  it('the first bases of the plus strand are the LAST of a reverse gene, and the last ones its first (review finding cst-18: the case above is symmetric)', () => {
+    const [f] = codingFramesForSelection([feat({ start: 0, end: 299, strand: -1 })], { start: 0, end: 99 }, 300)
+    expect(selectionWindowInFrame(f, { start: 0, end: 99 }, 300)).toEqual({ from: 200, to: 299 }) // 299-99 .. 299-0
+    expect(selectionWindowInFrame(f, { start: 250, end: 299 }, 300)).toEqual({ from: 0, to: 49 }) // 299-299 .. 299-250
+    expect(selectionWindowInFrame(f, { start: 120, end: 139 }, 300)).toEqual({ from: 160, to: 179 }) // 299-139 .. 299-120
+    // and a forward gene reads them in the order they stand
+    const [g] = codingFramesForSelection([feat({ start: 0, end: 299 })], { start: 0, end: 99 }, 300)
+    expect(selectionWindowInFrame(g, { start: 0, end: 99 }, 300)).toEqual({ from: 0, to: 99 })
+    expect(selectionWindowInFrame(g, { start: 120, end: 139 }, 300)).toEqual({ from: 120, to: 139 })
+  })
+
+  it('a reverse gene that begins inside the construct: the window counts from the gene\'s end, not from the construct\'s', () => {
+    // the gene is plus-strand 50..149 on a reverse strand; plus 60..79 is coding 149-79 .. 149-60 = 70..89 of its 100 bases
+    const [f] = codingFramesForSelection([feat({ start: 50, end: 149, strand: -1 })], { start: 60, end: 79 }, 300)
+    expect(selectionWindowInFrame(f, { start: 60, end: 79 }, 300)).toEqual({ from: 70, to: 89 })
   })
 
   it('clips a selection that runs past the gene', () => {
@@ -201,5 +218,20 @@ describe('describeFrame', () => {
     expect(text).toContain('reverse strand')
     expect(text).toContain('+1')
     expect(text).toContain('101-400')
+    // the whole line, in the order of the header: type and name, the range from 1, the strand and the frame, the length
+    expect(text).toBe('CDS bla · 101-400 · reverse strand, frame +1 · 300 bp')
+  })
+
+  it('says where a frame crosses the origin: its two ends in the order the plus strand reads them, and "across the origin" (review finding cst-12)', () => {
+    // 9..5 on a circle of 12: the bases 9, 10, 11, 0, 1, 2, 3, 4, 5, nine of them, counted from 1 as 10-6
+    const [f] = codingFramesForSelection([feat({ start: 9, end: 5 })], { start: 10, end: 1 }, 12)
+    expect(describeFrame(f)).toBe('CDS bla · 10-6 (across the origin) · forward strand · 9 bp')
+    const [r] = codingFramesForSelection([feat({ start: 9, end: 5, strand: -1 })], { start: 10, end: 1 }, 12)
+    expect(describeFrame(r)).toBe('CDS bla · 10-6 (across the origin) · reverse strand · 9 bp')
+  })
+
+  it('says nothing of the origin where a frame does not cross it, and writes thousands as the rest of the app does', () => {
+    const [f] = codingFramesForSelection([feat({ start: 2000, end: 3496 })], { start: 2000, end: 2010 }, 5000)
+    expect(describeFrame(f)).toBe('CDS bla · 2,001-3,497 · forward strand · 1,497 bp')
   })
 })

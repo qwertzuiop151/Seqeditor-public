@@ -62,10 +62,13 @@ describe('the name of an enzyme that a system holds', () => {
     expect(resolveEnzyme('NoSuchEnzymeAtAll')).toBeUndefined()
   })
 
-  it('is looked up in the whole library where the offered enzymes do not hold it (BsmAI is one of 49 such names that qualify as a Golden Gate enzyme), blanks aside', () => {
+  it('is looked up in the whole library where the offered enzymes do not hold it (BsmAI cuts outside its site and leaves a 5 prime overhang, so it qualifies as a Golden Gate enzyme, and is not offered), blanks aside', () => {
+    // review layer D, finding ggt-18: the title cited "49 such names"; counted on 27.11.2026 there are 84 qualifying names the list does not offer (99 qualify of 188 Type IIS names, 16 are offered),
+    // and the count moves with the enzyme library, so no number stands here. What is pinned is the one case: its cut and its absence from the list.
     const e = resolveEnzyme('  BsmAI ')
     expect(e?.name).toBe('BsmAI')
     expect(e?.site).toBe('gtctc')
+    expect([e?.topSnipOffset, e?.bottomSnipOffset]).toEqual([6, 10]) // GTCTC(N)1/(N)5: the top strand is cut 1 base behind the 5 base site, the bottom strand 5: a 4 base 5 prime overhang
     expect(systemEnzymeOptions().map((o) => o.name)).not.toContain('BsmAI')
   })
 

@@ -3,9 +3,9 @@
 // flap and is incorporated. Both primers' sites are enumerated, so a second site shows up as a second product.
 import { findBindingSites } from '../pcr/inSilicoPcr'
 import { revComp } from '../../util/dna'
-import { circSlice, mod } from './cloningMath'
+import { circSlice, mod } from '../../util/circular'
 
-export interface PcrProduct {
+interface PcrProduct {
   sequence: string
   /** 0-based index of the forward primer's 3' base on the template. */
   forward3: number

@@ -119,9 +119,11 @@ describe('chips, row keys and the empty-vector count', () => {
 
   it('the window counts the plasmids with an empty-vector slot, not the slots, and keys its rows through fragmentKeys', () => {
     const view = readFileSync(new URL('./GoldenGateView.tsx', import.meta.url), 'utf8')
-    expect(view).toMatch(/containerIds\.size/)
-    expect(view).not.toMatch(/everything\.filter\(\(f\) => f\.marker\)\.length/)
-    expect(view).toMatch(/fragmentKeys\(/)
+    const derived = readFileSync(new URL('./useFragmentsAndAssembly.ts', import.meta.url), 'utf8') // the chain of memos the window takes its lists from
+    expect(view).toMatch(/useFragmentsAndAssembly\(/)
+    expect(derived).toMatch(/containerIds\.size/)
+    expect(derived).not.toMatch(/everything\.filter\(\(f\) => f\.marker\)\.length/)
+    expect(derived).toMatch(/fragmentKeys\(/)
     expect(view).not.toMatch(/key=\{`\$\{f\.partId\}#\$\{i\}`\}/)
     // the chips are keyed by plasmid, which is unique only because the candidates went through onePerPlasmid first
     expect(view).toMatch(/onePerPlasmid\(candidates\)/)
@@ -131,12 +133,14 @@ describe('chips, row keys and the empty-vector count', () => {
 describe('the window reads the enzymes again when they change', () => {
   it('subscribes through useEnzymeDefs and never reads the enzyme list once in a memo', () => {
     const view = readFileSync(new URL('./GoldenGateView.tsx', import.meta.url), 'utf8')
+    const editor = readFileSync(new URL('./SystemEditor.tsx', import.meta.url), 'utf8') // the settings editor, a file of its own
     expect(view).toMatch(/useEnzymeDefs\(\)/)
-    expect(view).not.toMatch(/useMemo\(systemEnzymeOptions,\s*\[\]\)/)
+    expect(editor).toMatch(/useEnzymeDefs\(\)/)
+    expect(view + editor).not.toMatch(/useMemo\(systemEnzymeOptions,\s*\[\]\)/)
     // the system's enzyme and the one typed in the editor are resolved through memos that depend on the definitions
     expect(view).toMatch(/resolveEnzyme\(system\.enzyme\) : undefined\), \[system, enzymeDefs\]/)
-    expect(view).toMatch(/useMemo\(\(\) => resolveEnzyme\(enzymeName\), \[enzymeName, enzymeDefs\]\)/)
-    expect(view).toMatch(/useMemo\(systemEnzymeOptions, \[enzymeDefs\]\)/)
+    expect(editor).toMatch(/useMemo\(\(\) => resolveEnzyme\(enzymeName\), \[enzymeName, enzymeDefs\]\)/)
+    expect(editor).toMatch(/useMemo\(systemEnzymeOptions, \[enzymeDefs\]\)/)
   })
 })
 

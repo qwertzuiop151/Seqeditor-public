@@ -121,10 +121,12 @@ describe('the names are remembered', () => {
     names = withPrimerName(names, 'ACGTACGTACGTACGTACGT', '')
     expect(names).toEqual({})
     expect(loadPrimerNames()).toEqual({})
+    // 320 different sequences are named one after the other: the 300 newest are kept, o20 to o319, the 20 oldest go
     for (let i = 0; i < 320; i++) names = withPrimerName(names, 'A'.repeat(20) + 'C'.repeat(i % 7) + 'G'.repeat(Math.floor(i / 7) + 1), `o${i}`)
-    expect(Object.keys(names).length).toBeLessThanOrEqual(300)
-    expect(Object.values(names)).toContain('o319')
-    expect(Object.values(names)).not.toContain('o0')
+    expect(Object.keys(names)).toHaveLength(300)
+    expect(Object.values(names)).toEqual(Array.from({ length: 300 }, (_, k) => `o${k + 20}`))
+    // what is stored is what is returned
+    expect(Object.values(loadPrimerNames())).toEqual(Object.values(names))
   })
 
   it('what is stored but is not a name by sequence is not loaded', () => {

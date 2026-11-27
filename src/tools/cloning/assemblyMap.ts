@@ -7,13 +7,14 @@
 // "fragment after digest" bar (issue #192: not necessary).
 // Pure; the GenBank writer takes the result as it takes the product.
 import { revComp } from '../../util/dna'
-import { enzymeGeometry } from './typeIISDesign'
+import { enzymeGeometry } from './enzymeGeometry'
 import { primersOfAmplicon } from './ampliconPrimers'
 import { moleculeStretch, outerNonNative } from './originStretch'
-import { isPrimerAnnotation } from '../../map/annotations'
 import type { CloningPlan, PartSpan } from './cloningTypes'
 import type { ProductFeatureOut } from './cloningProduct'
-import { bpOf, directionOfArrowhead, markClipped, type PartAnnotation } from './partAnnotations'
+import { bpOf, isHalfAPrimer, productFeatureOf, type PartAnnotation } from './partAnnotations'
+import { circSlice, mod } from '../../util/circular'
+import { indicesOf } from '../../util/dna'
 
 /** The N block between two PCR products: as long as the one between the two ends of a junction line, long enough to read as a break, short enough not to be noise. */
 export const ASSEMBLY_MAP_SPACER = 10
@@ -26,21 +27,9 @@ export interface AssemblyMap {
   features: ProductFeatureOut[]
 }
 
-export const circularSlice = (s: string, start: number, length: number): string => {
-  const n = s.length
-  const a = ((start % n) + n) % n
-  return length <= n - a ? s.slice(a, a + length) : s.slice(a) + s.slice(0, length - (n - a))
-}
-
-const occurrences = (hay: string, needle: string): number[] => {
-  const out: number[] = []
-  for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) out.push(i)
-  return out
-}
-
 /**
  * The span a PCR product was made from: one part, or (later stages of a plan) an arc of neighbouring parts, which the planners name by joining
- * the names of its parts with " + " (typeIISPlan.arcMolecule). An arc may run across the origin of the construct ([last, first]).
+ * the names of its parts with " + " (groupings.arcMolecule). An arc may run across the origin of the construct ([last, first]).
  */
 function spanOfAmplicon(plan: CloningPlan, a: CloningPlan['amplicons'][number]): PartSpan | null {
   const own = plan.parts.find((p) => p.id === a.moleculeId)
@@ -100,7 +89,7 @@ export function assemblyMapOfPlan(plan: CloningPlan, name: string, parts: { id: 
     // its own product: see originStretch.ts)
     const span = spanOfAmplicon(plan, a)
     if (span) {
-      const molecule = circularSlice(plan.target, span.start, span.length).toUpperCase()
+      const molecule = circSlice(plan.target, span.start, span.length).toUpperCase()
       // each end by the enzyme of ITS primer: in a one-pot tube the two ends of a product are cut by different enzymes
       const found = moleculeStretch(seq, molecule, outerNonNative(fwd, fwd?.enzyme), L - outerNonNative(rev, rev?.enzyme))
       if (found) {
@@ -113,7 +102,7 @@ export function assemblyMapOfPlan(plan: CloningPlan, name: string, parts: { id: 
         const n = plan.target.length
         const restored: ProductFeatureOut[] = []
         for (const m of span.members ?? [{ id: span.id, name: span.name, start: span.start, length: span.length, carried: false }]) {
-          const memRel = (((m.start - span.start) % n) + n) % n
+          const memRel = mod(m.start - span.start, n)
           for (const an of annotationsOf.get(m.id) ?? []) {
             const at = o + shift + memRel
             const fs = at + an.start
@@ -121,18 +110,17 @@ export function assemblyMapOfPlan(plan: CloningPlan, name: string, parts: { id: 
             const s = Math.max(fs, o + start)
             const e = Math.min(fe, o + end - 1)
             if (e < s) continue // the whole annotation is on bases a neighbour's primer carries, not in this product
-            if ((s > fs || e < fe) && isPrimerAnnotation({ type: an.type })) continue
+            // this product holds every base of the annotation, or it holds a piece of it (a primer annotation that is cut is dropped)
+            const whole = s === fs && e === fe
+            if (isHalfAPrimer({ type: an.type }, whole)) continue
             // a joined feature: the exons that lie in this product; the feature runs from the first to the last of them, and with none of them here it is not in this product
             const exons = an.locations?.map((l) => ({ start: Math.max(at + l.start, o + start), end: Math.min(at + l.end, o + end - 1) })).filter((l) => l.end >= l.start)
             if (exons && !exons.length) continue
             const from = exons ? exons[0].start : s
             const to = exons ? exons[exons.length - 1].end : e
-            const base = { ...an.qualifiers }
-            const arrow = directionOfArrowhead(an.arrowheadType)
-            if (arrow && !base.direction) base.direction = arrow
             // cut short by the part's own cut (an.clipped*) or by this product (s > fs, e < fe): the sign by the name and the note say so
-            const marked = markClipped(an.name, base, { start: an.clippedStart || s > fs, end: an.clippedEnd || e < fe, shown: exons ? bpOf({ start: from, end: to, locations: exons }) : e - s + 1, total: an.fullLength ?? bpOf(an) }, 'product')
-            restored.push({ name: marked.name, type: an.type, start: from, end: to, ...(exons && exons.length > 1 ? { locations: exons } : {}), strand: an.strand, notes: marked.notes })
+            const cut = { start: an.clippedStart || s > fs, end: an.clippedEnd || e < fe, shown: exons ? bpOf({ start: from, end: to, locations: exons }) : e - s + 1 }
+            restored.push(productFeatureOf(an, { start: from, end: to, locations: exons && exons.length > 1 ? exons : undefined }, 'product', cut))
           }
         }
         // The bar that marks where in the source this part came from (kept, issue #192). Where the part IS one of its own features (same name,
@@ -152,8 +140,8 @@ export function assemblyMapOfPlan(plan: CloningPlan, name: string, parts: { id: 
     const geometries = [...new Set([fwd?.enzyme, rev?.enzyme])].map((e) => (e ? enzymeGeometry(e) : null)).filter((g): g is NonNullable<typeof g> => !!g)
     for (const g of geometries) {
       const sl = g.site.length
-      const fSites = occurrences(seq, g.site)
-      const rSites = occurrences(seq, revComp(g.site))
+      const fSites = indicesOf(seq, g.site)
+      const rSites = indicesOf(seq, revComp(g.site))
       for (const p of fSites) add({ name: `${g.name} site`, type: 'misc_feature', start: o + p, end: o + p + sl - 1, strand: 1, notes: { note: [`recognition site of ${g.name}`] } })
       for (const q of rSites) add({ name: `${g.name} site`, type: 'misc_feature', start: o + q, end: o + q + sl - 1, strand: -1, notes: { note: [`recognition site of ${g.name}`] } })
       for (const p of fSites) {

@@ -1,24 +1,31 @@
 // The cut of the enzyme is drawn as a clear line on the junction lines, centred on the letters, and only there. OVE lays its cut strokes on the band
 // of the row while the letters sit at 3/4 of it, so they were shifted down; the junction lines ask for strokes that cover the letters of their strand
 // and a connector in the gap between the rows. The rule is scoped to a class that only a view that asks for it carries, so a map and the "Enzymes
-// cutting here" dialog keep OVE's own look. The view is a React component the node environment cannot mount: the wiring is read from the sources,
-// the drawing is measured in the packaged build.
+// cutting here" dialog keep OVE's own look. That the lines ask for it is run on the mounted lines (theJunctionLinesAskTheViewFor...test.tsx) and that the view adds its class only
+// when asked on the mounted view (theEmbeddedViewCopiesWhatItsHostSays...test.tsx). The style sheet cannot be run in node: its rules are pinned as text, and the drawing is measured in the packaged build.
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = resolve(__dirname, '../../..')
 const css = readFileSync(resolve(root, 'src/index.css'), 'utf8')
-const view = readFileSync(resolve(root, 'src/enzymes/EmbeddedSequenceView.tsx'), 'utf8')
-const lines = readFileSync(resolve(root, 'src/tools/cloning/JunctionLines.tsx'), 'utf8')
 const selection = readFileSync(resolve(root, 'src/enzymes/SelectionSequenceView.tsx'), 'utf8')
 const translation = readFileSync(resolve(root, 'src/seqview/oveTranslation.ts'), 'utf8')
 
 describe('the cut line of a junction line', () => {
-  it('the junction lines ask for it, the view adds its class only when asked, and the dialog never asks', () => {
-    expect(lines).toMatch(/^\s*strongCuts\s*$/m)
-    expect(view).toMatch(/strongCuts \? 'enzsel-seqview seqview-strong-cuts' : 'enzsel-seqview'/)
+  it('the dialog of the enzymes cutting here never asks for it', () => {
     expect(selection).not.toMatch(/strongCuts/)
+  })
+
+  it('the width and the colour of the strokes are defined once, on the scoped class, where every rule that draws a stroke or the connector reads them', () => {
+    // without the definitions the width of every stroke is invalid and the strokes have no colour: nothing is drawn (any width and any colour will do here, they are a design choice)
+    expect(css).toMatch(/\.seqview-strong-cuts \{[^}]*--cut-w: \d+(\.\d+)?px;/)
+    expect(css).toMatch(/\.seqview-strong-cuts \{[^}]*--cut-color: #[0-9a-fA-F]{3,8};/)
+    // and both pieces that are drawn, the strokes and the connector, read them
+    for (const piece of ['snip', 'snipConnector']) {
+      expect(css, piece).toMatch(new RegExp(`\\.seqview-strong-cuts \\.veRowViewCutsite\\.${piece} \\{[^}]*background: var\\(--cut-color\\)`))
+      expect(css, piece).toMatch(new RegExp(`\\.seqview-strong-cuts \\.veRowViewCutsite\\.${piece} \\{[^}]*var\\(--cut-w\\)`))
+    }
   })
 
   it('the strokes and the connector are restyled under the scoped class and centred from the glyph size and the band', () => {

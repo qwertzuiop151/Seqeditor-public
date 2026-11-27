@@ -6,11 +6,13 @@
 // The same shape as the Digest window (digest/digestWorkbench.ts).
 //
 // No React here, so the rules are tested without mounting anything.
-import { normalizeSeq, uniquePrimerNames, type PcrPrimer } from './inSilicoPcr'
+import { uniquePrimerNames, type Amplicon, type PcrPrimer } from './inSilicoPcr'
 import { withOligoTail } from './mapPrimerTail'
 import type { ParsedPrimer } from './parsePrimers'
 import { pairPrimers, type RegionPair, type RegionPrimerOptions } from './primersForRegion'
 import type { MatchMode } from '../../io/oligoMatch'
+import { formatBp, formatNumber } from '../../util/formatNumber'
+import { cleanBases } from '../../util/dna'
 
 /** Where the primers of the shown PCR come from. */
 export type PrimerSource = 'suggested' | 'design' | 'manual'
@@ -63,7 +65,7 @@ export function primersOfPair(pair: Pick<RegionPair, 'fwd' | 'rev'>): PcrPrimer[
  */
 export function nameTypedPrimers(typed: readonly ParsedPrimer[], inReaction: readonly PcrPrimer[]): PcrPrimer[] {
   const taken = new Set(inReaction.map((p) => p.name))
-  const basesHeld = new Set(inReaction.map((p) => normalizeSeq(p.sequence)))
+  const basesHeld = new Set(inReaction.map((p) => cleanBases(p.sequence)))
   let n = 0
   const out: PcrPrimer[] = []
   for (const { autoNamed, ...p } of typed) {
@@ -71,7 +73,7 @@ export function nameTypedPrimers(typed: readonly ParsedPrimer[], inReaction: rea
       out.push(p)
       continue
     }
-    const bases = normalizeSeq(p.sequence)
+    const bases = cleanBases(p.sequence)
     if (basesHeld.has(bases)) continue
     basesHeld.add(bases)
     do n++
@@ -89,19 +91,32 @@ export function nameTypedPrimers(typed: readonly ParsedPrimer[], inReaction: rea
  */
 export const MAX_REACTION_PRIMERS = 400
 
+/**
+ * A primer of the reaction. `fromMap` marks a primer that came from a MAP (a primer picked on it, the context menu of a primer, the PCR of a cloning plan): the map holds only its
+ * binding bases, so it is completed from the oligo table by its name (issue #142, mapPrimerTail.ts). The mark is on the primer and goes with it. The window used to keep the NAMES of
+ * the map primers in a set beside the reaction; a name stayed in it after its primer was removed, and a primer typed or pasted later under that name was taken for a map primer and
+ * got the sequence of the table instead of its own (review of 27.11.2026, item G15).
+ */
+export interface ReactionPrimer extends PcrPrimer {
+  fromMap?: boolean
+}
+
+/** The primers that a map handed over (the window opened from a primer, a PCR of a cloning plan, a primer picked on a map), marked as map primers. */
+export const asMapPrimers = (primers: readonly PcrPrimer[]): ReactionPrimer[] => primers.map((p) => ({ ...p, fromMap: true }))
+
 /** The key under which two entries of a reaction are ONE primer: its name and its bases, whatever the case, the spacing or the 5'-...-3' notation of the cell it came from. */
-export const primerKey = (p: PcrPrimer): string => `${p.name.trim().toUpperCase()} ${normalizeSeq(p.sequence)}`
+export const primerKey = (p: PcrPrimer): string => `${p.name.trim().toUpperCase()} ${cleanBases(p.sequence)}`
 
 /** How many bases the primer has, as the PCR simulates it: the cell of a table may carry notation and spaces ("5'-...-3'", blocks), which are no bases. */
-export const primerLength = (p: PcrPrimer): number => normalizeSeq(p.sequence).length
+export const primerLength = (p: PcrPrimer): number => cleanBases(p.sequence).length
 
-export interface ReactionAdd {
+interface ReactionAdd {
   /** The reaction after the add: the same entries when nothing went in. */
-  next: PcrPrimer[]
+  next: ReactionPrimer[]
   /** The new primers that went in. */
-  added: PcrPrimer[]
+  added: ReactionPrimer[]
   /** The new primers that did NOT go in because the reaction would hold more than the cap. All or none: the first part of a list is never taken and the rest dropped. */
-  refused: PcrPrimer[]
+  refused: ReactionPrimer[]
 }
 
 /**
@@ -109,9 +124,9 @@ export interface ReactionAdd {
  * doubled every site and product of the PCR. When the new primers do not all fit under `cap` NONE is added and `refused` names them, where the cut used to take the
  * first ones that fit and drop the rest without a word (review findings pcr1-08 / pcr2-08).
  */
-export function addToReaction(current: readonly PcrPrimer[], incoming: readonly PcrPrimer[], cap = MAX_REACTION_PRIMERS): ReactionAdd {
+export function addToReaction(current: readonly ReactionPrimer[], incoming: readonly ReactionPrimer[], cap = MAX_REACTION_PRIMERS): ReactionAdd {
   const held = new Set(current.map(primerKey))
-  const fresh: PcrPrimer[] = []
+  const fresh: ReactionPrimer[] = []
   for (const p of incoming) {
     const key = primerKey(p)
     if (held.has(key)) continue
@@ -131,20 +146,20 @@ export function whyNotAdded(held: number, count: number, cap = MAX_REACTION_PRIM
 /** One primer of the reaction as it is listed and simulated, the entries of `selected` it stands for, and its `primerKey` before two of one name were told apart. */
 export interface ReactionEntry {
   primer: PcrPrimer
-  sources: PcrPrimer[]
+  sources: ReactionPrimer[]
   key: string
 }
 
 /**
- * The reaction as it is simulated AND listed. A primer picked from the map holds only its binding bases and is completed from the oligo table by name (issue #142,
+ * The reaction as it is simulated AND listed. A primer picked from the map (`fromMap`) holds only its binding bases and is completed from the oligo table by name (issue #142,
  * mapPrimerTail.ts), live, so a table loaded later still completes it; after that it can be the very primer the table already gave (the same name over the same
  * bases), and such entries are ONE primer: two of them doubled its sites and products (review finding pcr2-07). Two different primers under one name are told apart by name
- * (inSilicoPcr keys its result by name, `uniquePrimerNames`).
+ * (inSilicoPcr keys its result by name, `uniquePrimerNames`). A primer that is no map primer is simulated as it is, whatever name it carries.
  */
-export function reactionOf(selected: readonly PcrPrimer[], fromMap: ReadonlySet<string>, tableOligos: ReadonlyArray<{ name: string; sequence: string }>): ReactionEntry[] {
+export function reactionOf(selected: readonly ReactionPrimer[], tableOligos: ReadonlyArray<{ name: string; sequence: string }>): ReactionEntry[] {
   const byKey = new Map<string, ReactionEntry>()
   for (const p of selected) {
-    const primer = fromMap.has(p.name) ? withOligoTail(p, tableOligos) : p
+    const primer = p.fromMap ? withOligoTail({ name: p.name, sequence: p.sequence }, tableOligos) : p
     const key = primerKey(primer)
     const held = byKey.get(key)
     if (held) held.sources.push(p)
@@ -159,7 +174,7 @@ export function reactionOf(selected: readonly PcrPrimer[], fromMap: ReadonlySet<
  * How many products the result draws, as gel lanes AND table rows. Every forward site pairs with every reverse site, so 400 primers that bind make some 40,000
  * products, all drawn in one synchronous render (23 MB of markup, a gel 3.8 million px wide: review finding pcr1-06). The SHORTEST ones are drawn: a short product is
  * the one that out-competes the intended one, which is what the window is for. Nothing is dropped from the RESULT: `amplicons` holds every product, the heading
- * counts them all, and its tooltip says how many are drawn.
+ * counts them all, and a line under it says how many are drawn (`productsDrawnNote`).
  */
 export const MAX_PRODUCTS_DRAWN = 500
 
@@ -167,6 +182,28 @@ export const MAX_PRODUCTS_DRAWN = 500
 export function productsDrawn<T extends { length: number }>(amplicons: readonly T[], limit = MAX_PRODUCTS_DRAWN): { drawn: T[]; total: number } {
   const drawn = [...amplicons].sort((a, b) => a.length - b.length).slice(0, limit)
   return { drawn, total: amplicons.length }
+}
+
+/** The line under the heading of the products when not all of them are drawn, else null. */
+export function productsDrawnNote(drawn: number, total: number): string | null {
+  return drawn < total ? `The ${formatNumber(drawn)} shortest of ${formatNumber(total)} products are drawn.` : null
+}
+
+/**
+ * What is said of the drawn products that are the union of two primers whose 3' ends overlap (`Amplicon.crossed`), as a product between a forward and a reverse primer is not what
+ * they are: one sentence per pair and size, the first `limit` of them, and one more that counts the rest.
+ */
+export function crossedProductNotes(drawn: readonly Pick<Amplicon, 'fwdPrimer' | 'revPrimer' | 'length' | 'crossed'>[], limit = 3): string[] {
+  const seen = new Set<string>()
+  const notes: string[] = []
+  for (const a of drawn) {
+    const key = `${a.fwdPrimer}\0${a.revPrimer}\0${a.length}`
+    if (!a.crossed || seen.has(key)) continue
+    seen.add(key)
+    notes.push(`The 3′ ends of ${a.fwdPrimer} and ${a.revPrimer} overlap; the product (${formatBp(a.length)}) is the union of the two primers.`)
+  }
+  if (notes.length <= limit) return notes
+  return [...notes.slice(0, limit), `${notes.length - limit} more ${notes.length - limit === 1 ? 'pair' : 'pairs'} with overlapping 3′ ends.`]
 }
 
 /** The region as it was handed over, if it is a range of the template (0-based inclusive; start > end spans the origin). */

@@ -42,10 +42,14 @@ describe('a violation that no swap lowers does not stop the repair', () => {
 
   it('a sequence of nothing but stuck violations ends in one pass: 300 Met codons, 885 repeat violations, no swap anywhere', () => {
     const dna = 'ATG'.repeat(300)
-    const r = repair(dna, cs([]), {})
+    // the passes are counted by the scans the constraint is asked for: one that finds the violations of the pass, one for the list of those that are left; a repair that went on would scan again
+    let scans = 0
+    const repeat = repeatConstraint(15)
+    const counting: ConstraintSet['positional'][number] = { violations: (d) => (scans++, repeat.violations(d)) }
+    const r = repair(dna, { gc: null, positional: [counting], maxIterations: 1000 }, {})
     expect(r.dna).toBe(dna)
     expect(r.changedCodons).toBe(0)
-    expect(r.iterations).toBe(1)
+    expect(scans).toBe(2)
   })
 
   it('the work is bounded, counted and not timed: with a budget the repair spends no more than it (plus the swaps of one violation), the same for the same input', () => {

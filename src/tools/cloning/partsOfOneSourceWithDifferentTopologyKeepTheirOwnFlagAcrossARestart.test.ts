@@ -3,7 +3,7 @@
 // of the circular one was refused ("the template of A does not carry the part at the given position"), and a part that does not cross it planned with a template that had lost its second binding site.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addAssemblyPart, getAssemblyParts, resetAssemblyPartsCache, sourceKey } from './assemblyParts'
-import { prepareParts } from './typeIISPlan'
+import { prepareParts } from './prepareParts'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 
 describe('parts of one source with different topology', () => {

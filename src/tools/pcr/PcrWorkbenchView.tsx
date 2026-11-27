@@ -19,7 +19,7 @@ import PcrManualPanel from './PcrView'
 import RegionPairsPanel from './RegionPrimersView'
 import RegionDesignPanel from './RegionDesignView'
 import PcrMatchControl from './PcrMatchControl'
-import { initialPrimerSource, primersOfPair, PRODUCT_UP_TO_MIN, type PrimerSource } from './pcrWorkbench'
+import { asMapPrimers, initialPrimerSource, primersOfPair, PRODUCT_UP_TO_MIN, type PrimerSource, type ReactionPrimer } from './pcrWorkbench'
 import NumberInput from '../../ui/NumberInput'
 import type { AnnotationVisibility } from '../../map/useMapData'
 import type { MatchMode } from '../../io/oligoMatch'
@@ -64,17 +64,15 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
   const [circular, setCircular] = useState(true)
   const region = payload.region ?? null
   const [source, setSource] = useState<PrimerSource>(() => initialPrimerSource(!!region, (payload.initialPrimers?.length ?? 0) > 0))
-  // The reaction of the Manual view, held here so it outlasts a change of view.
-  const [selected, setSelected] = useState<PcrPrimer[]>(() => payload.initialPrimers ?? [])
-  const [fromMap, setFromMap] = useState<Set<string>>(() => new Set((payload.initialPrimers ?? []).map((p) => p.name)))
+  // The reaction of the Manual view, held here so it outlasts a change of view. The primers the window was started with came from a map: they carry that mark.
+  const [selected, setSelected] = useState<ReactionPrimer[]>(() => asMapPrimers(payload.initialPrimers ?? []))
   // The two settings of the search for pairs.
   const [mode, setMode] = useState<MatchMode>('anchored3')
   const [maxProduct, setMaxProduct] = useState(DEFAULT_MAX_PRODUCT)
 
   const openInManual = (pair: RegionPair) => {
+    // the pair comes from the tables with its whole sequence: none of its primers is a map primer, so nothing is completed from the tables
     setSelected(primersOfPair(pair))
-    // the pair comes from the tables with its whole sequence: nothing to complete from the map
-    setFromMap(new Set())
     setSource('manual')
   }
 
@@ -200,8 +198,6 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
           tableOligos={tableOligos}
           selected={selected}
           setSelected={setSelected}
-          fromMap={fromMap}
-          setFromMap={setFromMap}
           api={api}
         />
       )}

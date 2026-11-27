@@ -3,13 +3,22 @@
 // not make the right column blink and jump at every rename, move or choice. The REAL hook is mounted (react-dom on a container that does nothing), the timers are
 // advanced by hand; the window's own use of it is pinned at the end and measured in the packaged build (dev/harness/ui-review-stage2-package5-planning-line-checks.mjs).
 import { readFileSync } from 'node:fs'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { OLD_PLAN_OPACITY, PLANNING_NOTE_TEXT, PLANNING_SHOWN_AFTER_MS, useShownAfterDelay } from './planningDisplay'
 
-;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
-;(globalThis as Record<string, unknown>).window = { HTMLIFrameElement: class {} } // react-dom reads window.event for the priority of an update and window.HTMLIFrameElement when it commits
+const scope = globalThis as Record<string, unknown>
+// what the file puts on the global scope is taken off again when it is done (a test that runs in this worker after it finds the scope as it was)
+const before = { act: scope.IS_REACT_ACT_ENVIRONMENT, hadAct: 'IS_REACT_ACT_ENVIRONMENT' in scope, window: scope.window, hadWindow: 'window' in scope }
+scope.IS_REACT_ACT_ENVIRONMENT = true
+scope.window = { HTMLIFrameElement: class {} } // react-dom reads window.event for the priority of an update and window.HTMLIFrameElement when it commits
+afterAll(() => {
+  if (before.hadAct) scope.IS_REACT_ACT_ENVIRONMENT = before.act
+  else delete scope.IS_REACT_ACT_ENVIRONMENT
+  if (before.hadWindow) scope.window = before.window
+  else delete scope.window
+})
 const fakeDocument = { addEventListener() {}, removeEventListener() {}, nodeType: 9 }
 const fakeContainer = () => ({ nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', ownerDocument: fakeDocument, addEventListener() {}, removeEventListener() {}, removeChild() {}, appendChild() {}, firstChild: null, lastChild: null })
 

@@ -10,7 +10,7 @@
 import type { Oligo } from '../../io/oligoMatch'
 import { cleanBases } from '../../util/dna'
 
-export interface ListNumbering {
+interface ListNumbering {
   /** The prefix new names get: the commonest letters before the number ("oDC"). */
   prefix: string
   /** Digits a number is padded to: the narrowest width the prefix uses in the list (oDC001 -> 3). */

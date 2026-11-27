@@ -90,4 +90,33 @@ describe('clickable things stay usable without a mouse', () => {
     }
     expect(offenders).toEqual([])
   })
+
+  // Rows and header cells of a table have a role of their own (row, columnheader), so no role= is asked of them; what a clickable one needs is a place in the tab order and the key handler.
+  // Review layer D, finding ggt-04: the scan above read div, span, li and td only, so the list rows of the Golden Gate window (<tr role="button" tabIndex onClick onKeyDown>) could lose the
+  // three together and nothing said so. The two clickable table parts below, of other modules, have no keyboard path yet (measured 27.11.2026): they are named here so that the guard is green
+  // with the debt in sight; a new one written without keys fails the test, and an entry goes from the list when its element gets them.
+  const MOUSE_ONLY_TABLE_PARTS = ['tools/linearmap/LinearMapView.tsx <th>', 'tools/pcr/RegionPrimersView.tsx <tr>']
+
+  it('no table row or header cell is clickable without a tab stop and a key handler (the known gaps of other modules aside)', () => {
+    const missing: string[] = []
+    let clickable = 0
+    for (const file of tsxFiles(SRC)) {
+      const src = fs.readFileSync(file, 'utf8')
+      for (const tag of openingTags(src, ['tr', 'th'])) {
+        if (!tag.attrs.includes('onClick')) continue
+        clickable++
+        if (tag.attrs.includes('tabIndex') && tag.attrs.includes('onKeyDown')) continue
+        missing.push(`${rel(file)} <${tag.name}>`)
+      }
+    }
+    expect(clickable, 'the scan found clickable table rows at all (the rows of the Golden Gate window among them)').toBeGreaterThan(3)
+    expect(missing.filter((m) => !MOUSE_ONLY_TABLE_PARTS.includes(m))).toEqual([])
+  })
+
+  it('the list rows of the Golden Gate window are clickable table rows the scan reads, with role, tab stop and key handler together', () => {
+    const view = fs.readFileSync(path.join(SRC, 'tools/goldengate/GoldenGateView.tsx'), 'utf8')
+    const rows = openingTags(view, ['tr']).filter((t) => t.attrs.includes('onClick'))
+    expect(rows).toHaveLength(1)
+    for (const marker of ['role="button"', 'tabIndex={0}', 'onKeyDown={keyActivate(onAdd)}']) expect(rows[0].attrs, marker).toContain(marker)
+  })
 })

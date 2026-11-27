@@ -52,7 +52,7 @@ export interface MatchOptions {
 // instead of guessing. SCOPE (2026-07-25): the lab does not use degenerate primers, so exact
 // matching is the right semantics and IUPAC matching is deliberately NOT built; a non-ACGT letter
 // here is a data error worth reporting.
-import { cleanBases, degenerateBasesIn, isPureAcgt, revComp } from '../util/dna'
+import { cleanBases, degenerateBasesIn, indicesOf, isPureAcgt, revComp } from '../util/dna'
 import { offsetInRange, rangeLength } from '../util/rangeGeometry'
 
 // ---------------------------------------------------------------------------------------------
@@ -143,18 +143,6 @@ export const SEED_CODE: Readonly<Record<string, number>> = CODE
 /** Start positions in `ix.hay` of the SEED_K-mer with this 2-bit code. Needs an indexed host. */
 export function seedSites(ix: HostIndex, code: number): Int32Array {
   return ix.pos!.subarray(ix.off![code], ix.off![code + 1])
-}
-
-// All start indices of `needle` in `hay` (overlapping) — the path for needles shorter than K.
-function indicesOf(hay: string, needle: string): number[] {
-  const res: number[] = []
-  if (!needle) return res
-  let i = hay.indexOf(needle)
-  while (i !== -1) {
-    res.push(i)
-    i = hay.indexOf(needle, i + 1)
-  }
-  return res
 }
 
 /**

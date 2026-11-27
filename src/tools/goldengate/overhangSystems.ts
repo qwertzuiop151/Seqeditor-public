@@ -143,6 +143,16 @@ function announce() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(SYSTEMS_CHANGED_EVENT))
 }
 
+/**
+ * Tell `listener` whenever the stored systems or the chosen system change (every write of `saveUserSystem`, `deleteUserSystem` and `setSelectedSystemId`, from whichever window of
+ * the page); returns the way to stop. The shape React's useSyncExternalStore takes, with `getSelectedSystemId` as the value.
+ */
+export function subscribeToSystems(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {}
+  window.addEventListener(SYSTEMS_CHANGED_EVENT, listener)
+  return () => window.removeEventListener(SYSTEMS_CHANGED_EVENT, listener)
+}
+
 export function saveUserSystem(system: OverhangSystem): void {
   const clean = normalizeSystem(system)
   if (!clean) return
@@ -169,6 +179,7 @@ export function getSelectedSystemId(): string {
 
 export function setSelectedSystemId(id: string): void {
   writeString(SELECTED_KEY, id)
+  announce()
 }
 
 /** Overhang -> its position in the system, for orienting and starting a product. */

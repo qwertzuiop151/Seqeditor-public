@@ -136,7 +136,7 @@ export default function WorkspaceEmptyState({ items, ctx, onOpenFile, onNewSeque
                         >
                           <span className="app-start__name">
                             {item.label}
-                            {item.info?.wip && <WipBadge />}
+                            <WipBadge module={item.id} />
                           </span>
                           <span className="app-start__what">{item.info?.what}</span>
                         </button>

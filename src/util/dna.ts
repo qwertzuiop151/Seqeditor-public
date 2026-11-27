@@ -94,6 +94,17 @@ export function countBases(seq: string): BaseCounts {
   return { at, gc, known: at + gc, total: seq.length }
 }
 
+/** The number of G and C in a string (`countBases(seq).gc`): case-insensitive, the ONE count that the planners, the codon constraints and the silent-mutation GC target share. */
+export const gcCount = (seq: string): number => countBases(seq).gc
+
+/** The start index of every occurrence of `needle` in `hay`, overlapping ones included; none for an empty needle (it would match at every index and never end). */
+export function indicesOf(hay: string, needle: string): number[] {
+  const out: number[] = []
+  if (!needle) return out
+  for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) out.push(i)
+  return out
+}
+
 /**
  * GC fraction 0..1 over the bases whose pairing is KNOWN — ambiguity codes leave the denominator
  * rather than counting against GC. `null` when the stretch holds nothing scorable at all, which is

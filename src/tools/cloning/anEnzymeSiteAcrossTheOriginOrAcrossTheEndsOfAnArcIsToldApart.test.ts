@@ -6,8 +6,9 @@
 // (the planners fall back to the next enzyme or the simulation flags the plan, so the answer was the same; the report and the enzyme chosen were not).
 import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
-import { analyseEnzymes, prepareParts, rankEnzymes } from './typeIISPlan'
-import { enzymeGeometry } from './typeIISDesign'
+import { analyseEnzymes, rankEnzymes } from './enzymeRanking'
+import { prepareParts } from './prepareParts'
+import { enzymeGeometry } from './enzymeGeometry'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { isFailure, type CloningPart } from './cloningTypes'
 

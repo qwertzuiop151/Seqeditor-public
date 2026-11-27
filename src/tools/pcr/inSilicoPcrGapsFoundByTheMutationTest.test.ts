@@ -1,7 +1,8 @@
 // Gaps in the tests of inSilicoPcr.ts that the mutation test of the PCR core found (stage 2, package 6, follow-up order of 25.11.2026). Each block names the fault that no test noticed (the id of
 // dev/whole-app-review/stage2/package6/mutation-test/mutations-pcr-core.mjs) and fails against it: run the runner with `--ids <id>` to see it red.
 import { describe, expect, it } from 'vitest'
-import { ampliconLength, crossedAmpliconLength, findBindingSites, inSilicoPcr, reverseComplement } from './inSilicoPcr'
+import { ampliconLength, crossedAmpliconLength, findBindingSites, inSilicoPcr } from './inSilicoPcr'
+import { revComp } from '../../util/dna'
 
 function randomBases(n: number, seed: number): string {
   let a = seed >>> 0
@@ -29,7 +30,7 @@ describe('pcr-02: the exact 3-prime window of a primer on a circular template, w
       const window = (TEMPLATE + TEMPLATE).slice(start, start + K) // the K bases from `start` on, round the origin
       const forward = findBindingSites(TEMPLATE, true, { name: 'f', sequence: FLAP + window }, K).filter((s) => s.strand === 1).map((s) => s.pos3)
       expect(forward, `forward window at ${start}`).toContain(((start + K - 1) % N) + 1)
-      const reverse = findBindingSites(TEMPLATE, true, { name: 'r', sequence: FLAP + reverseComplement(window) }, K).filter((s) => s.strand === -1).map((s) => s.pos3)
+      const reverse = findBindingSites(TEMPLATE, true, { name: 'r', sequence: FLAP + revComp(window) }, K).filter((s) => s.strand === -1).map((s) => s.pos3)
       expect(reverse, `reverse window at ${start}`).toContain(start + 1)
     }
   })
@@ -60,7 +61,7 @@ describe('pcr-06: the binding sites of a primer are listed by position along the
     const at = [30, 30 + 12 + 40, 30 + 12 + 40 + 12 + 35]
     const fwd = findBindingSites(template, false, { name: 'f', sequence: window }, 12).filter((s) => s.strand === 1).map((s) => s.pos3)
     expect(fwd).toEqual(at.map((p) => p + 12))
-    const rev = findBindingSites(template, false, { name: 'r', sequence: reverseComplement(window) }, 12).filter((s) => s.strand === -1).map((s) => s.pos3)
+    const rev = findBindingSites(template, false, { name: 'r', sequence: revComp(window) }, 12).filter((s) => s.strand === -1).map((s) => s.pos3)
     expect(rev).toEqual(at.map((p) => p + 1))
     // both strands in one list: ascending by position of the 3' base
     const both = findBindingSites(template, false, { name: 'p', sequence: window }, 12)
@@ -88,7 +89,7 @@ function crossedPair(len: number, d: number, seed: number, mismatchAt?: number) 
   const fwd = randomBases(len - (d + 1), seed + 100) + T
   const revTopOverlap = T.split('').map((b, x) => (x === mismatchAt ? otherBase(b) : b)).join('')
   const revTop = revTopOverlap + randomBases(len - (d + 1), seed + 200)
-  return { fwd, rev: reverseComplement(revTop) }
+  return { fwd, rev: revComp(revTop) }
 }
 const B = 100 // the position of the reverse 3' base; the forward 3' base is at B + d
 

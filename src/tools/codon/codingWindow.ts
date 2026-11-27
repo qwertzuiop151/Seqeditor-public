@@ -3,9 +3,9 @@
 // The window took the selected PLUS-strand bases and read them in frame 0. For a CDS on the minus strand, or a selection that begins one or two bases inside the CDS, that is a reading frame
 // the gene does not have: the optimizer kept the in-frame stop codons of that wrong frame as fixed codons without a word, and "Replace selection" rewrote the real gene so that its protein
 // changed (70 of 123 residues, in the review's minus-strand case). The Silent mutations window takes strand and frame from the annotation; this does the same for the codons of a CDS:
-// the strand, `codon_start` and the exons of the CDS annotation the selection lies in (tools/silent/readingFrame.ts, the one reading of them), and only the WHOLE codons the selection covers.
+// the strand, `codon_start` and the exons of the CDS annotation the selection lies in (util/readingFrame.ts, the one reading of them), and only the WHOLE codons the selection covers.
 // Where no CDS annotation overlaps the selection the user's selection is the open reading frame, as it always was (plus strand, frame 0).
-import { codingFramesForSelection, frameFeaturesOf, frameSequence, selectionWindowInFrame, sitePlusSpan, stretchForCodingEdits, type CodingFrame } from '../silent/readingFrame'
+import { codingFramesForSelection, describeFrame, frameFeaturesOf, frameSequence, selectionWindowInFrame, sitePlusSpan, stretchForCodingEdits, type CodingFrame } from '../../util/readingFrame'
 import { selectedBases } from '../../util/rangeGeometry'
 
 /** What the window keeps of the CDS it read the selection through: enough to put every changed base back where it came from. */
@@ -69,6 +69,15 @@ export function constructPositionOf(
   }
   const at = (payload.selection?.start ?? 0) + start
   return payload.seqLen ? at % payload.seqLen : at
+}
+
+/**
+ * The reading frame the optimizer reads, as the window states it: the CDS the selection lies in (feature, range, strand, length), or, where no CDS annotation overlaps, the selection (or the
+ * whole sequence) read on the plus strand from its first base. A wrong frame changes the wrong bases without a word, so the window says which one it is.
+ */
+export function readingFrameLine(payload: { selection: { start: number; end: number } | null; coding?: CodingWindow }): string {
+  if (payload.coding) return describeFrame(payload.coding.frame)
+  return `${payload.selection ? 'the selection' : 'the whole sequence'}, forward strand, frame +0`
 }
 
 /**

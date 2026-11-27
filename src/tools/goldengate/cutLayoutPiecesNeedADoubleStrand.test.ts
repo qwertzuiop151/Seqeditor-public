@@ -111,7 +111,9 @@ describe('two recognition sites that make the very same cut', () => {
 
   it('give the assembly state one closed ring, not a second one with the same parts', () => {
     const state = assemblyState([partOf(record(part('twice', twice))), partOf(record(partner))], BBSI, GREENGATE_SYSTEM, [])
-    expect(state.ringCount).toBe(1)
+    // the one ring keeps both sites (they lie in the one fragment), so it is no ring the reaction leaves standing and no other ring is counted, not a negative number either
+    expect(state.ring?.sites).toBeGreaterThan(0)
+    expect(state.otherRings).toBe(0)
     // the one ring is the ring of the state (found by the mutation test of the core: a state that kept no ring unless two were found changed no test)
     expect(state.ring?.placements).toHaveLength(2)
   })

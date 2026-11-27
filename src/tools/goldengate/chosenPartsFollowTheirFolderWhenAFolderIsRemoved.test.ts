@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { chosenOfId, idsOfChosen, withChosen, withoutChosen, type ChosenPart } from './chosenParts'
-import { fileOfId, idOfFile, recordId } from './fragmentIndex'
-import type { SearchRecord } from '../../search/librarySearch'
+import { recordId } from './fragmentIndex'
+import { fileOfId, idOfFile, type SearchRecord } from '../../search/librarySearch'
 
 const A = '/kits/A'
 const B = '/kits/B'

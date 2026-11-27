@@ -7,7 +7,7 @@
 //      only ways to find it.
 //   2. The choice is "every candidate" (null) or a RESTRICTION (a list). Nothing is selected by default, so nothing is shown as selected.
 import type { EnzymeOption } from '../../enzymes/EnzymeCombobox'
-import { defaultCandidates, enzymeGroups } from './typeIISPlan'
+import { defaultCandidates, enzymeGroups } from './enzymeRanking'
 
 /** null = every candidate (nothing restricted); a list = only these enzymes. An empty list never exists: it would mean "no enzyme at all". */
 export type EnzymeChoiceValue = string[] | null

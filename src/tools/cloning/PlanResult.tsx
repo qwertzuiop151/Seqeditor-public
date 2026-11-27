@@ -1,11 +1,11 @@
 // The right column of the Custom cloning window: what the plan says and what to do with it. Read top to bottom it is the order of the work:
 // does the simulation give the construct, what to run (the steps), what to order (the oligos), what each PCR makes (sizes, gel, PCR check).
 // Nothing here is a verdict about the bench: it is what the simulation of every reaction found on the sequence.
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useSyncExternalStore, type CSSProperties } from 'react'
 import { genbankTextOfRebuilt } from '../../io/exportSequence'
 import type { useOligoTables } from '../../io/useOligoTables'
 import { formatNumber } from '../../util/formatNumber'
-import { readString, writeString } from '../../util/localStore'
+import { storedKey } from '../../util/storedKey'
 import { CHROME_MUTED } from '../../ui/chromeColors'
 import VirtualGel from '../digest/VirtualGel'
 import type { PcrPayload } from '../pcr/PcrWorkbenchView'
@@ -21,7 +21,7 @@ import { addNewOligosToList, numberNewOligos, oligosOfPlan } from './oligoListAc
 import OligoListChooser, { useOwnOligoList } from './OligoListChooser'
 import PrimerNameField from './PrimerNameField'
 import { nameConflicts } from './primerNames'
-import { TM_GAP_FLAG, bindingLengths, templateLabel, tmGaps } from './cloningViewModel'
+import { bindingLengths, lowerTmOligos, oligoKey, pairedBases, templateLabel, tmGaps } from './cloningViewModel'
 import { planTemplates } from './planTemplates'
 
 const mono: CSSProperties = { fontFamily: 'ui-monospace, monospace', fontSize: 12 }
@@ -32,6 +32,7 @@ const primaryButton = 'bp3-button bp3-small bp3-intent-primary'
 // The Oligos section can be folded (its table is the long part) and starts FOLDED (03.11.2026: folded by default); the choice is remembered. The buttons
 // in its title row and the plan's warnings stay visible when it is folded. v2: the first key remembered an open section for whoever had opened it.
 const OLIGOS_OPEN_KEY = 'seqeditor.customCloning.oligosOpen.v2'
+const oligosOpenStore = storedKey(OLIGOS_OPEN_KEY)
 const sectionTitle: CSSProperties = { fontWeight: 600 }
 export default function PlanResult({
   plan,
@@ -57,13 +58,11 @@ export default function PlanResult({
   onRenamePrimer: (sequence: string, name: string) => void
 }) {
   const v = plan.verification
-  const [oligosOpen, setOligosOpen] = useState(() => readString(OLIGOS_OPEN_KEY, '0') === '1')
+  // read from its store at every change of it (nothing stored: folded); the window keeps no copy of it
+  const oligosOpen = useSyncExternalStore(oligosOpenStore.subscribe, oligosOpenStore.read) === '1'
   // The chosen oligo list, and how the buttons act on it: OligoListChooser.tsx (shared with the Design part of the PCR window)
   const { fileLists, chosen, chooseList, working, run } = useOwnOligoList(tables, 'Custom cloning')
-  const toggleOligos = () => {
-    writeString(OLIGOS_OPEN_KEY, oligosOpen ? '0' : '1')
-    setOligosOpen(!oligosOpen)
-  }
+  const toggleOligos = () => oligosOpenStore.write(oligosOpen ? '0' : '1')
   const name = productName.trim() || `Assembly of ${parts.length} parts`
   // The oligos as they are called outside this window: an existing oligo keeps its own name, one the user named keeps the name given, and one that
   // still has the planners' number carries the product's name in front ("Primer 1" alone would say nothing in an oligo table).
@@ -71,20 +70,10 @@ export default function PlanResult({
   // the clash is judged on the names the oligos get in the tables (`named`), the ones "Add to oligo tables" writes, and shown at the oligo that has it (same order as plan.primers)
   const conflicts = useMemo(() => nameConflicts(named, tables.merged.oligos), [named, tables.merged.oligos])
   const templates = useMemo(() => planTemplates(plan, input), [plan, input])
+  // keyed by the direction and bases of an oligo, not by its name: two oligos may carry one name (cloningViewModel.ts oligoKey)
   const gaps = useMemo(() => tmGaps(plan), [plan])
   const binding = useMemo(() => bindingLengths(plan, templates), [plan, templates])
-  const lowerTm = useMemo(() => {
-    const tm = new Map(plan.primers.map((p) => [p.name, p.tm]))
-    const out = new Set<string>()
-    for (const a of plan.amplicons) {
-      const [f, r] = a.primers
-      const tf = tm.get(f)
-      const tr = tm.get(r)
-      if (tf == null || tr == null || Math.abs(tf - tr) <= TM_GAP_FLAG) continue
-      out.add(tf < tr ? f : r)
-    }
-    return out
-  }, [plan])
+  const lowerTm = useMemo(() => lowerTmOligos(plan), [plan])
   const newOligos = named.filter((o) => !o.existing)
 
   const copyOligos = async () => {
@@ -203,15 +192,15 @@ export default function PlanResult({
                   <div style={{ ...toolMuted, fontSize: 11 }}>{p.purpose}</div>
                 </td>
                 <td style={{ ...toolTd, ...mono, overflowWrap: 'anywhere', verticalAlign: 'top' }}>
-                  {p.sequence.slice(0, p.sequence.length - (binding.get(p.name) ?? p.annealing.length))}
+                  {p.sequence.slice(0, p.sequence.length - pairedBases(binding, p))}
                   <span style={{ fontWeight: 700 }} title="These bases pair with the template">
-                    {p.sequence.slice(p.sequence.length - (binding.get(p.name) ?? p.annealing.length))}
+                    {p.sequence.slice(p.sequence.length - pairedBases(binding, p))}
                   </span>
                 </td>
                 <td style={{ ...toolTd, textAlign: 'right', verticalAlign: 'top' }}>{p.sequence.length}</td>
                 <td
-                  style={{ ...toolTd, textAlign: 'right', verticalAlign: 'top', color: lowerTm.has(p.name) ? '#e4a15c' : undefined }}
-                  title={lowerTm.has(p.name) ? `Tm of the annealing part; ${gaps.get(p.name)?.toFixed(1)} °C below its partner in the PCR` : 'Tm of the annealing part'}
+                  style={{ ...toolTd, textAlign: 'right', verticalAlign: 'top', color: lowerTm.has(oligoKey(p)) ? '#e4a15c' : undefined }}
+                  title={lowerTm.has(oligoKey(p)) ? `Tm of the annealing part; ${gaps.get(oligoKey(p))?.toFixed(1)} °C below its partner in the PCR` : 'Tm of the annealing part'}
                 >
                   {p.tm === null ? '' : p.tm.toFixed(1)}
                 </td>

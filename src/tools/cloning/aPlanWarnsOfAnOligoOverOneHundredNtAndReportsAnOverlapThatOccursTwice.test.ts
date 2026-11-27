@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { designGibsonTube } from './gibsonPlan'
 import { buildPlanFromTubes, type GibsonTube } from './planTubes'
-import { partTpl, prepareParts } from './typeIISPlan'
+import { partTpl, prepareParts } from './prepareParts'
 import { ALL_SITES, plant, randomDna } from './cloningTestSequences'
 import { DEFAULT_RULES, type CloningPart } from './cloningTypes'
 

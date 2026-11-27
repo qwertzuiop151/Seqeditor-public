@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { JUNCTION_GAP, junctionLine, type JunctionFeature } from './junctionLine'
-import { bindingLengths } from './cloningViewModel'
+import { bindingLengths, oligoKey } from './cloningViewModel'
 import { planCloning, type PlanOptions } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
@@ -92,7 +92,7 @@ describe('one line per junction', () => {
           const p = plan.primers.find((x) => x.name === pf.name)!
           const whole = p.sequence.toUpperCase()
           const drawn = pf.end - pf.start + 1
-          const paired = binding.get(p.name)!
+          const paired = binding.get(oligoKey(p))!
           const ann = feats.filter((f) => f.name === 'annealed' && f.start >= pf.start && f.end <= pf.end && f.strand === pf.strand)
           expect(ann.length, pf.name).toBe(1)
           const a = ann[0]
@@ -116,7 +116,7 @@ describe('one line per junction', () => {
         if (!r.ok) continue
         for (const pf of Object.values(r.line.features).filter((f) => f.type === 'PCR_primer')) {
           const p = plan.primers.find((x) => x.name === pf.name)!
-          if (binding.get(p.name)! > p.annealing.length) extended++
+          if (binding.get(oligoKey(p))! > p.annealing.length) extended++
         }
       }
     }

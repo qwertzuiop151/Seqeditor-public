@@ -1,7 +1,8 @@
 // The PCR window (2026-11-19): one module for what "PCR specificity check" and "Find PCR primers" were two modules for
-// (it makes sense to integrate both into one module). The pure rules are tested here; the wiring is
-// pinned on the SOURCE, because the views reach the editor's stylesheet, which the node runner cannot parse. The mounted
-// window is checked in the packaged build by dev/harness/ui-review-pcr-one-module.mjs.
+// (it makes sense to integrate both into one module). The pure rules are tested here. The frame, the three views and the tool are MOUNTED or RUN by their own tests
+// (review findings pcrt-01 to pcrt-07: theFrameOfThePcrWindow..., theSuggestedView..., theDesignView..., theManualView..., thePcrTool... in this folder; only the embedded OVE Sequence View,
+// which the node runner cannot parse, and the store of the oligo tables are replaced there). What those tests do not read stays pinned on the SOURCE below, as an addition. The mounted
+// window in the packaged build is checked by dev/harness/ui-review-pcr-one-module.mjs.
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { initialPrimerSource, primersOfPair, validRegion } from './pcrWorkbench'

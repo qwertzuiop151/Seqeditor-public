@@ -7,13 +7,14 @@
 // plainly — "Enzymes cutting here" keeps `p >= start && p <= end`, the maps divide by the length —
 // so a cut at `n` lies in NO selection (positions only go to n-1) and the Linear Map draws it at
 // the far right instead of at the origin. `tools/goldengate/assemble.ts` had already met this and
-// wraps with its own `mod`, which is the habit this module makes shared.
+// wrapped with its own `mod`; the one definition of that remainder is util/circular.ts now.
 //
 // Measured before it was built: over 40 circular constructs of the corpus and all
 // 353 enzymes, 115 346 cuts, SIX sit outside 0..n-1 — all of them this one plasmid with BsaI and
 // its isoschizomer Eco31I (the file is in the corpus three times). Rare, and it is a Type IIS site
 // at an origin, which is exactly where the cloning modules read cut positions.
 // Gate: dev/correctness-review/cut-position-out-of-range-census.mjs.
+import { mod } from '../util/circular'
 
 /**
  * A cut position brought into 0..seqLen-1. A negative one wraps too (a site at the start cutting
@@ -23,7 +24,7 @@
  */
 export function cutPositionIn(position: number, seqLen: number): number {
   if (!Number.isFinite(position) || seqLen <= 0) return position
-  return ((position % seqLen) + seqLen) % seqLen
+  return mod(position, seqLen)
 }
 
 /**

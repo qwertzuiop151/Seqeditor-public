@@ -31,6 +31,16 @@ describe('a name written from an older copy of the names', () => {
     expect(Object.values(cloning).sort()).toEqual(['oDC300', 'oDC301'])
   })
 
+  it('where both copies name the same sequence, the stored name wins over the older copy: the window that wrote last is not the one that named it last', () => {
+    withPrimerName({}, X, 'oDC300')
+    const older = loadPrimerNames() // this window opened when X was called oDC300
+    withPrimerName({}, X, 'oDC301') // another window renamed X since
+    expect(loadPrimerNames()).toEqual({ [X]: 'oDC301' })
+    const mine = withPrimerName(older, Y, 'oDC302') // this window names another oligo
+    expect(loadPrimerNames()).toEqual({ [X]: 'oDC301', [Y]: 'oDC302' })
+    expect(mine).toEqual({ [X]: 'oDC301', [Y]: 'oDC302' })
+  })
+
   it('renaming and clearing still work on the stored names: the new name replaces the old one, an empty name takes the entry out', () => {
     withPrimerName({}, X, 'oDC300')
     const old = loadPrimerNames()

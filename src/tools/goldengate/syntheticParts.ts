@@ -4,7 +4,7 @@
 // (sites point INTO an entry plasmid's insert and OUT of a destination's cassette, as in the real kits).
 import { getKnownEnzyme } from '../../enzymes/enzymeData'
 import { revComp } from '../../util/dna'
-import type { SourceFeature, SourcePart } from './assemble'
+import type { Fragment, PartDigest, SourceFeature, SourcePart } from './assemble'
 
 export const OH = { A: 'ACCT', B: 'AACA', C: 'GGCT', D: 'TCAG', E: 'CTGC', F: 'ACTA', G: 'GTAT', H: 'TAGG' }
 
@@ -43,3 +43,32 @@ export function dest(name: string, ohL: string, ohR: string, seed: number, e = B
   return { part: { id: name, name, sequence, circular: true, features: [] }, backboneRight: bbR, backboneLeft: bbL }
 }
 
+/** A fragment written out by hand (the overhangs and bases are the test's own, no plasmid is cut); `siteCount` is what the fragment is said to hold. */
+export const handFragment = (partId: string, left: string, right: string, fwd: string, rev: string, siteCount = 0): Fragment => ({
+  index: 0,
+  left,
+  right,
+  topStart: 0,
+  topLen: fwd.length,
+  botStart: 0,
+  botLen: rev.length,
+  siteCount,
+  partId,
+  fwd,
+  rev,
+  length: fwd.length,
+})
+
+/** The digest of a plasmid that is only its fragments (see `handFragment`). */
+export const handDigest = (id: string, fragments: Fragment[]): PartDigest => ({
+  part: { id, name: id, sequence: '', circular: true, features: [] },
+  layout: { n: 0, sites: 0, blunt: false, spans: [] },
+  fragments,
+})
+
+/** The BsaI recognition sites in a circular sequence, counted from the bases (GGTCTC and its reverse complement, round the circle) and not by the code under test. */
+export function bsaiSitesInCircle(sequence: string): number {
+  const site = BSAI.site.toUpperCase()
+  const round = sequence.toUpperCase() + sequence.toUpperCase().slice(0, site.length - 1)
+  return [site, revComp(site)].reduce((sum, s) => sum + round.split(s).length - 1, 0)
+}
