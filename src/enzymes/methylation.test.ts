@@ -2,12 +2,58 @@
 // bench, so they are pinned: which enzyme gets which kind, and — just as important — that the
 // wording never promises more than we know.
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { methylationNote, methylationNotes } from './methylation'
-import { LAB_STOCK_CATALOG_NAMES, labStockTubeNames } from './labStockCatalog'
+import { LAB_STOCK_CATALOG_NAMES, labStockNumber, labStockTubeNames } from './labStockCatalog'
+
+// The manufacturer's table of the kit (one row per tube, source per value). The notes must say what it says.
+const TABLE = path.resolve(__dirname, '..', 'fixtures', 'enzymes', 'FastDigest_ThermoFisher_methylation-sensitivity.csv')
+const rows = fs
+  .readFileSync(TABLE, 'utf8')
+  .split(/\r?\n/)
+  .filter((l) => l && !l.startsWith('#') && !l.startsWith('tube;'))
+  .map((l) => {
+    const [tube, names, , dam, dcm] = l.split(';')
+    return { tube: Number(tube), names: names.split('/'), dam, dcm }
+  })
+const expectedKind = (r: (typeof rows)[number]) =>
+  r.dam.startsWith('requires') ? 'dam-required'
+    : r.dam.includes('in site') ? 'dam-blocked'
+      : r.dam.includes('overlapping') ? 'dam-context'
+        : r.dcm.includes('blocked') || r.dcm.includes('impaired') ? 'dcm-blocked'
+          : null
+
+describe('the notes follow the manufacturer table of the kit', () => {
+  it('covers every tube of the kit, once', () => {
+    const tubes = new Set(LAB_STOCK_CATALOG_NAMES.map((n) => labStockNumber(n)))
+    expect(rows.map((r) => r.tube).sort()).toEqual([...tubes].sort())
+  })
+
+  it('every name of every tube gets exactly the kind of note its row states', () => {
+    const wrong = rows.flatMap((r) =>
+      r.names.filter((n) => isKitName(n)).filter((n) => (methylationNote(n)?.kind ?? null) !== expectedKind(r)).map((n) => `${r.tube} ${n}`),
+    )
+    expect(wrong).toEqual([])
+  })
+
+  it('the corrected entries of 28.11.2026: StuI, ApaI, BspHI, NruI flagged, SacII and other enzymes outside the kit not', () => {
+    expect(methylationNote('StuI')?.kind).toBe('dcm-blocked')
+    expect(methylationNote('Eco147I')?.kind).toBe('dcm-blocked')
+    expect(methylationNote('ApaI')?.kind).toBe('dcm-blocked')
+    expect(methylationNote('BspHI')?.kind).toBe('dam-context')
+    expect(methylationNote('PagI')?.kind).toBe('dam-context')
+    expect(methylationNote('NruI')?.kind).toBe('dam-context')
+    for (const n of ['SacII', 'EcoRII', 'MboI', 'TaqI', 'MboII', 'HphI']) expect(methylationNote(n)).toBeNull()
+  })
+})
+
+function isKitName(n: string): boolean {
+  return LAB_STOCK_CATALOG_NAMES.some((k) => k.toLowerCase() === n.toLowerCase())
+}
 
 describe('methylationNote', () => {
-  it('flags the always-blocked dam enzymes', () => {
-    expect(methylationNote('MboI')?.kind).toBe('dam-blocked')
+  it('flags the always-blocked dam enzyme', () => {
     expect(methylationNote('BclI')?.kind).toBe('dam-blocked')
   })
 
@@ -27,23 +73,23 @@ describe('methylationNote', () => {
   })
 
   it('flags the dcm enzymes', () => {
-    expect(methylationNote('EcoRII')?.kind).toBe('dcm-blocked')
-    expect(methylationNote('SacII')?.kind).toBe('dcm-blocked')
+    expect(methylationNote('Acc65I')?.kind).toBe('dcm-blocked')
+    expect(methylationNote('KpnI')).toBeNull() // same site as Acc65I, but Thermo names no Dcm effect for it
   })
 
   it('returns null for ordinary enzymes', () => {
-    for (const n of ['EcoRI', 'HindIII', 'BamHI', 'NotI', 'BsaI']) expect(methylationNote(n)).toBeNull()
+    for (const n of ['EcoRI', 'HindIII', 'BamHI', 'NotI', 'Bsp143I']) expect(methylationNote(n)).toBeNull()
   })
 
   it('is case-insensitive and tolerates junk input', () => {
-    expect(methylationNote('mboi')?.kind).toBe('dam-blocked')
+    expect(methylationNote('bcli')?.kind).toBe('dam-blocked')
     expect(methylationNote('  DpnI  ')?.kind).toBe('dam-required')
     expect(methylationNote('')).toBeNull()
     expect(methylationNote(undefined as unknown as string)).toBeNull()
   })
 
   it('never states a certainty it cannot have — every note says what to check or do', () => {
-    for (const n of ['MboI', 'BclI', 'ClaI', 'DpnI', 'EcoRII', 'SacII']) {
+    for (const n of ['BclI', 'ClaI', 'DpnI', 'StuI', 'ApaI', 'NruI']) {
       const d = methylationNote(n)!.detail
       expect(d).toMatch(/strain|check|flanking|PCR/i)
     }
@@ -52,8 +98,8 @@ describe('methylationNote', () => {
 
 describe('methylationNotes', () => {
   it('reports only the affected enzymes of a combination, in order', () => {
-    const notes = methylationNotes(['EcoRI', 'MboI', 'HindIII', 'DpnI'])
-    expect(notes.map((n) => n.name)).toEqual(['MboI', 'DpnI'])
+    const notes = methylationNotes(['EcoRI', 'BclI', 'HindIII', 'DpnI'])
+    expect(notes.map((n) => n.name)).toEqual(['BclI', 'DpnI'])
   })
 
   it('returns an empty list when nothing in the combination is affected', () => {
@@ -81,8 +127,9 @@ describe('one tube, one caveat', () => {
   })
 
   it('an isoschizomer that is NOT on the same tube inherits nothing', () => {
-    // Sau3AI reads GATC like MboI and cuts dam-methylated DNA: the same site is no reason for the same caveat.
-    expect(methylationNote('Sau3AI')).toBeNull()
+    // Acc65I and KpnI read the same GGTACC on different tubes; only Acc65I is Dcm-sensitive.
+    expect(methylationNote('Acc65I')?.kind).toBe('dcm-blocked')
+    expect(methylationNote('KpnI')).toBeNull()
     expect(methylationNote('EcoRI')).toBeNull()
   })
 })

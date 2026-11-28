@@ -6,11 +6,10 @@
 // enzyme is in the catalogue, the site is in the sequence, the planner recommends it — and
 // nothing happens in the tube.
 //
-// This knowledge was already curated in the app (as DAM_BLOCKED / DCM_BLOCKED in
-// tools/digest/fastDigestSet.ts, ported from the DigestPrediction app) but nothing ever read it,
-// while all three dam-blocked enzymes ARE among the ones the digest planner proposes. Moved here
-// because it is enzyme knowledge, not digest-tool knowledge: the "enzymes cutting here" dialog
-// (issue #47) needs it just as much.
+// Enzyme knowledge, not digest-tool knowledge: the digest windows and the "enzymes cutting here"
+// dialog (issue #47) read it alike. The first list was carried over from an earlier app without a
+// source and had wrong and missing entries (SacII flagged, StuI, ApaI, BspHI, NruI missing); since
+// 28.11.2026 it is the manufacturer's table of the kit, see THE DATA below.
 //
 // WORDING MATTERS. We say "sensitive", not "will not cut", because the strength of the claim
 // differs per enzyme (see below) and because it depends on a fact we do not have — which strain
@@ -29,18 +28,25 @@ export interface MethylationNote {
   detail: string
 }
 
+// THE DATA: only the enzymes of the lab's FastDigest kit, as Thermo Fisher states their sensitivity
+// (src/fixtures/enzymes/FastDigest_ThermoFisher_methylation-sensitivity.csv, one row per tube, with
+// the source of every value; methylation.test.ts fails when these sets and that table drift apart).
+// One name per tube is enough: every name on the same tube gets the same note (see below).
+
 // Always blocked: the recognition site CONTAINS a full GATC, so on Dam+ DNA every site is
-// methylated. MboI is GATC itself; BclI is TGATCA.
-const DAM_BLOCKED = new Set(['MboI', 'BclI'])
+// methylated. BclI is TGATCA.
+const DAM_BLOCKED = new Set(['BclI'])
 
 // Blocked only in CONTEXT: the site does not itself contain GATC, but overlapping sequence can
 // create one (ClaI ATCGAT becomes dam-methylated when preceded by G or followed by C). So it cuts
 // at some positions in a construct and not at others — which is exactly the failure that looks
-// like "the enzyme didn't work" rather than "this site was methylated".
-const DAM_CONTEXT = new Set(['ClaI', 'XbaI', 'TaqI', 'MboII', 'HphI'])
+// like "the enzyme didn't work" rather than "this site was methylated". NruI: Thermo's poster
+// names no Dam effect, its product page and NEB do; the caveat is kept (the cautious reading).
+const DAM_CONTEXT = new Set(['ClaI', 'XbaI', 'PfoI', 'BspHI', 'NruI'])
 
-// Blocked by Dcm (CCWGG). EcoRII's site IS CCWGG; SacII can be blocked by an overlapping Dcm site.
-const DCM_BLOCKED = new Set(['EcoRII', 'SacII'])
+// Blocked by an overlapping Dcm site (CCWGG). In the kit no site contains CCWGG itself. PfoI is
+// also Dam-sensitive and gets the Dam note, which comes first.
+const DCM_BLOCKED = new Set(['ApaI', 'AvaII', 'StuI', 'Acc65I', 'SfiI', 'BstXI', 'BshNI', 'BsaI', 'BspLI', 'AlwNI', 'PfoI'])
 
 // The MIRROR case, and the one most likely to bite in the other direction: DpnI cuts GATC ONLY
 // when it is Dam-methylated. That is precisely why it is the standard way to destroy plasmid

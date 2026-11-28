@@ -1,0 +1,107 @@
+# Dam/Dcm/CpG methylation sensitivity of the lab FastDigest kit (tube numbers as in FastDigest_ThermoFisher_lab-stock.csv), as Thermo Fisher states it.
+# Source P: Thermo FastDigest poster (assets.thermofisher.com/TFS-Assets/BID/posters/fastdigest-endonuclease-poster-zh.pdf, 2021; identical in the 2024 edition). Source T: Thermo product page thermofisher.com/order/catalog/product/<FD number>. Values from P; note column says where T differs.
+# "overlapping" = only where neighbouring bases complete a GATC (Dam) or CCWGG (Dcm); "in site" = every site. Thermo does not separate blocked from impaired. Retrieved 28.11.2026.
+tube;names;site;dam;dcm;cpg;source;note
+501;AccI/XmiI;GT↓MKAC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD1484;
+502;ApaI;GGGCC↓C;not sensitive;blocked or impaired by overlapping;blocked or impaired by overlapping;P; T:FD1414;T page Dcm field unreadable (garbled text, lists only CpG as sensitive); Dcm taken from P
+503;AvaI/Eco88I;C↓YCGRG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0384;
+504;AvaII/Eco47I;G↓GWCC;not sensitive;blocked or impaired by overlapping;blocked or impaired by overlapping;P; T:FD0314;T page Dcm field unreadable (garbled text, lists only CpG as sensitive); Dcm taken from P
+505;BamHI;G↓GATCC;not sensitive;not sensitive;not sensitive;P; T:FD0054;
+506;BglI;GCCNNNN↓NGGC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD0074;DISAGREE: T page says not CpG-sensitive
+507;BglII;A↓GATCT;not sensitive;not sensitive;not sensitive;P; T:FD0084;
+508;Bsu15I/ClaI;AT↓CGAT;blocked or impaired by overlapping;not sensitive;blocked or impaired (in site);P; T:FD0144;
+509;DdeI/HpyF3I;C↓TNAG;not sensitive;not sensitive;not sensitive;P; T:FD1884;
+510;EcoRI;G↓AATTC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD0274;
+511;Eco32I/EcoRV;GAT↓ATC;not sensitive;not sensitive;not sensitive;P; T:FD0304;
+512;Eco91I;G↓GTNACC;not sensitive;not sensitive;not sensitive;P; T:FD0394;
+513;BsuRI/HaeIII;GG↓CC;not sensitive;not sensitive;not sensitive;P; T:FD0154;
+514;HincII;GTY↓RAC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD0494;
+515;HindIII;A↓AGCTT;not sensitive;not sensitive;not sensitive;P; T:FD0504;
+516;MnlI;CCTC(7/6)↓;not sensitive;not sensitive;not sensitive;P; T:FD1074;
+517;NcoI;C↓CATGG;not sensitive;not sensitive;not sensitive;P; T:FD0574;
+518;NdeI;CA↓TATG;not sensitive;not sensitive;not sensitive;P; T:FD0584;
+519;NheI;G↓CTAGC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD0974;
+520;NotI;GC↓GGCCGC;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0594;
+521;PstI;CTGCA↓G;not sensitive;not sensitive;not sensitive;P; T:FD0614;
+522;PvuI;CGAT↓CG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0624;
+523;PvuII;CAG↓CTG;not sensitive;not sensitive;not sensitive;P; T:FD0634;
+524;SacI;GAGCT↓C;not sensitive;not sensitive;not sensitive;P; T:FD1134;
+525;SalI;G↓TCGAC;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0644;
+526;SmaI;CCC↓GGG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0664;
+527;BcuI/SpeI;A↓CTAGT;not sensitive;not sensitive;not sensitive;P; T:FD1254;
+528;PaeI/SphI;GCATG↓C;not sensitive;not sensitive;not sensitive;P; T:FD0604;
+529;SspI;AAT↓ATT;not sensitive;not sensitive;not sensitive;P; T:FD0774;
+530;Eco147I/StuI;AGG↓CCT;not sensitive;blocked or impaired by overlapping;not sensitive;P; T:FD0424;
+531;Eco130I/StyI;C↓CWWGG;not sensitive;not sensitive;not sensitive;P; T:FD0414;
+532;XbaI;T↓CTAGA;blocked or impaired by overlapping;not sensitive;not sensitive;P; T:FD0684;
+533;XhoI;C↓TCGAG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0694;
+534;AscI/SgsI;GG↓CGCGCC;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD1894;
+535;BstNI/MvaI;CC↓WGG;not sensitive;not sensitive;not sensitive;P; T:FD0554;
+536;PfoI;T↓CCNGGA;blocked or impaired by overlapping;blocked or impaired by overlapping;blocked or impaired by overlapping;P; T:FD1754;
+537;KpnI;GGTAC↓C;not sensitive;not sensitive;not sensitive;P; T:FD0524;
+538;DpnI;Gm6A↓TC;requires methylation;not sensitive (never overlaps);not sensitive (no effect);P; T:FD1704;requires Dam methylation (cuts only Gm6A-TC, P text "Does not cut dam- DNA"; DpnI manual MAN0012574: Dam "does not cut dam- DNA", Dcm "never overlaps - no effect", CpG "may overlap - no effect"); T page lists only Dcm and CpG as not sensitive
+539;AdeI/DraIII;CACNNN↓GTG;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD1234;
+540;BclI;T↓GATCA;blocked or impaired (in site);not sensitive;not sensitive;P; T:FD0724;
+541;BsaAI/Ppu21I;YAC↓GTR;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD1974;
+542;MluI;A↓CGCGT;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0564;
+543;RsaI;GT↓AC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD1124;
+544;Bsp143I/Sau3AIm;↓GATC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD0784;DISAGREE: T page says Dam-sensitive; Thermo white paper (W) says Bsp143I not affected by Dam
+545;BfmI/SfcI;C↓TRYAG;not sensitive;not sensitive;not sensitive;P; T:FD1164;
+546;AatII;GACGT↓C;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0994;DISAGREE: T page says not CpG-sensitive
+547;Acc65I;G↓GTACC;not sensitive;blocked or impaired by overlapping;blocked or impaired by overlapping;P; T:FD0904;T page Dcm field unreadable (garbled text, lists only CpG as sensitive); Dcm taken from P
+548;AciI/SsiI;CCGC(-3/-1)↓;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD1794;
+549;AgeI/BshTI;A↓CCGGT;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD1464;
+550;AluI;AG↓CT;not sensitive;not sensitive;not sensitive;P; T:FD0014;
+551;Bsu36I/Eco81I;CC↓TNAGG;not sensitive;not sensitive;not sensitive;P; T:FD0374;
+552;Ecl136II;GAG↓CTC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD0254;
+553;FspI/NsbI;TGC↓GCA;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD1224;
+554;HpaI/KspAI;GTT↓AAC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD1034;
+555;MfeI/MunI;C↓AATTG;not sensitive;not sensitive;not sensitive;P; T:FD0754;
+556;Eco72I/PmlI;CAC↓GTG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0364;
+557;KflI/SanDI;GG↓GWCCC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD2164;T page CpG text garbled/contradictory ("CpG Methylation-Sensitive, Not CpG Methylation-Sensitive, Empfindlich fuer CpG"); Dam/Dcm not stated
+558;SfiI;GGCCNNNN↓NGGCC;not sensitive;blocked or impaired by overlapping;blocked or impaired by overlapping;P; T:FD1824;T page Dcm field unreadable (garbled text, lists only CpG as sensitive); Dcm taken from P
+559;Mph1103I/NsiI;ATGCA↓T;not sensitive;not sensitive;not sensitive;P; T:FD0734;
+560;NspI;RCATG↓Y;not sensitive;not sensitive;not sensitive;P; T:FD1474;kit name NspI = Thermo XceI (NspI), page title "FastDigest XceI"; T page: none sensitive, agrees
+561;AseI/VspI;AT↓TAAT;not sensitive;not sensitive;not sensitive;P; T:FD0914;
+562;NruI/RruI;TCG↓CGA;blocked or impaired by overlapping;not sensitive;blocked or impaired (in site);T:FD2154; NEB;DISAGREE: P says no Dam effect; T page says Dam-sensitive and NEB lists NruI as blocked by overlapping Dam (TCGCGATC); warned, the cautious reading
+563;Alw44I/ApaLI;G↓TGCAC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD0044;
+564;Eco52I;C↓GGCCG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0334;
+565;ScaI;AGT↓ACT;not sensitive;not sensitive;not sensitive;P; T:FD0434;
+566;BlpI/Bpu1102I;GC↓TNAGC;not sensitive;not sensitive;not sensitive;P; T:FD0094;DISAGREE: T page says CpG-sensitive
+567;BstXI;CCANNNNN↓NTGG;not sensitive;blocked or impaired by overlapping;not sensitive;P; T:FD1024;DISAGREE: T page says not Dcm-sensitive
+568;NaeI/PdiI;GCC↓GGC;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD1524;
+569;MseI/SaqAI;T↓TAA;not sensitive;not sensitive;not sensitive;P; T:FD2174;
+570;HpaII;C↓CGG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0514;
+571;CpoI/RsrII;CG↓GWCCG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0744;
+572;EcoNI/XagI;CCTNN↓NNNAGG;not sensitive;not sensitive;not sensitive;P; T:FD1304;
+573;PacI;TTAAT↓TAA;not sensitive;not sensitive;not sensitive;P; T:FD2204;
+574;Esp3I;CGTCTC(1/5)↓;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0454;
+575;MssI/PmeI;GTTT↓AAAC;not sensitive;not sensitive;not sensitive;P; T:FD1344;
+576;SbfI/SdaI;CCTGCA↓GG;not sensitive;not sensitive;not sensitive;P; T:FD1194;
+577;BshNI;G↓GYRCC;not sensitive;blocked or impaired by overlapping;blocked or impaired by overlapping;P; T:FD1004;T page Dcm field unreadable (garbled text, lists only CpG as sensitive); Dcm taken from P
+578;MreI;CG↓CCGGCG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD2024;
+579;CsiI;A↓CCWGGT;not sensitive;not sensitive;not sensitive;P; T:FD2114;
+580;BpiI;GAAGAC(2/6)↓;not sensitive;not sensitive;not sensitive;P; T:FD1014;DISAGREE: T page says CpG-sensitive
+581;LguI;GCTCTTC(1/4)↓;not sensitive;not sensitive;not sensitive;P; T:FD1934;
+582;AhdI/Eam1105I;GACNNN↓NNGTC;not sensitive;not sensitive;not sensitive;P; T:FD0244;
+583;EheI/SfoI;GGC↓GCC;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0444;
+584;BsaI/Eco31I;GGTCTC(1/5)↓;not sensitive;blocked or impaired by overlapping;blocked or impaired by overlapping;P; T:FD0294;T page Dcm field unreadable (garbled text, lists only CpG as sensitive); Dcm taken from P
+585;SfaAI;GCGAT↓CGC;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD2094;
+586;Kpn2I;T↓CCGGA;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0534;
+587;MauBI;CG↓CGCGCG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD2084;
+588;BspOI;GCTAG↓C;not sensitive;not sensitive;not sensitive;P; T:FD2044;DISAGREE: T page says CpG-sensitive
+589;PdmI;GAANN↓NNTTC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD1534;
+590;Hin1II;CATG↓;not sensitive;not sensitive;not sensitive;P; T:FD1834;
+591;Eco47III;AGC↓GCT;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0324;
+592;MspI;C↓CGG;not sensitive;not sensitive;not sensitive;P; T:FD0544;
+593;DraI;TTT↓AAA;not sensitive;not sensitive;not sensitive;P; T:FD0224;
+594;BspHI/PagI;T↓CATGA;blocked or impaired by overlapping;not sensitive;not sensitive;P; T:FD1284;
+595;BspLI;GGN↓NCC;not sensitive;blocked or impaired by overlapping;blocked or impaired by overlapping;P; T:FD1154;T page Dcm field unreadable (garbled text, lists only CpG as sensitive); Dcm taken from P
+596;AlwNI/CaiI;CAGNNN↓CTG;not sensitive;blocked or impaired by overlapping;not sensitive;P; T:FD1394;DISAGREE: T page says not Dcm-sensitive
+597;Bsp1407I;T↓GTACA;not sensitive;not sensitive;not sensitive;P; T:FD0934;
+598;Pfl23II;C↓GTACG;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0854;
+599;Bsp119I;TT↓CGAA;not sensitive;not sensitive;blocked or impaired (in site);P; T:FD0124;
+600;BseGI;GGATG(2/0)↓;not sensitive;not sensitive;not sensitive;P; T:FD0874;
+601;BspTI;C↓TTAAG;not sensitive;not sensitive;not sensitive;P; T:FD0834;DISAGREE: T page says CpG-sensitive
+602;Bst1107I/BstZ17I;GTA↓TAC;not sensitive;not sensitive;blocked or impaired by overlapping;P; T:FD0704;
+603;BsmI/Mva1269I;GAATGC(1/-1)↓;not sensitive;not sensitive;not sensitive;P; T:FD0964;
