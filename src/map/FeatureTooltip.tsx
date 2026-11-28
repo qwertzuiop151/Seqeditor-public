@@ -3,7 +3,7 @@
 // via SequenceMapTooltip (event delegation). One styled component so the hover
 // looks and reads identically everywhere — unlike OVE's native <title>, this can
 // be styled (bigger/bold name) and shows with a short delay.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { MapAnnotation } from './annotations'
 
 export interface HoverState {
@@ -51,39 +51,32 @@ export function HoverTooltip({ store }: { store: HoverStore }) {
   return <FeatureTooltip hover={hover} />
 }
 
-export default function FeatureTooltip({ hover }: { hover: HoverState | null }) {
+/**
+ * The box every cursor-anchored tooltip of the maps is drawn in: the feature hover tooltip and the
+ * selection length while dragging (issue #223) share its look and its placement, so they read the same.
+ */
+export function CursorTooltip({ clientX, clientY, children }: { clientX: number; clientY: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   // FB-33: viewport-aware placement. Default is below-right of the cursor; when that would
   // run off the right/bottom edge we flip to the left/above, then clamp to the margin, so
   // the tooltip is never clipped by the viewport. Measured in useLayoutEffect (before paint)
-  // so the corrected position is the first thing shown — no flash at the naive spot.
+  // so the corrected position is the first thing shown — no flash at the naive spot. It runs after
+  // every render because the content's size can change as well as the cursor (a longer number).
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: -9999, top: -9999 })
   useLayoutEffect(() => {
     const el = ref.current
-    if (!hover || !el) return
+    if (!el) return
     const { width, height } = el.getBoundingClientRect()
     const gap = 14
     const margin = 8
-    let left = hover.clientX + gap
-    let top = hover.clientY + gap
-    if (left + width + margin > window.innerWidth) left = hover.clientX - gap - width
+    let left = clientX + gap
+    let top = clientY + gap
+    if (left + width + margin > window.innerWidth) left = clientX - gap - width
     if (left < margin) left = margin
-    if (top + height + margin > window.innerHeight) top = hover.clientY - gap - height
+    if (top + height + margin > window.innerHeight) top = clientY - gap - height
     if (top < margin) top = margin
-    setPos({ left, top })
-  }, [hover])
-
-  if (!hover) return null
-  const { ann } = hover
-  const start = ann.start + 1
-  const end = ann.end + 1
-  const length = ann.wraps ? undefined : ann.end - ann.start + 1
-  const row = (label: string, value: string) => (
-    <div style={{ display: 'flex', gap: 6 }}>
-      <span style={{ opacity: 0.55, flex: '0 0 auto' }}>{label}</span>
-      <span>{value}</span>
-    </div>
-  )
+    setPos((p) => (p.left === left && p.top === top ? p : { left, top }))
+  })
   return (
     <div
       ref={ref}
@@ -105,6 +98,25 @@ export default function FeatureTooltip({ hover }: { hover: HoverState | null }) 
         font: '12px/1.4 system-ui, sans-serif',
       }}
     >
+      {children}
+    </div>
+  )
+}
+
+export default function FeatureTooltip({ hover }: { hover: HoverState | null }) {
+  if (!hover) return null
+  const { ann } = hover
+  const start = ann.start + 1
+  const end = ann.end + 1
+  const length = ann.wraps ? undefined : ann.end - ann.start + 1
+  const row = (label: string, value: string) => (
+    <div style={{ display: 'flex', gap: 6 }}>
+      <span style={{ opacity: 0.55, flex: '0 0 auto' }}>{label}</span>
+      <span>{value}</span>
+    </div>
+  )
+  return (
+    <CursorTooltip clientX={hover.clientX} clientY={hover.clientY}>
       {/* Name — bigger + bold, with the type's colour swatch. */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 4 }}>
         <span
@@ -136,6 +148,6 @@ export default function FeatureTooltip({ hover }: { hover: HoverState | null }) 
           ))}
         </div>
       )}
-    </div>
+    </CursorTooltip>
   )
 }

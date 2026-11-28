@@ -6,7 +6,7 @@
 // Reads selectionLayer + caretPosition + sequence from OVE's slice and reuses the
 // origin-wrap slicing from rangeGeometry.selectedBases.
 import type { ReactNode } from 'react'
-import { selectedBases } from '../util/rangeGeometry'
+import { selectedBases, selectionExtent } from '../util/rangeGeometry'
 import { countAtGc } from './atgcContent'
 import { primerTm } from './primerTm'
 import { useEditorSlice } from './useEditorSlice'
@@ -23,6 +23,7 @@ export default function SelectionStatusBar() {
   const sel = selectionLayer ?? { start: -1, end: -1 }
   const bases = selectedBases(sequence, sel)
   const hasSelection = bases.length > 0
+  const extent = selectionExtent(sel.start, sel.end, total)
   const caret = caretPosition ?? -1
 
   // Left cluster: selection composition (if a range) or caret position (if a click).
@@ -39,7 +40,7 @@ export default function SelectionStatusBar() {
     left = (
       <>
         <span className="sv-status__pos">
-          {bases.length} bp ({sel.start + 1}-{sel.end + 1})
+          {extent!.length} bp ({extent!.bounds})
         </span>
         <span className="sv-status__sep">·</span>
         <span className="sv-status__at">A+T {at}</span>

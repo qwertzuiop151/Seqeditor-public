@@ -23,6 +23,16 @@ export function rangeLength(start: number, end: number, seqLen: number): number 
   return seqLen - start + end + 1
 }
 
+/**
+ * A selection as the app states it: its length in bp and its 1-based inclusive bounds, "111-319" (an
+ * origin-spanning one reads "4300-120"). The status bar and the tooltip shown while dragging a
+ * selection (issue #223) both print "<length> bp (<bounds>)" from here. Null without a range.
+ */
+export function selectionExtent(start: number, end: number, seqLen: number): { length: number; bounds: string } | null {
+  if (seqLen <= 0 || start < 0 || end < 0) return null
+  return { length: rangeLength(start, end, seqLen), bounds: `${start + 1}-${end + 1}` }
+}
+
 /** The selection as one or two half-open absolute spans (two when it wraps the origin). */
 export function rangeSpans(start: number, end: number, seqLen: number): Span[] {
   if (seqLen <= 0) return []

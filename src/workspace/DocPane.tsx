@@ -27,6 +27,7 @@ import { blastSelectionAtNcbi, blastRangeAtNcbi } from '../io/blastAtNcbi'
 import { applyAppearanceScheme } from '../editor/appearance'
 import type { ExportableSequence } from '../io/exportSequence'
 import SelectionStatusBar from '../seqview/SelectionStatusBar'
+import SelectionDragTooltip from '../map/SelectionDragTooltip'
 import { installReadingAnchor, type ReadingAnchor } from '../seqview/scrollAnchor'
 import SequenceMapTooltip from '../seqview/SequenceMapTooltip'
 import EnzymesInSelectionDialog from '../enzymes/EnzymesInSelectionDialog'
@@ -589,6 +590,7 @@ export default function DocPane({
       </div>
       <SelectionStatusBar />
       <SequenceMapTooltip />
+      <SelectionDragTooltip />
     </div>
   )
 }
