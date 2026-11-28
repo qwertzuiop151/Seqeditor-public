@@ -65,7 +65,7 @@ export function partOf(rec: SearchRecord): SourcePart {
 /**
  * The identity of a fragment: its overhangs, its length, a hash of its bases (case does not matter) and a hash of the
  * annotations a product would carry from it, each as `clipToExtent` gives it (name, type, strand, the stretch inside the
- * fragment, whether the cut took a piece, the length of the whole feature), in an order that does not depend on the file.
+ * fragment, the exons of a joined feature that lie inside it, whether the cut took a piece, the length of the whole feature), in an order that does not depend on the file.
  * A PART BRINGS THE STRAND IT IS PLACED ON (whole-app review stage 2, ggB-06): the top strand when it lies the right way round,
  * the bottom strand when it is reversed (`productOf`). The two strands cover different bases at the ends (each reaches over the
  * overhang of one end), so the annotations are taken from BOTH extents; two plasmids that differ only by an annotation on the
@@ -80,7 +80,7 @@ export function fragmentIdentity(span: FragmentSpan, bases: string, features: re
   for (const f of features) {
     if (isPrimerAnnotation(f)) continue
     for (const [strand, start, len] of [['top', span.topStart, span.topLen], ['bottom', span.botStart, span.botLen]] as const)
-      for (const p of clipToExtent(f, start, len, n)) carried.push([strand, f.name, f.type, f.strand, p.lo, p.hi, p.cutStart ? 1 : 0, p.cutEnd ? 1 : 0, p.flen].join('\u0001'))
+      for (const p of clipToExtent(f, start, len, n)) carried.push([strand, f.name, f.type, f.strand, p.lo, p.hi, p.cutStart ? 1 : 0, p.cutEnd ? 1 : 0, p.flen, ...(p.exons ? [p.exons.map((e) => `${e.lo}-${e.hi}`).join(',')] : [])].join('\u0001'))
   }
   carried.sort()
   return `${span.left}|${span.right}|${span.topLen}|${hash53(bases.toUpperCase())}|${hash53(carried.join('\u0002'))}`

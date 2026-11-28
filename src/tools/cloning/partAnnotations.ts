@@ -10,7 +10,8 @@
 // map all put an annotation through the same steps and differ only in where they place it.
 import { isPrimerAnnotation } from '../../map/annotations'
 import { asOveArray } from '../../ove/collections'
-import { clipToRange, clipToRangeWithEnds } from '../../util/rangeGeometry'
+import { joinedSegmentsOf } from '../../util/featureSpans'
+import { clipToRangeWithEnds, joinedAnnotationPieces, rangeLength } from '../../util/rangeGeometry'
 
 export interface PartAnnotation {
   name: string
@@ -84,13 +85,6 @@ interface RawAnnotation {
   locations?: unknown
 }
 
-/** The segments of a joined feature that can be read (two or more); none for an ordinary range. */
-function segmentsOf(locations: unknown): { start: number; end: number }[] {
-  if (!Array.isArray(locations)) return []
-  const out = locations.map((l) => ({ start: Number((l as { start?: unknown })?.start), end: Number((l as { end?: unknown })?.end) })).filter((l) => Number.isFinite(l.start) && Number.isFinite(l.end))
-  return out.length >= 2 ? out : []
-}
-
 function qualifiersOf(notes: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = {}
   if (!notes || typeof notes !== 'object') return out
@@ -118,24 +112,16 @@ export function annotationsInRange(sequenceData: unknown, range: { start: number
       if (type.toLowerCase() === 'source') continue
       // from the first base to the last (the introns of a joined feature included), and the bases the annotation is made of (those of its exons where it is joined)
       const extent = end >= start ? end - start + 1 : seqLen - start + end + 1
-      const exons = segmentsOf(raw.locations)
-      const length = exons.length ? exons.reduce((sum, e) => sum + (e.end >= e.start ? e.end - e.start + 1 : seqLen - e.start + e.end + 1), 0) : extent
-      const exonSpans = exons.flatMap((e) => clipToRange(e.start, e.end, range.start, range.end, seqLen))
-      for (const span of clipToRangeWithEnds(start, end, range.start, range.end, seqLen)) {
+      const exons = joinedSegmentsOf(raw.locations)
+      const wholeStretch = clipToRangeWithEnds(start, end, range.start, range.end, seqLen)
+      // A joined feature: the exons that lie in each piece of it (`joinedAnnotationPieces`, the one place that clips them). A piece runs from the first to the last of them (the bases between the range's edge
+      // and an exon are no part of the feature), and a piece that holds none (the range lies in an intron) holds nothing of the feature. The bases it is made of are those of its exons.
+      const pieces = exons.length
+        ? joinedAnnotationPieces(wholeStretch, exons, range.start, rangeLength(range.start, range.end, seqLen), seqLen).map((j) => ({ span: j.piece, from: j.from, to: j.to, locations: j.exons.length > 1 ? j.exons.map((e) => ({ start: e.from, end: e.to - 1 })) : undefined, length: j.bases }))
+        : wholeStretch.map((span) => ({ span, from: span.from, to: span.to, locations: undefined, length: extent }))
+      for (const { span, from, to, locations, length } of pieces) {
         const whole = span.to - span.from === extent
         if (isHalfAPrimer({ kind, type }, whole)) continue
-        // A joined feature: the exons that lie in this piece. The piece runs from the first to the last of them (the bases between the range's edge and
-        // an exon are no part of the feature), and a piece that holds none (the range lies in an intron) holds nothing of the feature.
-        let from = span.from
-        let to = span.to
-        let locations: { start: number; end: number }[] | undefined
-        if (exons.length) {
-          const inside = exonSpans.filter((e) => e.from >= span.from && e.to <= span.to).map((e) => ({ start: e.from, end: e.to - 1 })).sort((a, b) => a.start - b.start)
-          if (!inside.length) continue
-          from = inside[0].start
-          to = inside[inside.length - 1].end + 1
-          if (inside.length > 1) locations = inside
-        }
         // The piece begins at the annotation's first base or it does not, and ends at its last base or it does not (a piece that holds every base was not cut). A feature over the whole circle can run
         // on past its own end into its own start inside one piece (the part holds the feature's start strictly inside), which `clipToRangeWithEnds` counts round the feature (cc1b-08).
         // (An annotation of a linear sequence that OVE coerced to end at the length of the sequence goes on past the last base: the piece that reaches it was cut there.)

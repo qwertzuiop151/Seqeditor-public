@@ -228,9 +228,14 @@ describe('the steps of carrying an annotation into a product are written once', 
     expect(callsOf('mirroredQualifiers')).toEqual(['tools/cloning/partAnnotations.ts: reversedAnnotation'])
   })
 
-  it('an annotation is clipped to a stretch of a circle in one place, annotationPieces: Golden Gate fragments, parts cut from a source, the preview of a selection', () => {
-    expect(callsOf('annotationPieces')).toEqual(['tools/goldengate/assemble.ts: clipToExtent', 'util/rangeGeometry.ts: clipToRangeWithEnds'])
+  it('an annotation is clipped to a stretch of a circle in one place, annotationPieces: Golden Gate fragments, parts cut from a source, the preview of a selection, the exons of a joined annotation', () => {
+    expect(callsOf('annotationPieces')).toEqual(['tools/goldengate/assemble.ts: clipToExtent', 'util/rangeGeometry.ts: clipToRangeWithEnds', 'util/rangeGeometry.ts: joinedAnnotationPieces'])
     expect(callsOf('clipToRangeWithEnds')).toEqual(['tools/cloning/partAnnotations.ts: annotationsInRange', 'util/rangeGeometry.ts: clipToRange'])
+  })
+
+  it('the exons of a joined annotation are read in one place, joinedSegmentsOf, and clipped to a stretch in one place, joinedAnnotationPieces: the library index, the parts cut from a source, the Golden Gate fragments', () => {
+    expect(callsOf('joinedSegmentsOf')).toEqual(['search/librarySearch.ts: toFeature', 'tools/cloning/partAnnotations.ts: annotationsInRange', 'tools/goldengate/assemble.ts: clipToExtent'])
+    expect(callsOf('joinedAnnotationPieces')).toEqual(['tools/cloning/partAnnotations.ts: annotationsInRange', 'tools/goldengate/assemble.ts: clipToExtent'])
   })
 
   it('the three products make their features with productFeatureOf', () => {

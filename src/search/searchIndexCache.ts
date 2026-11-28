@@ -21,8 +21,10 @@ import { createIdbStore } from '../util/idbStore'
  * 2: those three, and the key now follows the folder order (see folderSetKey).
  * 3: saved alignments and designs are no longer records, and a file without bases is unreadable rather than a 0 bp record (whole-app
  *    review, packet 3); an index stored before still held them.
+ * 4: a joined feature (`join(...)`, the exons of a CDS) keeps its segments (`locations`); an index stored before held every one as a single range from
+ *    its first base to its last, so a Golden Gate product built from it wrote the intron as coding.
  */
-const INDEX_SCHEMA = 3
+const INDEX_SCHEMA = 4
 
 export interface CachedIndex {
   records: SearchRecord[]

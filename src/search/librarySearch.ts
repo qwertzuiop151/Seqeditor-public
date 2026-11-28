@@ -16,6 +16,7 @@
 // io/quickOpen.ts and the UI in LibrarySearchView.tsx.
 import { translate } from '../tools/codon/geneticCode'
 import { revComp } from '../util/dna'
+import { joinedSegmentsOf } from '../util/featureSpans'
 import { IUPAC_BASES } from '../util/iupac'
 
 // --- record model (GenBank-grade) ---
@@ -26,6 +27,8 @@ export interface SearchFeature {
   /** 0-based inclusive, OVE convention. `end < start` ⇒ the feature spans the origin. */
   start: number
   end: number
+  /** A joined feature (the exons of a CDS, `join(...)`): its segments as the file lists them, 0-based inclusive; `start` and `end` run from the first base of the first to the last base of the last. Absent for an ordinary range. Kept so that a product built from the plasmid (Golden Gate) carries the exons and not the stretch with its introns. */
+  locations?: { start: number; end: number }[]
   strand: 1 | -1
   /** ALL qualifiers, generically (key → values). GenBank puts label/gene/product/note here. */
   qualifiers: Record<string, string[]>
@@ -686,11 +689,13 @@ function toFeature(raw: unknown, kind: 'feature' | 'primer'): SearchFeature | nu
   const end = Number(r.end)
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null
   const strand: 1 | -1 = r.strand === -1 || r.forward === false ? -1 : 1
+  const exons = joinedSegmentsOf(r.locations)
   return {
     name: String(r.name ?? ''),
     type: String(r.type ?? (kind === 'primer' ? 'primer' : 'misc_feature')),
     start,
     end,
+    ...(exons.length ? { locations: exons } : {}),
     strand,
     qualifiers: toQualifiers(r.notes),
     ...(r.arrowheadType ? { arrowheadType: String(r.arrowheadType) } : {}),

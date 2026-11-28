@@ -14,7 +14,8 @@ import { getCutsitesFromSequence } from '@teselagen/sequence-utils'
 import type { Enzyme } from '../../enzymes/enzymeTypes'
 import type { Cutsite } from '../../seqview/cutsiteTypes'
 import { revComp } from '../../util/dna'
-import { annotationPieces } from '../../util/rangeGeometry'
+import { joinedSegmentsOf } from '../../util/featureSpans'
+import { annotationPieces, joinedAnnotationPieces } from '../../util/rangeGeometry'
 import { isHalfAPrimer, productFeatureOf, reversedAnnotation, type PartAnnotation } from '../cloning/partAnnotations'
 import { circSlice, mod } from '../../util/circular'
 
@@ -26,6 +27,8 @@ export interface SourceFeature {
   /** 0-based inclusive (OVE convention); `end < start` means the feature spans the origin. */
   start: number
   end: number
+  /** A joined feature (the exons of a CDS, `join(...)`): its segments in the plasmid's coordinates, as the file lists them; `start` and `end` run from the first base of the first to the last base of the last. Absent for an ordinary range. */
+  locations?: { start: number; end: number }[]
   strand: 1 | -1
   qualifiers: Record<string, string[]>
   /** `BOTH` or `NONE`: the feature is drawn with two arrowheads or none. */
@@ -359,6 +362,8 @@ export interface ProductFeature {
   type: string
   start: number
   end: number
+  /** A joined feature (the exons of a CDS): its segments in the product, 0-based inclusive and ascending; `start` and `end` are those of the first and the last. The GenBank writer makes `join(...)` of them. */
+  locations?: { start: number; end: number }[]
   strand: 1 | -1
   notes: Record<string, string[]>
 }
@@ -377,16 +382,33 @@ export interface ExtentPiece {
   /** The feature goes on past the extent's first base / past its last base. */
   cutStart: boolean
   cutEnd: boolean
-  /** Length of the whole feature. */
+  /** Length of the whole feature: the bases of its exons where it is joined. */
   flen: number
+  /** A joined feature: the exons that lie inside the extent (extent-relative, inclusive, ascending; two or more, absent where only one is inside, which is then the range from `lo` to `hi`). */
+  exons?: { lo: number; hi: number }[]
 }
 
 /**
  * Pieces of a feature that lie inside an extent, in extent-relative coordinates (inclusive): `annotationPieces` (util/rangeGeometry.ts, the one clipping of an annotation to a stretch of a circle),
  * not joined, so a feature over the whole circle that begins inside the extent is two pieces, its end and its beginning, each saying that the feature goes on.
+ *
+ * A JOINED FEATURE (the exons of a CDS, `join(...)`) is clipped exon by exon (`joinedAnnotationPieces`, the same clipping the parts of Custom cloning get): of each piece the exons inside it are kept, the
+ * piece runs from the first to the last of them, and a piece that holds none of them (the extent lies in an intron) is none. `flen` counts the bases of all its exons, so that a note says "920 of 2652 bp" and not
+ * the stretch with its introns. Before this a joined feature was ONE range from its first base to its last, and a product drew and wrote the intron as coding.
  */
 export function clipToExtent(f: SourceFeature, extStart: number, extLen: number, n: number): ExtentPiece[] {
-  return annotationPieces(f.start, f.end, extStart, extLen, n).map((p) => ({ lo: p.from, hi: p.to - 1, whole: p.to - p.from === p.length, cutStart: p.cutStart, cutEnd: p.cutEnd, flen: p.length }))
+  const pieces = annotationPieces(f.start, f.end, extStart, extLen, n)
+  const exons = joinedSegmentsOf(f.locations)
+  if (!exons.length) return pieces.map((p) => ({ lo: p.from, hi: p.to - 1, whole: p.to - p.from === p.length, cutStart: p.cutStart, cutEnd: p.cutEnd, flen: p.length }))
+  return joinedAnnotationPieces(pieces, exons, extStart, extLen, n).map((j) => ({
+    lo: j.from,
+    hi: j.to - 1,
+    whole: j.piece.to - j.piece.from === j.piece.length,
+    cutStart: j.piece.cutStart,
+    cutEnd: j.piece.cutEnd,
+    flen: j.bases,
+    ...(j.exons.length > 1 ? { exons: j.exons.map((e) => ({ lo: e.from, hi: e.to - 1 })) } : {}),
+  }))
 }
 
 /** Does any part of the feature lie inside the extent? (What a fragment "contains", for searching.) */
@@ -399,6 +421,8 @@ export function featureTouchesExtent(f: SourceFeature, extStart: number, extLen:
  * coordinates, plus one annotation per part named after its plasmid. A feature crossing a cut is
  * drawn up to the edge and says so (`productFeatureOf`: a sign by the name, a note), except a primer, which
  * is dropped: half a primer annotation is not a smaller truth (project catalogue, "Primer / oligo database").
+ * A joined feature (the exons of a CDS, `join(...)`) keeps its exons: those inside the fragment are carried, each cut to the fragment's edge, mirrored with a part that lies reversed, and the sign
+ * and the note count the bases of the exons (`clipToExtent`); where the fragment holds one exon only, the feature is that exon as an ordinary range.
  */
 export function productOf(ring: Ring, label: (overhang: string) => string, name: string): ProductData {
   const features: ProductFeature[] = []
@@ -419,12 +443,13 @@ export function productOf(ring: Ring, label: (overhang: string) => string, name:
       if (f.type.toLowerCase() === 'source') continue
       for (const piece of clipToExtent(f, extStart, extLen, n)) {
         if (isHalfAPrimer(f, piece.whole)) continue
-        // the piece as an annotation of the part, counted from the extent's first base; a part that lies reversed turns it round (positions, strand, a one-sided arrow, the cut ends)
+        // the piece as an annotation of the part, counted from the extent's first base; a part that lies reversed turns it round (positions, the exons of a joined feature, strand, a one-sided arrow, the cut ends)
         const own: PartAnnotation = {
           name: f.name,
           type: f.type,
           start: piece.lo,
           end: piece.hi,
+          ...(piece.exons ? { locations: piece.exons.map((e) => ({ start: e.lo, end: e.hi })) } : {}),
           strand: f.strand,
           qualifiers: f.qualifiers,
           arrowheadType: f.arrowheadType,
@@ -434,7 +459,8 @@ export function productOf(ring: Ring, label: (overhang: string) => string, name:
           fullLength: piece.flen,
         }
         const a = p.flipped ? reversedAnnotation(own, extLen) : own
-        features.push(productFeatureOf(a, { start: offset + a.start, end: offset + a.end }, 'part'))
+        const exons = a.locations?.map((e) => ({ start: offset + e.start, end: offset + e.end }))
+        features.push(productFeatureOf(a, { start: offset + a.start, end: offset + a.end, locations: exons }, 'part'))
       }
     }
     offset += len

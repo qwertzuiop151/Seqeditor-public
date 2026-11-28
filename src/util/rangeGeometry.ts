@@ -170,3 +170,45 @@ export function clipToRange(
 ): Span[] {
   return clipToRangeWithEnds(annStart, annEnd, start, end, seqLen).map(({ from, to }) => ({ from, to }))
 }
+
+/** What a stretch of a circle holds of a JOINED annotation (the exons of a `join(...)`): see `joinedAnnotationPieces`. */
+export interface JoinedAnnotationPiece {
+  /** The piece of the annotation's whole stretch (its first base to its last, the introns included) that holds these exons, as it was handed in: which ends the cut took, and whether it took anything. */
+  piece: AnnotationPiece
+  /** Half-open offsets from the stretch's first base: from the first of the exons inside to the end of the last of them. The bases between the stretch's edge and an exon are no part of the annotation. */
+  from: number
+  to: number
+  /** The exons inside, in the same offsets and ascending, each cut to the stretch (an exon that crosses the origin of the circle is one exon, as the readers give it). */
+  exons: Span[]
+  /** The bases of ALL the exons of the annotation, inside the stretch or not: what "N of M bp" counts as M. */
+  bases: number
+}
+
+/**
+ * The pieces of a JOINED annotation inside a stretch of a circle: THE ONE PLACE that clips the exons of an annotation to a stretch (the parts cut from a source for Custom cloning and the fragments of Golden Gate
+ * read a `join(...)` here, and each exon is clipped like any other annotation, by `annotationPieces`: the stretch and the exon may both wrap the origin). `pieces` are the pieces of the annotation's WHOLE stretch,
+ * from its first base to its last with the introns between (`annotationPieces` for the fragments, `clipToRangeWithEnds` for a part), each of which says which ends the cut took. Of each piece the exons that lie inside it are
+ * kept: the piece runs from the first of them to the last (the bases between the stretch's edge and an exon are no part of the annotation), and a piece that holds none of its exons (the stretch lies inside an
+ * intron) holds nothing of the annotation and is left out. The exons stay as the file lists them: none is joined to another, even where two touch. The introns are never part of what is kept, so a joined
+ * annotation is never drawn, counted or written as one range from its first base to its last.
+ */
+export function joinedAnnotationPieces(
+  pieces: readonly AnnotationPiece[],
+  exons: readonly { start: number; end: number }[],
+  stretchStart: number,
+  stretchLength: number,
+  seqLen: number,
+): JoinedAnnotationPiece[] {
+  const inStretch = exons.flatMap((e) => annotationPieces(e.start, e.end, stretchStart, stretchLength, seqLen))
+  const bases = exons.reduce((sum, e) => sum + rangeLength(e.start, e.end, seqLen), 0)
+  const out: JoinedAnnotationPiece[] = []
+  for (const piece of pieces) {
+    const kept = inStretch
+      .filter((e) => e.from >= piece.from && e.to <= piece.to)
+      .map((e) => ({ from: e.from, to: e.to }))
+      .sort((a, b) => a.from - b.from)
+    if (!kept.length) continue
+    out.push({ piece, from: kept[0].from, to: kept[kept.length - 1].to, exons: kept, bases })
+  }
+  return out
+}

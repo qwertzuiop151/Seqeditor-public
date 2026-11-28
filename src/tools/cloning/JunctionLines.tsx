@@ -1,6 +1,7 @@
 // The junctions of a plan, one line each, in the REAL embedded sequence view: the end of the PCR product on the left, N between,
 // the end of the PCR product on the right, the enzyme of the junction ticked so its cut sites are drawn. The two ends that complement each
-// other stand next to each other, and every oligo is drawn over its whole length and cut into what its stretches are for.
+// other stand next to each other, and every oligo is drawn from its 5' end as far as its tail and the first bases of its annealing part reach (junctionLine.ts: not over
+// its whole length, which the oligo table states), cut into what its stretches are for.
 import { lazy, Suspense, useMemo, type CSSProperties } from 'react'
 import { toolMuted } from '../toolWindowStyles'
 import type { CloningPlan } from './cloningTypes'

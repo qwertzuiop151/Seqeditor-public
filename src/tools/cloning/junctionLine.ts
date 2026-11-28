@@ -1,6 +1,8 @@
 // One junction as one line for the embedded sequence view: the end of the PCR product on the left of the junction, N between, the end of the
-// PCR product on the right, in the sequence they have as products (tails included). Each oligo is drawn over its whole length and cut into
-// what its stretches are for (clamp, recognition site, spacer, overhang, overlap, the part that anneals), so that the two ends that
+// PCR product on the right, in the sequence they have as products (tails included). Each oligo is drawn from its 5' end as far as its tail and
+// the first ANNEAL_SHOWN bases of its annealing part reach, NOT over its whole length (an oligo of 106 nt with a tail of 18 is drawn 28 nt long, whatever
+// the plan prescribes; its whole length and bases are in the oligo table and in the note of its bar), and cut into what its stretches are for
+// (recognition site, overhang or overlap, the part that anneals; the clamp and the spacer are not drawn), so that the two ends that
 // complement each other can be read next to each other and the enzyme's cut sites, drawn by the view itself, fall where they should.
 // Pure: the view that shows it is EmbeddedSequenceView.
 import { revComp } from '../../util/dna'
