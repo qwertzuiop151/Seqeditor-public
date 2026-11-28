@@ -97,6 +97,8 @@ export interface SearchHit {
   label: string
   /** Extra context: feature type, reading frame, matched text … */
   detail?: string
+  /** Feature hits only: how well the hit answers the query (`featureHitRank`, lower = better); the list puts the best first. */
+  rank?: number
 }
 
 export interface FileHits {
@@ -232,8 +234,38 @@ function matchesLength(rec: SearchRecord, q: SearchQuery): boolean {
 /** Every searchable text of a feature: its name plus all qualifier values (label/gene/product/note…). */
 export function featureHaystack(f: SearchFeature): string[] {
   const out = [f.name]
-  for (const values of Object.values(f.qualifiers)) out.push(...values)
+  for (const [key, values] of Object.entries(f.qualifiers)) {
+    // A feature query reads what DESCRIBES a feature, never a sequence: bases and residues have their own modes (Sequence / oligo, Protein motif).
+    // /translation met every CDS whose protein holds G-F-P for "gfp" (28.11.2026: 567 rows buried the real GFP); /primer and even /label carry
+    // primer bases in the lab's files (28 and 2 files). So the key /translation and every value that IS a sequence stay out, in whatever field.
+    if (SEQUENCE_QUALIFIERS.has(key.toLowerCase())) continue
+    out.push(...values.filter((v) => !isSequenceValue(v)))
+  }
   return out.filter(Boolean)
+}
+
+/** Qualifiers whose value is a sequence, never searched as text. */
+const SEQUENCE_QUALIFIERS = new Set(['translation'])
+
+/** A qualifier value that is a sequence and no description: at least 15 bases (A C G T U N), or at least 30 capital letters, without spaces. */
+export function isSequenceValue(value: string): boolean {
+  const v = String(value ?? '').trim()
+  return /^[ACGTUNacgtun]{15,}$/.test(v) || /^[A-Z*]{30,}$/.test(v)
+}
+
+/**
+ * How well a feature hit answers a name query, lower = better: 0 the name IS the query, 1 a word of the name starts with it,
+ * 2 the name contains it, 3 only another field (note, gene, product …) matched. The result list puts the best first.
+ */
+export function featureHitRank(name: string, needle: string): number {
+  const n = (name || '').toLowerCase()
+  const q = needle.trim().toLowerCase()
+  if (!q) return 0
+  if (n === q) return 0
+  const words = q.split(/\s+/).filter(Boolean)
+  if (words.every((w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(n))) return 1
+  if (words.every((w) => n.includes(w))) return 2
+  return 3
 }
 
 /**
@@ -303,6 +335,7 @@ function featureHit(f: SearchFeature, where: string, needle: string): SearchHit 
     forward: f.strand === 1,
     label: f.name || where,
     detail: f.type + (where.toLowerCase() !== (f.name || '').toLowerCase() ? ` · ${snippetAround(where, needle)}` : ''),
+    rank: featureHitRank(f.name, needle),
   }
 }
 
@@ -563,7 +596,8 @@ export function flattenHits(files: FileHits[], opts: { byFile?: boolean } = {}):
   const file = (a: FlatHit, b: FlatHit) => a.record.displayName.localeCompare(b.record.displayName, undefined, { sensitivity: 'base' })
   // a query for several features of ONE construct ("GFP + NOS terminator"): the features of a construct stand together, in map order
   if (opts.byFile) return out.sort((a, b) => file(a, b) || a.start - b.start)
-  return out.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }) || file(a, b) || a.start - b.start)
+  // the best answers first (a feature NAMED like the query before one that only mentions it in a note), then identical findings together
+  return out.sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0) || a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }) || file(a, b) || a.start - b.start)
 }
 
 /** Span length (bp) a hit covers — the single most telling characteristic that distinguishes two
