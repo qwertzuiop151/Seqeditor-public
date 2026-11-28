@@ -19,12 +19,19 @@
 // was never there". The three ways that shows up:
 //   (a) the promise settles with no files in under RESOLVE_FLOOR ms and focus never left — nobody
 //       cancels a dialog that fast, so there was nothing to cancel;
-//   (b) nothing has settled and focus never left after NO_DIALOG_AFTER ms;
+//   (b) nothing has settled and focus never left after NO_DIALOG_GIVE_UP ms;
 //   (c) the call rejects, or the native bridge is missing in a build that should have one.
+//
+// A SLOW dialog is not a missing one (issues #218 and #221, 26.11.2026: on institute PCs the
+// Windows dialog behind "Add oligo table" and "+ Folder" appeared, but late). Until then the watch
+// gave up listening at 1500 ms and reported "the dialog did not appear", so the report said the
+// opposite of what happened and the length of the wait was lost. Now an attempt that has no dialog
+// after NO_DIALOG_AFTER ms is recorded as `slow` and the watch keeps listening until the call
+// settles: a dialog that turns up later is recorded with the time it took.
 import { readJSON, writeJSON } from '../util/localStore'
 
 /** Which button asked. */
-export type DialogPurpose = 'open-construct' | 'oligo-table' | 'save-as' | 'sequencing-reads'
+export type DialogPurpose = 'open-construct' | 'oligo-table' | 'save-as' | 'sequencing-reads' | 'folder'
 /** Which mechanism was used — the whole point of #101 is that these two differ on one machine. */
 export type DialogRoute = 'native' | 'input'
 
@@ -40,6 +47,7 @@ export interface DialogStep {
     | 'requested'
     | 'bridge-missing'
     | 'focus-left'
+    | 'slow'
     | 'picked'
     | 'cancelled'
     | 'failed'
@@ -53,8 +61,15 @@ const MAX_STEPS = 120
 const KEEP_MS = 3 * 24 * 60 * 60 * 1000
 /** Under this, "cancelled" cannot be a human — see (a) above. */
 export const RESOLVE_FLOOR = 250
-/** Focus has not left by now and nothing has settled → there is no dialog (see (b)). */
+/** Focus has not left by now and nothing has settled → the attempt is recorded as `slow`. */
 export const NO_DIALOG_AFTER = 1500
+/** Focus has not left by now and nothing has settled → there is no dialog (see (b)), and the app
+ *  offers a report. The watch still records a dialog that appears even later. */
+export const NO_DIALOG_GIVE_UP = 30_000
+
+/** The `focus-left` detail of a dialog that appeared after the attempt was recorded as slow. */
+const LATE_PREFIX = 'the dialog appeared after '
+const failureSteps = (steps: DialogStep[]) => steps.filter((s) => s.step === 'no-dialog' || s.step === 'failed' || s.step === 'bridge-missing')
 
 let log: DialogStep[] = []
 let loaded = false
@@ -81,9 +96,10 @@ export function dialogSteps(): DialogStep[] {
   return load().filter((s) => Date.parse(s.at) >= cutoff)
 }
 
-/** True when at least one attempt ended without a dialog — what makes the log worth attaching. */
+/** True when at least one attempt ended without a dialog, or had none after NO_DIALOG_AFTER ms —
+ *  what makes the log worth attaching (a slow dialog is the finding of #218 and #221). */
 export function hasDialogFailure(steps: DialogStep[] = dialogSteps()): boolean {
-  return steps.some((s) => s.step === 'no-dialog' || s.step === 'failed' || s.step === 'bridge-missing')
+  return failureSteps(steps).length > 0 || steps.some((s) => s.step === 'slow')
 }
 
 /** PURE — the log as it goes into an issue: one line per step, newest attempt last. */
@@ -100,17 +116,34 @@ export function formatDialogSteps(steps: DialogStep[]): string {
  * from storage says the same thing as the toast did at the time.
  */
 export function summariseDialogSteps(steps: DialogStep[]): string {
-  const failures = steps.filter((s) => s.step === 'no-dialog' || s.step === 'failed' || s.step === 'bridge-missing')
-  if (!failures.length) return 'No failed file-dialog attempt recorded.'
-  const last = failures[failures.length - 1]
-  // THE CONTROL, and it is the most valuable line in the report: an attempt that DID open a dialog
-  // in the same session separates "no file dialog works on this machine" from "this one does not".
-  // Without it a reader cannot tell a broken app from a broken environment.
-  const worked = steps.filter((s) => s.step === 'focus-left')
-  const control = worked.length
-    ? `A dialog DID open in the same session (${worked[worked.length - 1].purpose}, ${worked[worked.length - 1].route} route), so dialogs are not blocked outright.`
-    : 'No dialog opened at all in what is recorded here.'
-  return `${failures.length} attempt${failures.length === 1 ? '' : 's'} produced no dialog; the last was "${last.purpose}" on the ${last.route} route (${last.step}${last.detail ? `: ${last.detail}` : ''}). ${control}`
+  const failures = failureSteps(steps)
+  const slow = steps.filter((s) => s.step === 'slow')
+  const late = steps.filter((s) => s.step === 'focus-left' && s.detail?.startsWith(LATE_PREFIX))
+  if (!failures.length && !slow.length) return 'No failed or slow file-dialog attempt recorded.'
+  const parts: string[] = []
+  if (failures.length) {
+    const last = failures[failures.length - 1]
+    parts.push(`${failures.length} attempt${failures.length === 1 ? '' : 's'} produced no dialog; the last was "${last.purpose}" on the ${last.route} route (${last.step}${last.detail ? `: ${last.detail}` : ''}).`)
+  }
+  // The length of the wait is the measurement #218 and #221 lacked: it is stated first-hand here.
+  if (late.length) {
+    const longest = late.reduce((a, b) => (b.ms > a.ms ? b : a))
+    parts.push(`${late.length} dialog${late.length === 1 ? '' : 's'} appeared late; the longest wait was ${longest.ms} ms ("${longest.purpose}", ${longest.route} route).`)
+  }
+  const unseen = slow.length - late.length
+  if (unseen > 0) parts.push(`${unseen} attempt${unseen === 1 ? '' : 's'} had no dialog after ${NO_DIALOG_AFTER} ms and none was seen to appear later.`)
+  if (failures.length) {
+    // THE CONTROL, and it is the most valuable line in the report: an attempt that DID open a dialog
+    // in the same session separates "no file dialog works on this machine" from "this one does not".
+    // Without it a reader cannot tell a broken app from a broken environment.
+    const worked = steps.filter((s) => s.step === 'focus-left')
+    parts.push(
+      worked.length
+        ? `A dialog DID open in the same session (${worked[worked.length - 1].purpose}, ${worked[worked.length - 1].route} route), so dialogs are not blocked outright.`
+        : 'No dialog opened at all in what is recorded here.',
+    )
+  }
+  return parts.join(' ')
 }
 
 /** The button's own name, for a message the user can match to what they pressed. */
@@ -118,6 +151,7 @@ export function describeDialogPurpose(purpose: DialogPurpose): string {
   if (purpose === 'oligo-table') return 'Add oligo table'
   if (purpose === 'open-construct') return 'Open file'
   if (purpose === 'sequencing-reads') return 'Add sequencing reads'
+  if (purpose === 'folder') return 'Add folder'
   return 'Save as'
 }
 
@@ -151,8 +185,8 @@ function record(entry: Omit<DialogStep, 'at'>): void {
 export interface DialogAttempt {
   /** The native bridge was expected and is not there — a diagnosis in itself. */
   bridgeMissing: (detail?: string) => void
-  /** Files came back. */
-  picked: (count: number) => void
+  /** Files (or a folder) came back. */
+  picked: (count: number, noun?: 'file' | 'folder') => void
   /** The call returned nothing. Whether that is a cancel or a missing dialog is decided here. */
   cancelled: () => void
   /** It threw. */
@@ -160,23 +194,26 @@ export interface DialogAttempt {
 }
 
 /**
- * Start watching one attempt. Call exactly one of the returned methods when it ends. If none is
- * called and focus never left, the timer reports it as `no-dialog` — a call that neither returns
- * nor produces a window is the same experience as one that returned nothing, and the user's report
- * ("it does nothing") cannot tell them apart either.
+ * Start watching one attempt. Call exactly one of the returned methods when it ends. Until then the
+ * watch listens for the dialog: with none after NO_DIALOG_AFTER ms it records `slow`, with none after
+ * NO_DIALOG_GIVE_UP ms it reports `no-dialog` — a call that neither returns nor produces a window is
+ * the same experience as one that returned nothing, and the user's report ("it does nothing")
+ * cannot tell them apart either. A dialog that appears after either mark is still recorded.
  */
 export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogAttempt {
   const t0 = Date.now()
   let focusLeft = false
+  let slow = false
   let done = false
   const since = () => Date.now() - t0
 
   record({ ms: 0, purpose, route, step: 'requested' })
 
   const onBlur = () => {
-    if (focusLeft) return
+    if (focusLeft || done) return
     focusLeft = true
-    record({ ms: since(), purpose, route, step: 'focus-left' })
+    const ms = since()
+    record({ ms, purpose, route, step: 'focus-left', ...(slow ? { detail: `${LATE_PREFIX}${ms} ms` } : {}) })
   }
   // `blur` is the event; `hasFocus` is polled once at the deadline because a window that never had
   // focus (an automated run, a background start) cannot lose it, and would otherwise read as proof.
@@ -187,27 +224,30 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
   const win = focusSource()
   win?.addEventListener('blur', onBlur, { once: true })
 
-  const cleanup = () => {
-    win?.removeEventListener('blur', onBlur)
-    clearTimeout(timer)
-  }
-
   const fail = (reason: string, step: DialogStep['step'], detail?: string) => {
     record({ ms: since(), purpose, route, step, detail })
     onFailure?.({ purpose, route, reason })
   }
 
-  const timer = setTimeout(() => {
-    if (done || focusLeft) return
-    if (pageHasFocus() === false) return // something else has the focus — a dialog, after all
-    done = true
-    cleanup()
-    fail('the dialog did not appear', 'no-dialog', `nothing happened within ${NO_DIALOG_AFTER} ms`)
+  // Can the absence of a dialog be claimed at this mark? Not when focus left, and not when the page
+  // does not hold focus: something else has it (a dialog after all, or a window that never had focus
+  // and so cannot lose it), and that is no evidence in either direction.
+  const nothingYet = () => !done && !focusLeft && pageHasFocus() !== false
+  const slowTimer = setTimeout(() => {
+    if (!nothingYet()) return
+    slow = true
+    record({ ms: since(), purpose, route, step: 'slow', detail: `no dialog within ${NO_DIALOG_AFTER} ms; still waiting` })
   }, NO_DIALOG_AFTER)
+  const giveUpTimer = setTimeout(() => {
+    if (!nothingYet()) return
+    fail(`the dialog did not appear within ${NO_DIALOG_GIVE_UP / 1000} s`, 'no-dialog', `nothing happened within ${NO_DIALOG_GIVE_UP} ms`)
+  }, NO_DIALOG_GIVE_UP)
 
   const end = () => {
     done = true
-    cleanup()
+    win?.removeEventListener('blur', onBlur)
+    clearTimeout(slowTimer)
+    clearTimeout(giveUpTimer)
   }
 
   return {
@@ -215,9 +255,9 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
       end()
       fail('the native bridge is missing', 'bridge-missing', detail)
     },
-    picked: (count) => {
+    picked: (count, noun = 'file') => {
       end()
-      record({ ms: since(), purpose, route, step: 'picked', detail: `${count} file${count === 1 ? '' : 's'}` })
+      record({ ms: since(), purpose, route, step: 'picked', detail: `${count} ${noun}${count === 1 ? '' : 's'}` })
     },
     cancelled: () => {
       end()

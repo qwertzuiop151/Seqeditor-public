@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   NO_DIALOG_AFTER,
+  NO_DIALOG_GIVE_UP,
   RESOLVE_FLOOR,
   clearDialogSteps,
   dialogSteps,
@@ -77,12 +78,63 @@ describe('watchDialog', () => {
     expect(stepsOf()).toEqual(['requested', 'no-dialog'])
   })
 
-  it('never settling and never taking focus IS the failure, after the deadline', () => {
+  it('never settling and never taking focus IS the failure, after the give-up deadline', () => {
     watchDialog('open-construct', 'input')
-    expect(failures).toEqual([]) // …not before it
     vi.advanceTimersByTime(NO_DIALOG_AFTER + 10)
+    // revised 28.11.2026 (issues #218, #221): past the first mark the attempt is only SLOW
+    expect(failures).toEqual([])
+    expect(stepsOf()).toEqual(['requested', 'slow'])
+    vi.advanceTimersByTime(NO_DIALOG_GIVE_UP - NO_DIALOG_AFTER)
+    expect(failures).toEqual([`open-construct:the dialog did not appear within ${NO_DIALOG_GIVE_UP / 1000} s`])
+    expect(stepsOf()).toEqual(['requested', 'slow', 'no-dialog'])
+  })
+
+  it('a dialog that appears late is recorded with its wait, and is not reported as missing', () => {
+    // The shape of issue #221: requested, nothing for well over 1500 ms, then the dialog, then Cancel
+    // at 63 s. Until 28.11.2026 the watch stopped listening at 1500 ms and filed it as "did not appear".
+    const w = watchDialog('oligo-table', 'native')
+    vi.advanceTimersByTime(12_000)
+    blur()
+    vi.advanceTimersByTime(51_116)
+    w.cancelled()
+    expect(failures).toEqual([])
+    expect(stepsOf()).toEqual(['requested', 'slow', 'focus-left', 'cancelled'])
+    expect(dialogSteps()[2]).toMatchObject({ ms: 12_000, detail: 'the dialog appeared after 12000 ms' })
+    expect(hasDialogFailure()).toBe(true) // the log rides along with the next report
+    expect(summariseDialogSteps(dialogSteps())).toBe('1 dialog appeared late; the longest wait was 12000 ms ("oligo-table", native route).')
+  })
+
+  it('a dialog that appears after the give-up deadline is still recorded', () => {
+    const w = watchDialog('folder', 'native')
+    vi.advanceTimersByTime(NO_DIALOG_GIVE_UP + 5_000)
+    blur()
+    w.picked(1, 'folder')
     expect(failures).toHaveLength(1)
-    expect(dialogSteps().at(-1)?.step).toBe('no-dialog')
+    expect(stepsOf()).toEqual(['requested', 'slow', 'no-dialog', 'focus-left', 'picked'])
+    expect(dialogSteps().at(-1)?.detail).toBe('1 folder')
+    expect(dialogSteps()[3].detail).toBe(`the dialog appeared after ${NO_DIALOG_GIVE_UP + 5_000} ms`)
+  })
+
+  it('a page without focus at the marks is no evidence either way: nothing is claimed', () => {
+    // a window that never had focus (a hidden run, a background start) cannot lose it
+    ;(globalThis as unknown as { document: unknown }).document = { hasFocus: () => false }
+    const w = watchDialog('save-as', 'native')
+    vi.advanceTimersByTime(NO_DIALOG_GIVE_UP + 10)
+    w.cancelled()
+    expect(failures).toEqual([])
+    expect(stepsOf()).toEqual(['requested', 'cancelled'])
+    expect(hasDialogFailure()).toBe(false)
+  })
+
+  it('a dialog in time carries no lateness', () => {
+    const w = watchDialog('oligo-table', 'native')
+    vi.advanceTimersByTime(NO_DIALOG_AFTER - 100)
+    blur()
+    vi.advanceTimersByTime(NO_DIALOG_GIVE_UP)
+    w.picked(1)
+    expect(stepsOf()).toEqual(['requested', 'focus-left', 'picked'])
+    expect(dialogSteps()[1].detail).toBeUndefined()
+    expect(hasDialogFailure()).toBe(false)
   })
 
   it('a dialog that is simply still open does not raise anything', () => {
@@ -140,9 +192,16 @@ describe('the report the log turns into', () => {
     expect(summariseDialogSteps(dialogSteps())).toMatch(/No dialog opened at all/)
   })
 
+  it('names a slow attempt whose dialog was never seen', () => {
+    const w = watchDialog('folder', 'native')
+    vi.advanceTimersByTime(5_000)
+    w.cancelled()
+    expect(summariseDialogSteps(dialogSteps())).toBe(`1 attempt had no dialog after ${NO_DIALOG_AFTER} ms and none was seen to appear later.`)
+  })
+
   it('is empty-safe and stays one line per step', () => {
     expect(formatDialogSteps([])).toBe('')
-    expect(summariseDialogSteps([])).toBe('No failed file-dialog attempt recorded.')
+    expect(summariseDialogSteps([])).toBe('No failed or slow file-dialog attempt recorded.')
     watchDialog('open-construct', 'input').picked(1)
     expect(formatDialogSteps(dialogSteps()).split('\n')).toHaveLength(dialogSteps().length)
   })

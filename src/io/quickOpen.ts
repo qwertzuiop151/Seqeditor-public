@@ -8,6 +8,7 @@
 import { SUPPORTED_EXTS } from './fileTypes'
 import { createIdbStore } from '../util/idbStore'
 import { errorTextOf } from './fileErrorText'
+import { watchDialog } from './dialogWatch'
 
 // Extensions Quick-open will surface. Derived from the app's supported-formats source (B8)
 // but WITHOUT `.txt`: Quick-open lists a whole folder tree recursively, and `.txt` is far
@@ -233,8 +234,21 @@ const idbSet = (key: string, value: unknown) => store.set(key, value)
 export async function pickPlasmidFolder(storeKey: string = FOLDERS_KEY): Promise<QuickOpenFolder | null> {
   const nb = nativeBridge()
   if (nb) {
-    const p = await nb.pickFolder()
-    if (!p) return null
+    // Watched like every file dialog (issue #218: the folder dialog appeared late on institute PCs,
+    // and this one was the only dialog that left no record of it).
+    const watch = watchDialog('folder', 'native')
+    let p: string | null
+    try {
+      p = await nb.pickFolder()
+    } catch (err) {
+      watch.failed(errorTextOf(err))
+      throw err
+    }
+    if (!p) {
+      watch.cancelled()
+      return null
+    }
+    watch.picked(1, 'folder')
     return { kind: 'directory', name: folderDisplayName(p), __nativePath: p }
   }
   const picker = (window as unknown as { showDirectoryPicker?: DirPicker }).showDirectoryPicker
