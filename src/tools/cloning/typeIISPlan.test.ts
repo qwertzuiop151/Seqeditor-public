@@ -60,7 +60,8 @@ describe('Type IIS planner: the architecture of the lab build', () => {
   })
 
   it('two steps put each arc in the tube of an enzyme that does not cut it and the circle in the AarI reaction', () => {
-    const plan = planTypeIIS(makeParts(), { stages: 'two-step', groups: [[1, 2], [3, 0]] })
+    // the first way the search cuts four parts is the arcs (SG + P13) and (CR + P9): the junctions CR | P9 and SG | P13 below are the ones of the first reaction
+    const plan = planTypeIIS(makeParts(), { stages: 'two-step' })
     if (isFailure(plan)) throw new Error(plan.reason + ' | ' + plan.details.join(' | '))
     expect(plan.verification.circleEqualsTarget).toBe(true)
     const step1 = plan.junctions.filter((j) => j.stage === 1)

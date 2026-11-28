@@ -8,7 +8,7 @@ import { assemblyMapOfPlan, ASSEMBLY_MAP_SPACER } from './assemblyMap'
 import { oligoSegmentLabel, oligoSegments } from './cloningViewModel'
 import { outerNonNative } from './originStretch'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 import { isFailure, type CloningPlan } from './cloningTypes'
 
 const RBS = 'AAGGAGATATACATATGAAAGCGATTTTTAAAGG' // 34 bases
@@ -81,10 +81,10 @@ describe('Gibson: a part carried by the reverse primer of its neighbour', () => 
 describe('Gibson: the bar under the primer that carries a part in front of its host', () => {
   it('names the carried bases, not an overlap (the overlap of the junction before them is carried by the neighbour\'s primer)', () => {
     const parts = [
-      { id: 'A', name: 'A', sequence: randomDna(400, 31, ALL_SITES) },
-      { id: 'S', name: 'S', sequence: randomDna(30, 32, ALL_SITES) },
-      { id: 'B', name: 'B', sequence: randomDna(450, 33, ALL_SITES) },
-      { id: 'C', name: 'C', sequence: randomDna(380, 34, ALL_SITES) },
+      part('A', 400, 31),
+      part('S', 30, 32),
+      part('B', 450, 33),
+      part('C', 380, 34),
     ]
     const plan = planOf(planCloning(parts, { chemistry: 'gibson', gibson: {} }))
     // wherever S rides, the primer that carries it has it as the 3' end of its tail
@@ -105,10 +105,10 @@ describe('Gibson: the bar under the primer that carries a part in front of its h
   it('where the same primer carries the overlap of the junction as well, the overlap is the 5\' stretch, the carried bases follow it, and the overlap is the one the junction says', () => {
     // another set of parts (found by looking: here the overlap of the junction in front of the carried part rides on the primer that carries the part)
     const parts = [
-      { id: 'A', name: 'A', sequence: randomDna(400, 41, ALL_SITES) },
-      { id: 'S', name: 'S', sequence: randomDna(30, 42, ALL_SITES) },
-      { id: 'B', name: 'B', sequence: randomDna(450, 43, ALL_SITES) },
-      { id: 'C', name: 'C', sequence: randomDna(380, 44, ALL_SITES) },
+      part('A', 400, 41),
+      part('S', 30, 42),
+      part('B', 450, 43),
+      part('C', 380, 44),
     ]
     const plan = planOf(planCloning(parts, { chemistry: 'gibson', gibson: {} }))
     const junction = plan.junctions.find((j) => j.leftPart === 'A' && j.rightPart === 'S + B')!
@@ -131,10 +131,10 @@ describe('Gibson: the bar under the primer that carries a part in front of its h
 describe('Type IIS in two steps: a part carried at the end of a first-step chain', () => {
   const seqS = randomDna(30, 22, ALL_SITES)
   const parts = [
-    { id: 'A', name: 'A', sequence: randomDna(400, 21, ALL_SITES) },
+    part('A', 400, 21),
     { id: 'S', name: 'S', sequence: seqS },
-    { id: 'B', name: 'B', sequence: randomDna(400, 23, ALL_SITES) },
-    { id: 'C', name: 'C', sequence: randomDna(350, 24, ALL_SITES) },
+    part('B', 400, 23),
+    part('C', 350, 24),
   ]
   const annotated = [{ id: 'S', annotations: [{ name: 'RBS', type: 'misc_feature', start: 5, end: 20, strand: 1 as const, qualifiers: {} }] }]
   const plan = planOf(planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'two-step' } }))

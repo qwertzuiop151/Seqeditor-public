@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { buildEnzyme, getKnownEnzyme } from '../../enzymes/enzymeData'
 import type { SearchRecord } from '../../search/librarySearch'
 import { indexFragments, overhangsInFolder, siteFree, slotsCarrying } from './fragmentIndex'
-import { OH, dest, entry, filler } from './syntheticParts'
+import { OH, dest, entry, filler, recordOfPart } from './syntheticParts'
 
 const SHIPPED = getKnownEnzyme('BsaI')!
 // the same name, the same site, the cut one base further from it on both strands: the overhang slides one base into the insert
@@ -13,8 +13,7 @@ const REDEFINED = buildEnzyme({ name: 'BsaI', site: 'ggtctc', topSnipOffset: SHI
 
 const insProm = filler(120, 1)
 const parts = [entry('pProm', OH.A, insProm, OH.B, 1), entry('pTag', OH.B, filler(120, 2), OH.C, 2), dest('pDest', OH.A, OH.D, 4).part]
-const recordsOf = (): SearchRecord[] =>
-  parts.map((p) => ({ folderIdx: 0, folderName: 'kit', rel: `${p.name}.gb`, displayName: `${p.name}.gb`, comments: [], circular: true, length: p.sequence.length, sequence: p.sequence, features: [], name: p.name }))
+const recordsOf = (): SearchRecord[] => parts.map((p) => recordOfPart(p, { circular: true, features: [] }))
 const show = (list: ReturnType<typeof indexFragments>) => siteFree(list).map((f) => `${f.partName}:${f.left}>${f.right}:${f.length}`).sort().join(' ')
 
 describe('the fragment index of a record that was read before the enzyme was redefined', () => {

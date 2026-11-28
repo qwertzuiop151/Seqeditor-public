@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultConstraintSet, MAX_REPAIR_EVALUATIONS, repair } from './constraints'
 import { mulberry32 } from './rng'
 import { translate } from './geneticCode'
+import { rc } from '../cloning/cloningTestSequences'
 
 const HOSTS = ['chloroplast', 'plant_mitochondrion'] as const
 
@@ -36,12 +37,10 @@ const longestDirectRepeat = (s: string) => {
   }
   return 0
 }
-const COMPLEMENT: Record<string, string> = { A: 'T', C: 'G', G: 'C', T: 'A' }
-const reverseComplement = (s: string) => [...s].reverse().map((c) => COMPLEMENT[c]).join('')
 /** Does a stretch of `stem` bases have its reverse complement later in the sequence, at most `maxLoop` bases after the first one ended? */
 const hasInvertedRepeat = (s: string, stem: number, maxLoop: number) => {
   for (let i = 0; i + stem <= s.length; i++) {
-    const partner = reverseComplement(s.slice(i, i + stem))
+    const partner = rc(s.slice(i, i + stem))
     for (let j = i + stem; j + stem <= s.length && j - (i + stem) <= maxLoop; j++) if (s.slice(j, j + stem) === partner) return true
   }
   return false

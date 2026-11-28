@@ -4,16 +4,14 @@
 import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
 import { isFailure, type CloningPart } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part, rc } from './cloningTestSequences'
 
-// the reverse complement written here, not taken from the code under test
-const COMPLEMENT: Record<string, string> = { A: 'T', C: 'G', G: 'C', T: 'A' }
-const reverseComplement = (s: string) => [...s].reverse().map((c) => COMPLEMENT[c]).join('')
+// rc (cloningTestSequences.ts) is a reverse complement of its own, not taken from the code under test
 
 const partsOf = (seed: number): CloningPart[] => [
-  { id: 'X', name: 'X', sequence: randomDna(500, seed, ALL_SITES) },
+  part('X', 500, seed),
   { id: 'G', name: 'G', sequence: 'GC'.repeat(10) },
-  { id: 'Y', name: 'Y', sequence: randomDna(600, seed + 100, ALL_SITES) },
+  part('Y', 600, seed + 100),
 ]
 
 describe('the overlap of a Gibson junction', () => {
@@ -24,7 +22,7 @@ describe('the overlap of a Gibson junction', () => {
       expect(isFailure(plan)).toBe(false)
       if (isFailure(plan)) continue
       expect(plan.junctions.length).toBeGreaterThan(0)
-      for (const j of plan.junctions) expect(j.sequence === reverseComplement(j.sequence), `${j.leftPart}|${j.rightPart} overlap ${j.sequence}`).toBe(false)
+      for (const j of plan.junctions) expect(j.sequence === rc(j.sequence), `${j.leftPart}|${j.rightPart} overlap ${j.sequence}`).toBe(false)
       expect(plan.verification.problems).toEqual([])
       expect(plan.verification.circleEqualsTarget).toBe(true)
     }

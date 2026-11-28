@@ -7,18 +7,15 @@ import { mergeCustomEnzymes } from '../../enzymes/enzymeStorage'
 import { offered } from './EnzymeChoice'
 import { planCloning } from './planCloning'
 import { enzymeGeometry } from './enzymeGeometry'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 describe('a custom Type IIS enzyme', () => {
   const store = new Map<string, string>()
   beforeEach(() => {
     store.clear()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-      removeItem: (k: string) => void store.delete(k),
-    })
+    vi.stubGlobal('localStorage', memoryStorage(store))
   })
   afterEach(() => vi.unstubAllGlobals())
 
@@ -48,9 +45,9 @@ describe('a custom Type IIS enzyme', () => {
   it('plans a construct on its own, as BsaI would', () => {
     make()
     const parts = [
-      { id: 'A', name: 'A', sequence: randomDna(600, 801, ALL_SITES) },
-      { id: 'B', name: 'B', sequence: randomDna(550, 802, ALL_SITES) },
-      { id: 'C', name: 'C', sequence: randomDna(500, 803, ALL_SITES) },
+      part('A', 600, 801),
+      part('B', 550, 802),
+      part('C', 500, 803),
     ]
     const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'single', enzymes: ['MyBsaIlike'] } })
     expect(isFailure(plan) ? plan.reason + ' | ' + plan.details.join(' | ') : '').toBe('')
@@ -62,7 +59,7 @@ describe('a custom Type IIS enzyme', () => {
   })
 
   it('an enzyme the library does not know and the user did not make is still refused by name', () => {
-    const plan = planCloning([{ id: 'A', name: 'A', sequence: randomDna(600, 801, ALL_SITES) }, { id: 'B', name: 'B', sequence: randomDna(550, 802, ALL_SITES) }], { chemistry: 'typeIIS', typeIIS: { stages: 'single', enzymes: ['NoSuchEnzymeXYZ'] } })
+    const plan = planCloning([part('A', 600, 801), part('B', 550, 802)], { chemistry: 'typeIIS', typeIIS: { stages: 'single', enzymes: ['NoSuchEnzymeXYZ'] } })
     expect(isFailure(plan)).toBe(true)
     if (isFailure(plan)) expect(plan.details.join(' ')).toMatch(/NoSuchEnzymeXYZ is not in the enzyme library/)
   })

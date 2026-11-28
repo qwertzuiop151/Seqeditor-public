@@ -9,10 +9,10 @@ import type { SourcePart } from './assemble'
 import { assemblyState } from './assemblyState'
 import { indexFragments, partOf, siteFree } from './fragmentIndex'
 import { GREENGATE_SYSTEM, overhangLabel } from './overhangSystems'
-import { BSAI, OH, dest, entry, filler } from './syntheticParts'
+import { BSAI, OH, dest, entry, filler, recordOfPart } from './syntheticParts'
 
 const lab = (o: string) => overhangLabel(GREENGATE_SYSTEM, o)
-const record = (p: SourcePart): SearchRecord => ({ folderIdx: 0, folderName: 'kit', rel: `${p.name}.gb`, displayName: `${p.name}.gb`, comments: [], circular: true, length: p.sequence.length, sequence: p.sequence, features: [], name: p.name })
+const record = (p: SourcePart): SearchRecord => recordOfPart(p, { circular: true, features: [] })
 const reversed = (p: SourcePart): SourcePart => ({ ...p, sequence: revComp(p.sequence) })
 const mod = (name: string, from: string, to: string, seed: number) => entry(name, from, filler(100, seed), to, seed)
 

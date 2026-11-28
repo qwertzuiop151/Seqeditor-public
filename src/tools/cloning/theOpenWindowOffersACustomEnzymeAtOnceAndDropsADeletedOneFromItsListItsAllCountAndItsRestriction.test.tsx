@@ -5,14 +5,13 @@
 // (an empty set), the right column, the badge, and the chooser widget (it needs the stylesheets of the application): the stand-in shows the rows and the chips it was handed and keeps its onChange,
 // which is how a choice of the user reaches the window.
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installLocalStorageMock } from '../../enzymes/localStorageMock'
 import { buildEnzyme } from '../../enzymes/enzymeData'
 import { CUSTOM_ENZYMES_KEY, mergeCustomEnzymes } from '../../enzymes/enzymeStorage'
 import { ENZYMES_CHANGED_EVENT } from '../../enzymes/enzymeEvents'
 import CloningView from './CloningView'
+import { dom, pageText } from '../../workspace/headlessDomNodesForComponentTests'
 
 interface ComboProps {
   options: { name: string; aliases?: string[] }[]
@@ -33,15 +32,13 @@ vi.mock('../../enzymes/EnzymeCombobox', () => ({
   },
 }))
 
-const dom = shim as { document: { body: { textContent: string } }; window: { dispatchEvent(e: Event): void }; Element: { prototype: object } }
 // the window has a <select> (Steps), whose options react-dom counts at mount: the stand-in element has none
 Object.defineProperty(dom.Element.prototype, 'options', { get: () => [] })
-const shown = () => dom.document.body.textContent
-const rows = (): string[] => /rows\[([^\]]*)\]/.exec(shown())![1].split(',').filter(Boolean)
-const chips = (): string[] => /chips\[([^\]]*)\]/.exec(shown())![1].split(',').filter(Boolean)
+const rows = (): string[] => /rows\[([^\]]*)\]/.exec(pageText())![1].split(',').filter(Boolean)
+const chips = (): string[] => /chips\[([^\]]*)\]/.exec(pageText())![1].split(',').filter(Boolean)
 /** The n of "All (n)": how many candidates an unrestricted plan may use; null where the window does not say "All". */
 const allCount = (): number | null => {
-  const found = /All \((\d+)\)/.exec(shown())
+  const found = /All \((\d+)\)/.exec(pageText())
   return found ? Number(found[1]) : null
 }
 const api = { openFile: () => undefined, openToolResult: () => undefined } as unknown as Parameters<typeof CloningView>[0]['api']

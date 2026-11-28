@@ -10,12 +10,12 @@ import { cutLayout, cutPointsOf, type SourcePart } from './assemble'
 import { assemblyState } from './assemblyState'
 import { partOf } from './fragmentIndex'
 import { GREENGATE_SYSTEM } from './overhangSystems'
-import { filler } from './syntheticParts'
+import { filler, recordOfPart } from './syntheticParts'
 
 const ECORV = getKnownEnzyme('EcoRV')!
 const KPNI = getKnownEnzyme('KpnI')!
 const part = (name: string, sequence: string): SourcePart => ({ id: name, name, sequence, circular: true, features: [] })
-const record = (p: SourcePart): SearchRecord => ({ folderIdx: 0, folderName: 'kit', rel: `${p.name}.gb`, displayName: `${p.name}.gb`, comments: [], circular: p.circular, length: p.sequence.length, sequence: p.sequence, features: [], name: p.name })
+const record = (p: SourcePart): SearchRecord => recordOfPart(p, { features: [] })
 
 describe('a blunt cutter (EcoRV)', () => {
   const blunt = (seed: number) => filler(200, seed, ECORV) + 'GATATC' + filler(200, seed + 1, ECORV)

@@ -24,8 +24,6 @@ import { gcCount, indicesOf } from '../../util/dna'
 export interface GibsonOptions {
   rules?: Partial<CloningRules>
   stages?: 'auto' | 'single' | 'two-step'
-  /** Two-step: the arcs as lists of part indices (neighbours, covering all parts). Default: searched. */
-  groups?: number[][]
   /** Stop searching groupings after this many milliseconds and say so (default 30 s). */
   timeBudgetMs?: number
 }
@@ -206,7 +204,7 @@ export function planGibson(input: CloningPart[], options: GibsonOptions = {}): C
 
   if (stages !== 'single') {
     const deadline = Date.now() + (options.timeBudgetMs ?? 30000)
-    for (const arcs of groupingsWithinBudget(options.groups, parts.length, deadline, reasons)) {
+    for (const arcs of groupingsWithinBudget(parts.length, deadline, reasons)) {
       const tubes: PlannedTube[] = []
       const arcMolecules: GMolecule[] = arcs.map((arc, ai) => arcMolecule(spans, arc, ai + 1))
       const arcSeqs = arcs.map((arc) => arc.map((i) => parts[i].sequence).join(''))
@@ -255,7 +253,6 @@ export function planGibson(input: CloningPart[], options: GibsonOptions = {}): C
       if (isClean(plan)) return plan
       if (plan.verification.circleEqualsTarget) fallback = betterPlan(fallback, plan)
       reasons.push(`arcs ${arcs.map((a) => `(${a.map((i) => spans[i].name).join(' + ')})`).join(' | ')}: ${plan.verification.circleEqualsTarget ? 'the simulation finds something unintended' : 'the simulation does not reproduce the construct'} (${plan.verification.problems.join('; ')})`)
-      if (options.groups) return plan
     }
   }
   if (fallback) return fallback

@@ -4,12 +4,12 @@
 // with short, unprimable, mid-size and long parts) get a plan that passes every rule with it and, without it, one that accepts rule misses (10 primers, two G/C warnings, the AT-rich part amplified).
 import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part } from './cloningTestSequences'
 import { isFailure, type CloningPart } from './cloningTypes'
 
 // [length, seed, G/C bias] of the six parts, in list order: a short part (28), an AT-rich part that no primer anneals to (60), two long parts, and two mid-size ones
 const specs = [[28, 1761, 0.5], [60, 83308, 0.08], [305, 81462, 0.5], [240, 26902, 0.5], [54, 61036, 0.5], [52, 63762, 0.5]] as const
-const parts: CloningPart[] = specs.map(([len, seed, gc], i) => ({ id: `p${i}`, name: `p${i}`, sequence: randomDna(len, seed, ALL_SITES, gc) }))
+const parts: CloningPart[] = specs.map(([len, seed, gc], i) => part(`p${i}`, len, seed, gc))
 
 describe('a run of carried parts round the origin that includes a part whose ends take no primer', () => {
   for (const chemistry of ['typeIIS', 'gibson'] as const) {

@@ -7,6 +7,7 @@ import { planCloning } from './planCloning'
 import { productOfPlan } from './cloningProduct'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 // an OVE-shaped sequenceData: features and primers keyed by id
 const sd = (features: Record<string, object>, primers: Record<string, object> = {}) => ({ features, primers })
@@ -174,7 +175,7 @@ describe('the finished construct keeps the annotations of the parts', () => {
   const store = new Map<string, string>()
   beforeEach(() => {
     store.clear()
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) })
+    vi.stubGlobal('localStorage', memoryStorage(store))
     resetAssemblyPartsCache()
   })
   afterEach(() => vi.unstubAllGlobals())

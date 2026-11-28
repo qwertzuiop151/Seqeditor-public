@@ -4,7 +4,7 @@
 import { genbankToJson } from '@teselagen/bio-parsers'
 import { describe, expect, it } from 'vitest'
 import { genbankTextOfRebuilt } from '../../io/exportSequence'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 import { planCloning } from './planCloning'
 import { productOfPlan } from './cloningProduct'
 import { assemblyMapOfPlan } from './assemblyMap'
@@ -70,8 +70,8 @@ describe('the finished construct and the assembly map of a plan whose part carri
   const source = randomDna(SOURCE_LENGTH, 5, ALL_SITES)
   const parts: CloningPart[] = [
     { id: 'A', name: 'A', sequence: source.slice(50, 500), template: { sequence: source, circular: true, start: 50 } },
-    { id: 'B', name: 'B', sequence: randomDna(600, 6, ALL_SITES) },
-    { id: 'C', name: 'C', sequence: randomDna(700, 7, ALL_SITES) },
+    part('B', 600, 6),
+    part('C', 700, 7),
   ]
   const plan = planCloning(parts, { chemistry: 'gibson' }) as CloningPlan
   const annotated = [{ id: 'A', annotations: inRange(50, 499) }]

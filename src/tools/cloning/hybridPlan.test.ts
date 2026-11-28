@@ -2,10 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { planHybrid } from './hybridPlan'
 import { planTypeIIS } from './typeIISPlan'
-import { isFailure, type CloningPart } from './cloningTypes'
-import { ALL_SITES, SITES, plant, randomDna } from './cloningTestSequences'
-
-const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
+import { isFailure } from './cloningTypes'
+import { SITES, plant, part } from './cloningTestSequences'
 
 describe('hybrid planner', () => {
   // five parts; every one of the five enzymes cuts one of them, so no single Type IIS reaction can join all

@@ -1,35 +1,14 @@
 // The picker of the avoid list (AvoidSitesPicker.tsx), which the Codon window, the Silent mutations window and the Random sequence window all use for their lists of sites (review finding cst-13: no
 // test imported it, its only check was a gate that ran Electron against a dev server and had gone stale). The REAL picker is mounted with react-dom on the DOM stand-in
 // (workspace/headlessDomForComponentTests.ts), the enzyme list it reads is the app's own, and the tests do what a user does: type, press Add or Enter, click a suggestion, remove a chip.
-import { vi } from 'vitest'
-// the stand-in's document has no `oninput`, so react-dom would decide at load that the input event is unsupported; it is declared before react-dom loads
-await vi.hoisted(async () => {
-  // @ts-expect-error -- a plain .mjs script without a declaration file
-  const s = await import('../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs')
-  ;(s.document as { oninput?: null }).oninput = null
-})
+import '../../workspace/headlessDomDeclaresTheInputEvent'
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { useState, type ComponentProps } from 'react'
 import AvoidSitesPicker from './AvoidSitesPicker'
 import type { AvoidMotif } from './avoidMotifs'
+import { dom, everyNode, click, typeIntoField } from '../../workspace/headlessDomNodesForComponentTests'
 
-interface ShimNode {
-  tagName?: string
-  attributes?: Record<string, string>
-  childNodes: ShimNode[]
-  textContent: string
-  value?: string
-  type?: string
-}
-const dom = shim as { document: { body: ShimNode }; fire(target: unknown, type: string, props?: Record<string, unknown>): unknown }
-const everyNode = (n: ShimNode = dom.document.body, out: ShimNode[] = []): ShimNode[] => {
-  out.push(n)
-  for (const c of n.childNodes) everyNode(c, out)
-  return out
-}
 const field = () => everyNode().find((n) => n.tagName === 'INPUT' && n.attributes?.placeholder === 'Enzyme name or DNA motif')!
 const button = (text: string) => everyNode().find((n) => n.tagName === 'BUTTON' && n.textContent === text)!
 const chipButton = (label: string) => everyNode().find((n) => n.tagName === 'BUTTON' && n.attributes?.['aria-label'] === label)!
@@ -45,13 +24,7 @@ const suggestions = () =>
       return { name: spans[0].textContent, site: spans[spans.length - 1].textContent, more: others?.textContent ?? '', moreTitle: others?.attributes?.title }
     })
 const emptyLine = () => everyNode().find((n) => (n.attributes?.class ?? '') === 'enzyme-panel__empty')?.textContent
-const type = async (text: string) => {
-  const f = field()
-  f.type = 'text' // a browser's input has a type; the stand-in's has none until it is given one, and react-dom reads it
-  f.value = text
-  await settled(() => void dom.fire(f, 'input', {}))
-}
-const click = (n: ShimNode) => settled(() => void dom.fire(n, 'click'))
+const type = (text: string) => typeIntoField(field(), text)
 
 let list: AvoidMotif[] = []
 function Host(props: Omit<ComponentProps<typeof AvoidSitesPicker>, 'value' | 'onChange'>) {

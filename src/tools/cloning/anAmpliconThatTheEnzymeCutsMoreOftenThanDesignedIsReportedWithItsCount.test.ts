@@ -7,10 +7,10 @@ import { partTpl, prepareParts } from './prepareParts'
 import { type PreparedParts } from './planTubes'
 import { designTube } from './typeIISDesign'
 import { buildPlanFromTubes, type TypeIISTube } from './planTubes'
-import { ALL_SITES, plant, randomDna } from './cloningTestSequences'
-import { DEFAULT_RULES, type CloningPart } from './cloningTypes'
+import { plant, partsOfLength } from './cloningTestSequences'
+import { DEFAULT_RULES } from './cloningTypes'
 
-const part = (id: string, seed: number): CloningPart => ({ id, name: id, sequence: randomDna(600, seed, ALL_SITES) })
+const part = partsOfLength(600)
 
 describe('the cuts of an enzyme in an amplicon', () => {
   const prepared = prepareParts([part('A', 1), part('B', 2), part('C', 3)]) as PreparedParts

@@ -3,15 +3,14 @@
 // G/C. A window across the junction was the best by the old score for no reason beyond being nearest to the junction's centre, and it made the two
 // primers of a junction each carry bases of the other part.
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RULES, type CloningPart } from './cloningTypes'
+import { DEFAULT_RULES } from './cloningTypes'
 import { enzymeGeometry } from './enzymeGeometry'
 import { junctionCandidates } from './typeIISWindows'
 import { partTpl, prepareParts } from './prepareParts'
 import { planCloning } from './planCloning'
 import { isFailure } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part } from './cloningTestSequences'
 
-const mk = (n: string, len: number, s: number): CloningPart => ({ id: n, name: n, sequence: randomDna(len, s, ALL_SITES) })
 const straddles = (where: string) => / and first \d+ of /.test(where)
 
 describe('the ranking of the overhang windows of a junction', () => {
@@ -21,7 +20,7 @@ describe('the ranking of the overhang windows of a junction', () => {
       let junctions = 0
       let withBoth = 0
       for (let seed = 1; seed <= 12; seed++) {
-        const prep = prepareParts([mk('A', 900, seed * 7), mk('B', 700, seed * 7 + 1), mk('C', 800, seed * 7 + 2)])
+        const prep = prepareParts([part('A', 900, seed * 7), part('B', 700, seed * 7 + 1), part('C', 800, seed * 7 + 2)])
         if ('failed' in prep) throw new Error(prep.reason)
         const mols = prep.spans.map((x) => ({ id: x.id, name: x.name, start: x.start, length: x.length }))
         for (let i = 0; i < mols.length; i++) {
@@ -48,7 +47,7 @@ describe('the ranking of the overhang windows of a junction', () => {
     let junctions = 0
     let across = 0
     for (let seed = 1; seed <= 12; seed++) {
-      const plan = planCloning([mk('P1', 900, seed), mk('P2', 700, seed + 1), mk('P3', 1100, seed + 2), mk('P4', 800, seed + 3)], { chemistry: 'typeIIS', typeIIS: { enzymes: ['SapI'] } })
+      const plan = planCloning([part('P1', 900, seed), part('P2', 700, seed + 1), part('P3', 1100, seed + 2), part('P4', 800, seed + 3)], { chemistry: 'typeIIS', typeIIS: { enzymes: ['SapI'] } })
       if (isFailure(plan)) continue
       for (const j of plan.junctions) {
         junctions++
@@ -63,7 +62,7 @@ describe('the ranking of the overhang windows of a junction', () => {
   it('a window that is not next to the junction is described as it is, not as "the last bases"', () => {
     const geo = enzymeGeometry('SapI')!
     for (let seed = 1; seed <= 6; seed++) {
-      const prep = prepareParts([mk('A', 900, seed * 5), mk('B', 700, seed * 5 + 1)])
+      const prep = prepareParts([part('A', 900, seed * 5), part('B', 700, seed * 5 + 1)])
       if ('failed' in prep) throw new Error(prep.reason)
       const mols = prep.spans.map((x) => ({ id: x.id, name: x.name, start: x.start, length: x.length }))
       const set = junctionCandidates(prep.target, mols[0], partTpl(prep, 0), mols[1], partTpl(prep, 1), geo, DEFAULT_RULES)

@@ -3,10 +3,10 @@
 // gate against pydna.
 import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
-import { isFailure, type CloningPart } from './cloningTypes'
+import { partsOfLength } from './cloningTestSequences'
+import { isFailure } from './cloningTypes'
 
-const part = (id: string, seed: number): CloningPart => ({ id, name: id, sequence: randomDna(600, seed, ALL_SITES) })
+const part = partsOfLength(600)
 
 describe('a one-pot tube of four enzymes', () => {
   const parts = [part('A', 31), part('B', 32), part('C', 33), part('D', 34), part('E', 35)]

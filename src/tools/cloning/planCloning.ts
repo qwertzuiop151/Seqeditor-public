@@ -24,44 +24,11 @@ export interface PlanOptions {
 
 const rulesOf = (o: PlanOptions): CloningRules => ({ ...DEFAULT_RULES, ...((o.chemistry === 'gibson' ? o.gibson?.rules : o.chemistry === 'hybrid' ? o.hybrid?.rules : o.typeIIS?.rules) ?? {}) })
 
-/**
- * Run one chemistry on parts as the planners read them (carried parts already folded in). `budgetMs` caps its search for groupings; `groups`, where
- * the caller asked for explicit arcs, are the arcs in the numbering of THESE parts.
- */
-function dispatch(parts: CloningPart[], options: PlanOptions, overhangs: Record<number, string> | undefined, budgetMs: number | undefined, junctionEnzymes?: Record<number, string>, groups?: number[][]): CloningPlan | PlanFailure {
-  if (options.chemistry === 'gibson') return planGibson(parts, { ...options.gibson, groups, timeBudgetMs: budgetMs ?? options.gibson?.timeBudgetMs })
-  if (options.chemistry === 'hybrid') return planHybrid(parts, { ...options.hybrid, groups, overhangs, timeBudgetMs: budgetMs ?? options.hybrid?.timeBudgetMs })
-  return planTypeIIS(parts, { ...options.typeIIS, groups, overhangs, junctionEnzymes, timeBudgetMs: budgetMs ?? options.typeIIS?.timeBudgetMs })
-}
-
-const groupsOf = (o: PlanOptions): number[][] | undefined => (o.chemistry === 'gibson' ? o.gibson?.groups : o.chemistry === 'hybrid' ? o.hybrid?.groups : o.typeIIS?.groups)
-
-/**
- * Explicit arcs are indices into the user's list; the planners read the list with carried parts folded into their hosts. The arcs of the user's list in
- * the numbering of one carry variant: each part of an arc becomes the molecule it lies in. A variant that would have to cut a molecule between a carried part
- * and its host (two arcs would hold the same molecule) cannot keep the arcs and says so.
- */
-function groupsInVariant(groups: number[][] | undefined, members: number[][]): { groups?: number[][]; problem?: string } {
-  if (!groups) return {}
-  const moleculeOf = new Map<number, number>()
-  members.forEach((m, f) => m.forEach((u) => moleculeOf.set(u, f)))
-  const out: number[][] = []
-  const taken = new Set<number>()
-  for (const arc of groups) {
-    const molecules: number[] = []
-    for (const u of arc) {
-      const f = moleculeOf.get(u)
-      if (f === undefined) return { problem: `the grouping names part ${u + 1}, which the list does not have` }
-      if (!molecules.includes(f)) molecules.push(f)
-    }
-    for (const f of molecules) {
-      if (taken.has(f)) return { problem: 'the chosen grouping puts a short part in another reaction than the part whose primer carries it' }
-      taken.add(f)
-    }
-    out.push(molecules)
-  }
-  if (taken.size !== members.length) return { problem: 'the chosen grouping does not cover every part' }
-  return { groups: out }
+/** Run one chemistry on parts as the planners read them (carried parts already folded in). `budgetMs` caps its search for groupings. */
+function dispatch(parts: CloningPart[], options: PlanOptions, overhangs: Record<number, string> | undefined, budgetMs: number | undefined, junctionEnzymes?: Record<number, string>): CloningPlan | PlanFailure {
+  if (options.chemistry === 'gibson') return planGibson(parts, { ...options.gibson, timeBudgetMs: budgetMs ?? options.gibson?.timeBudgetMs })
+  if (options.chemistry === 'hybrid') return planHybrid(parts, { ...options.hybrid, overhangs, timeBudgetMs: budgetMs ?? options.hybrid?.timeBudgetMs })
+  return planTypeIIS(parts, { ...options.typeIIS, overhangs, junctionEnzymes, timeBudgetMs: budgetMs ?? options.typeIIS?.timeBudgetMs })
 }
 
 /** The same enzyme: one name, or two names of one cut (SapI and LguI cut alike, so a junction pinned to either is cut by that enzyme). */
@@ -133,7 +100,7 @@ function planWithCarried(parts: CloningPart[], carried: Set<string>, options: Pl
   const pins = options.chemistry === 'typeIIS' ? options.typeIIS?.overhangs : options.chemistry === 'hybrid' ? options.hybrid?.overhangs : undefined
   const enzymePins = options.chemistry === 'typeIIS' ? options.typeIIS?.junctionEnzymes : undefined
   if (!carried.size) {
-    const result = dispatch(parts, options, pins, undefined, enzymePins, groupsOf(options))
+    const result = dispatch(parts, options, pins, undefined, enzymePins)
     const broken = 'failed' in result ? null : pinsBroken(result, pins, parts, enzymePins)
     return broken ? { failed: true, reason: broken, details: [] } : result
   }
@@ -146,7 +113,7 @@ function planWithCarried(parts: CloningPart[], carried: Set<string>, options: Pl
   const deadline = Date.now() + 30000
   let best: CloningPlan | null = null
   // The first refusal of a way that COULD keep what was chosen (it was planned, and failed) is the one that tells the user what is wrong; a way that
-  // cannot keep a choice at all (the chosen junction lies inside a carried part, or the arcs cut a carried part away) is only a note beside it.
+  // cannot keep a choice at all (the chosen junction lies inside a carried part) is only a note beside it.
   let firstFailure: PlanFailure | null = null
   let cannotKeep: PlanFailure | null = null
   for (const [k, v] of variants.entries()) {
@@ -161,12 +128,7 @@ function planWithCarried(parts: CloningPart[], carried: Set<string>, options: Pl
       if (!cannotKeep) cannotKeep = { failed: true, reason: `the overhang chosen after ${parts[moved.lost[0]]?.name ?? 'a part'} cannot be kept: that junction lies inside a short part carried in a primer`, details: [describeCarry(v)] }
       continue
     }
-    const arcs = groupsInVariant(groupsOf(options), v.members)
-    if (arcs.problem) {
-      if (!cannotKeep) cannotKeep = { failed: true, reason: arcs.problem, details: [describeCarry(v)] }
-      continue
-    }
-    const planned = dispatch(v.parts, options, moved.pins, budget, movedEnzymes.pins, arcs.groups)
+    const planned = dispatch(v.parts, options, moved.pins, budget, movedEnzymes.pins)
     if ('failed' in planned) {
       if (!firstFailure) firstFailure = { ...planned, details: [describeCarry(v), ...planned.details] }
       continue
@@ -209,19 +171,23 @@ function acceptingRuleMisses(options: PlanOptions): PlanOptions {
 
 /**
  * The lab's G/C rules choose between candidates, they do not condemn a design (a primer that misses them is not thereby predicted to fail
- * at the bench; five of the fourteen primers of the five verified Gibson builds miss the clamp rule). So the plan that passes every rule is
- * looked for first and returned when it exists, exactly as before; only when there is none is it looked for again with the misses
- * accepted, and every miss is then named on its primer or junction.
+ * at the bench; five of the fourteen primers of the five verified Gibson builds miss the clamp rule). So the plan that passes every rule AND
+ * that the simulation calls clean is looked for first and returned when it exists, exactly as before; otherwise (no plan at all, or only a plan
+ * whose simulation reports something) it is looked for again with the misses accepted, and every miss is then named on its primer or junction.
+ * Where there was no plan the second pass is the answer, its failure included; where there was one that is not clean, the second pass replaces
+ * it only with a clean plan (28.11.2026: a plan with a simulation problem is no reason to withhold a clean one that merely misses a G/C rule).
  */
 export function planCloning(parts: CloningPart[], options: PlanOptions): CloningPlan | PlanFailure {
   // parts that cannot be read at all (no bases, a base outside ACGT, a template that does not carry the part) are refused by name before anything is carried
   const check = prepareParts(parts)
   if ('failed' in check) return check
   const strict = planOnce(parts, options)
-  if (!('failed' in strict) || rulesOf(options).allowRuleMisses) return strict
+  if (rulesOf(options).allowRuleMisses) return strict
+  if (!('failed' in strict) && isClean(strict)) return strict
   const soft = planOnce(parts, acceptingRuleMisses(options))
   // the second failure names what is left in the way once the G/C rules no longer are
-  return soft
+  if ('failed' in strict) return soft
+  return !('failed' in soft) && isClean(soft) ? soft : strict
 }
 
 function planOnce(parts: CloningPart[], options: PlanOptions): CloningPlan | PlanFailure {

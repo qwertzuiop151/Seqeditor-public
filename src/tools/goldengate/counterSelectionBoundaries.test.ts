@@ -5,11 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import type { SearchRecord } from '../../search/librarySearch'
 import { revComp } from '../../util/dna'
-import { synonymousCodons } from '../codon/geneticCode'
 import { COUNTER_SELECTION_MARKERS, MAX_SLOT_BP, counterSelectionIn, markerFromFolder, normalizeMarker, proteinOfCds, withMarker } from './counterSelection'
-import { filler } from './syntheticParts'
+import { filler, searchRecord, backTranslate } from './syntheticParts'
 
-const back = (protein: string): string => [...protein].map((aa) => synonymousCodons(aa)[0]).join('')
 const ccdB = COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!
 // twenty different residues: one window, so a slot of exactly 60 bases can hold it
 const ONE_WINDOW = { name: 'one', protein: 'ACDEFGHIKLMNPQRSTVWY' }
@@ -20,18 +18,18 @@ describe('how much of a gene a slot has to hold', () => {
   })
 
   it('is half of its windows, counted from the start of the protein: residues 0 to 59 hold 41 of them, 0 to 58 hold 40', () => {
-    expect(counterSelectionIn(back(ccdB.protein.slice(0, 60)), [ccdB])).toEqual(['ccdB'])
-    expect(counterSelectionIn(back(ccdB.protein.slice(0, 59)), [ccdB])).toEqual([])
+    expect(counterSelectionIn(backTranslate(ccdB.protein.slice(0, 60)), [ccdB])).toEqual(['ccdB'])
+    expect(counterSelectionIn(backTranslate(ccdB.protein.slice(0, 59)), [ccdB])).toEqual([])
   })
 
   it('is half of its windows, counted from the end of the protein as well: residues 41 to 100 hold 41 of them (the last window among them), 42 to 100 hold 40', () => {
-    expect(counterSelectionIn(back(ccdB.protein.slice(41)), [ccdB])).toEqual(['ccdB'])
-    expect(counterSelectionIn(back(ccdB.protein.slice(42)), [ccdB])).toEqual([])
+    expect(counterSelectionIn(backTranslate(ccdB.protein.slice(41)), [ccdB])).toEqual(['ccdB'])
+    expect(counterSelectionIn(backTranslate(ccdB.protein.slice(42)), [ccdB])).toEqual([])
   })
 })
 
 describe('how long a slot may be', () => {
-  const gene = back(ONE_WINDOW.protein) // 60 bases
+  const gene = backTranslate(ONE_WINDOW.protein) // 60 bases
 
   it('is at least one window of the gene, 60 bases, and no more than MAX_SLOT_BP', () => {
     expect(counterSelectionIn(gene, [ONE_WINDOW])).toEqual(['one'])
@@ -44,7 +42,7 @@ describe('how long a slot may be', () => {
 describe('the reading frames of a slot', () => {
   it('are all six: the gene is found with 0, 1 or 2 bases before it, on either strand', () => {
     const found = [0, 1, 2].flatMap((offset) => [false, true].map((onBottom) => {
-      const dna = 'AC'.repeat(2).slice(0, offset) + back(ccdB.protein)
+      const dna = 'AC'.repeat(2).slice(0, offset) + backTranslate(ccdB.protein)
       return counterSelectionIn(onBottom ? revComp(dna) : dna, [ccdB]).join()
     }))
     expect(found).toEqual(['ccdB', 'ccdB', 'ccdB', 'ccdB', 'ccdB', 'ccdB'])
@@ -71,28 +69,28 @@ describe('a marker as the store may hold it', () => {
 
 describe('a CDS that is offered as a gene', () => {
   const protein = ONE_WINDOW.protein
-  const recordWith = (cds: string): SearchRecord => ({ folderIdx: 0, folderName: 'kit', rel: 'p.gb', displayName: 'p.gb', comments: [], circular: true, length: 200 + cds.length, sequence: filler(100, 7) + cds + filler(100, 8), features: [], name: 'p' })
+  const recordWith = (cds: string): SearchRecord => searchRecord('p.gb', filler(100, 7) + cds + filler(100, 8), { name: 'p' })
   const feature = (len: number) => ({ name: 'x', type: 'CDS', start: 100, end: 100 + len - 1, strand: 1 as const, qualifiers: {} })
 
   it('is at least 20 residues (60 bases): one residue less is none', () => {
-    const rec = recordWith(back(protein))
+    const rec = recordWith(backTranslate(protein))
     expect(proteinOfCds(rec, feature(60))).toBe(protein)
     expect(proteinOfCds(rec, feature(57))).toBe('')
   })
 
   it('may have a stop codon after its 20 residues, which is not counted', () => {
-    const rec = recordWith(back(protein) + 'TAA')
+    const rec = recordWith(backTranslate(protein) + 'TAA')
     expect(proteinOfCds(rec, feature(63))).toBe(protein)
   })
 
   it('is at most 2000 residues: one more is a whole operon or a mis-annotation', () => {
-    const rec = recordWith(back('M' + 'A'.repeat(1999)) + 'GCT')
+    const rec = recordWith(backTranslate('M' + 'A'.repeat(1999)) + 'GCT')
     expect(proteinOfCds(rec, feature(6000))).toHaveLength(2000)
     expect(proteinOfCds(rec, feature(6003))).toBe('')
   })
 
   it('is read from the folders as a gene by its name (control)', () => {
-    const rec = { ...recordWith(back(protein)), features: [{ name: 'gene', type: 'CDS', start: 100, end: 159, strand: 1 as const, qualifiers: {} }] }
+    const rec = { ...recordWith(backTranslate(protein)), features: [{ name: 'gene', type: 'CDS', start: 100, end: 159, strand: 1 as const, qualifiers: {} }] }
     expect(markerFromFolder([rec], 'gene')).toEqual({ name: 'gene', protein })
   })
 })

@@ -19,8 +19,6 @@ import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, t
 export interface HybridOptions {
   rules?: Partial<CloningRules>
   enzymes?: string[]
-  /** The arcs as lists of part indices (neighbours, covering all parts). Default: searched. */
-  groups?: number[][]
   /** The overhang chosen for a junction inside an arc (key = the junction after part i, 0-based). */
   overhangs?: Record<number, string>
   /** Stop searching groupings after this many milliseconds and say so (default 30 s). */
@@ -57,7 +55,7 @@ export function planHybrid(input: CloningPart[], options: HybridOptions = {}): C
   const deadline = Date.now() + (options.timeBudgetMs ?? 30000)
   // one set of junction windows for the whole search (designChainTube)
   const candidateCache = new Map<string, CandidateSet>()
-  for (const arcs of groupingsWithinBudget(options.groups, parts.length, deadline, reasons, searched)) {
+  for (const arcs of groupingsWithinBudget(parts.length, deadline, reasons, searched)) {
     // only arcs with several parts use an enzyme: a grouping of single parts is plain Gibson
     if (!arcs.some((a) => a.length > 1)) continue
     const arcMolecules: GMolecule[] = arcs.map((arc, ai) => arcMolecule(spans, arc, ai + 1))
@@ -93,7 +91,6 @@ export function planHybrid(input: CloningPart[], options: HybridOptions = {}): C
     if (isClean(plan)) return plan
     if (plan.verification.circleEqualsTarget) fallback = betterPlan(fallback, plan)
     reasons.push(`arcs ${arcs.map((a) => `(${a.map((i) => spans[i].name).join(' + ')})`).join(' | ')}: ${plan.verification.circleEqualsTarget ? 'the simulation finds something unintended' : 'the simulation does not reproduce the construct'} (${plan.verification.problems.join('; ')})`)
-    if (options.groups) return plan
   }
   if (fallback) return fallback
   return {

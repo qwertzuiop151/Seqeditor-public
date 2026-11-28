@@ -5,10 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
 import { productOfPlan } from './cloningProduct'
 import type { PartAnnotation } from './partAnnotations'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
-import { isFailure, type CloningPart } from './cloningTypes'
+import { part } from './cloningTestSequences'
+import { isFailure } from './cloningTypes'
 
-const part = (id: string, len: number, seed: number): CloningPart => ({ id, name: id, sequence: randomDna(len, seed, ALL_SITES) })
 const parts = [part('A', 420, 1), part('B', 380, 2), part('C', 510, 3)]
 const lengthOf = (f: { start: number; end: number }, n: number) => ((f.end - f.start + n) % n) + 1
 

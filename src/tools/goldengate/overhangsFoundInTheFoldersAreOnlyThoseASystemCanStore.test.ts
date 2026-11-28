@@ -7,11 +7,11 @@ import { describe, expect, it } from 'vitest'
 import type { SearchRecord } from '../../search/librarySearch'
 import { overhangsInFolder } from './fragmentIndex'
 import { cleanOverhang, overhangRowsToAdd } from './overhangSystems'
-import { BSAI, OH, entry, filler } from './syntheticParts'
+import { BSAI, OH, entry, filler, searchRecord } from './syntheticParts'
 
 const recordOf = (name: string, left: string, right: string, seed: number): SearchRecord => {
   const p = entry(name, left, filler(100, seed), right, seed)
-  return { folderIdx: 0, folderName: 'kit', rel: `${name}.gb`, displayName: `${name}.gb`, comments: [], circular: true, length: p.sequence.length, sequence: p.sequence, features: [] }
+  return searchRecord(`${name}.gb`, p.sequence)
 }
 
 describe('the overhangs offered as rows', () => {

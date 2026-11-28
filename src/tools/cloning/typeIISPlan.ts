@@ -40,8 +40,6 @@ export interface TypeIISOptions {
   stages?: 'auto' | 'single' | 'two-step' | 'one-pot'
   /** One pot: the enzyme chosen for a junction (key = the junction after part i, value = the name of one of the chosen enzymes). */
   junctionEnzymes?: Record<number, string>
-  /** Two-step: the arcs as lists of part indices, in circle order (neighbours, covering all parts). Default: searched. */
-  groups?: number[][]
   /** The overhang chosen for a junction: key = the junction after part i (0-based; the last closes the circle), value = the bases. */
   overhangs?: Record<number, string>
   /** Stop searching groupings after this many milliseconds and say so (default 30 s). */
@@ -302,14 +300,13 @@ export function planTypeIIS(input: CloningPart[], options: TypeIISOptions = {}):
   if (stages !== 'single' && !cannotClose) {
     // one set of junction windows for the whole search (designChainTube)
     const candidateCache = new Map<string, CandidateSet>()
-    for (const arcs of groupingsWithinBudget(options.groups, prepared.parts.length, deadline, reasons)) {
+    for (const arcs of groupingsWithinBudget(prepared.parts.length, deadline, reasons)) {
       const tubes = designGrouping(prepared, arcs, analyses, rules, reasons, options.overhangs, candidateCache)
       if (!tubes) continue
       const plan = buildPlanFromTubes(prepared, tubes, reports, [...unusable])
       if (isClean(plan)) return plan
       if (plan.verification.circleEqualsTarget) fallback = betterPlan(fallback, plan)
       reasons.push(`arcs ${arcs.map((a) => `(${a.map((i) => prepared.spans[i].name).join(' + ')})`).join(' | ')}: ${plan.verification.circleEqualsTarget ? 'the simulation finds something unintended' : 'the simulation does not reproduce the construct'} (${plan.verification.problems.join('; ')})`)
-      if (options.groups) return plan
     }
   }
   if (fallback) return fallback

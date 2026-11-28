@@ -4,6 +4,7 @@
 // And what is STORED (10.11.2026, issue #196): of a list that is a FILE only its source, never its oligos (the inverted assertions are below).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { forStorage, isOligoSourceActive, loadStoredOligoTables, oligoSourceId, saveStoredOligoTables, type StoredOligoTable } from './oligoTableStore'
+import { memoryStorage } from '../enzymes/localStorageMock'
 
 const parse = { oligos: [], skipped: 0 }
 
@@ -25,7 +26,7 @@ const oligos = [{ name: 'oDC001', sequence: 'ACGTACGTACGTACGT' }]
 function stubStorage(initial?: unknown) {
   const data = new Map<string, string>()
   if (initial !== undefined) data.set(KEY, JSON.stringify(initial))
-  vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) })
+  vi.stubGlobal('localStorage', memoryStorage(data))
   return data
 }
 afterEach(() => vi.unstubAllGlobals())

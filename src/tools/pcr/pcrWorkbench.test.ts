@@ -9,9 +9,9 @@ import { initialPrimerSource, primersOfPair, validRegion } from './pcrWorkbench'
 import { findRegionPrimerPairs, simulatePair } from './primersForRegion'
 import { inSilicoPcr } from './inSilicoPcr'
 import { MODULE_INFO } from '../../workspace/moduleCatalog'
+import { rc } from '../cloning/cloningTestSequences'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
-const revcomp = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c] ?? 'N').join('')
 
 /** A pseudo-random construct (the high bits of the generator: its low two bits repeat with period four). */
 function randomBases(n: number, seed: number): string {
@@ -68,8 +68,8 @@ describe('a suggested pair opened under Manual', () => {
     const oligos = [
       { name: 'oF1', sequence: seq.slice(100, 123) },
       { name: 'oF2', sequence: seq.slice(400, 422) },
-      { name: 'oR1', sequence: revcomp(seq.slice(1500, 1523)) },
-      { name: 'oR2', sequence: revcomp(seq.slice(2600, 2622)) },
+      { name: 'oR1', sequence: rc(seq.slice(1500, 1523)) },
+      { name: 'oR2', sequence: rc(seq.slice(2600, 2622)) },
     ]
     const region = { start: 800, end: 1200 }
     const found = findRegionPrimerPairs(seq, true, oligos, region, { mode: 'anchored3', maxProduct: 10000 })

@@ -4,19 +4,15 @@
 // calls. Here the REAL view is mounted (react-dom on the DOM stand-in, workspace/headlessDomForComponentTests.ts) and what it prints and hands on is read. The chain itself
 // (oligoListActions.ts, tested on its own) and the embedded OVE Sequence View (which node cannot load) are replaced by recorders; the names are the real store (a stubbed localStorage).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-// React decides at load whether the DOM supports the input event; the stand-in declares none, so it is declared before react-dom loads (typing into the name field is driven below)
-await vi.hoisted(async () => {
-  // @ts-expect-error -- a plain .mjs script without a declaration file
-  const stand = (await import('../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs')) as { document: Record<string, unknown> }
-  stand.document.oninput = null
-})
+import '../../workspace/headlessDomDeclaresTheInputEvent'
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import type { ReactElement } from 'react'
 import RegionDesignPanel from './RegionDesignView'
 import { withPrimerName } from '../cloning/primerNames'
 import type { RegionPair } from './primersForRegion'
+import { dnaFromLowBits, rc } from '../cloning/cloningTestSequences'
+import { memoryStorage } from '../../enzymes/localStorageMock'
+import { dom, everyNode, pageText, type ShimNode } from '../../workspace/headlessDomNodesForComponentTests'
 
 const chain = vi.hoisted(() => ({ numbered: [] as unknown[], added: [] as unknown[] }))
 vi.mock('../cloning/oligoListActions', () => ({
@@ -31,20 +27,6 @@ vi.mock('../cloning/oligoListActions', () => ({
 }))
 vi.mock('./PairSequenceView', () => ({ default: () => null }))
 
-interface ShimNode {
-  tagName?: string
-  attributes?: Record<string, string>
-  childNodes: ShimNode[]
-  textContent: string
-  value?: string
-}
-const dom = shim as { document: { body: ShimNode }; window: { toastr?: unknown }; fire(target: unknown, type: string, props?: Record<string, unknown>): unknown }
-const everyNode = (n: ShimNode, out: ShimNode[] = []): ShimNode[] => {
-  out.push(n)
-  for (const c of n.childNodes) everyNode(c, out)
-  return out
-}
-const text = () => dom.document.body.textContent
 const button = (label: string): ShimNode => {
   const found = everyNode(dom.document.body).find((n) => n.tagName === 'BUTTON' && n.textContent === label)
   if (!found) throw new Error(`no button "${label}"`)
@@ -72,12 +54,7 @@ function designRows() {
 
 const mounted: Array<{ render: (el: ReactElement) => Promise<void>; unmount: () => Promise<void> }> = []
 beforeEach(() => {
-  const store = new Map<string, string>()
-  vi.stubGlobal('localStorage', {
-    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k: string, v: string) => void store.set(k, String(v)),
-    removeItem: (k: string) => void store.delete(k),
-  })
+  vi.stubGlobal('localStorage', memoryStorage())
   chain.numbered.length = 0
   chain.added.length = 0
 })
@@ -91,20 +68,7 @@ const show = async (element: ReactElement) => {
   return m
 }
 
-function dna(n: number, seed: number): string {
-  let a = seed | 0
-  let s = ''
-  for (let i = 0; i < n; i++) {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), a | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    s += 'ACGT'[((t ^ (t >>> 14)) >>> 0) % 4]
-  }
-  return s
-}
-const rc = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A']).join('')
-
-const T = dna(3000, 7)
+const T = dnaFromLowBits(3000, 7)
 const REGION = { start: 1000, end: 1199 } // 200 bp: the product of a pair designed for it is exactly these bases
 const LISTS = { tables: [{ name: 'Lab list', folder: false }], merged: { oligos: [] }, refreshFiles: async () => undefined }
 
@@ -143,7 +107,7 @@ describe('two new primers', () => {
     expect(fwd.placeholder).toBe('construct 1,001-1,200 fwd')
     expect(fwd.line).toBe('Forward, 5′ end at 1,001')
     expect(rev.line).toBe('Reverse, 5′ end at 1,200')
-    expect(text()).toContain('Primers for the selection (200 bp)')
+    expect(pageText()).toContain('Primers for the selection (200 bp)')
   })
 
   it('are all handed out: Copy writes "name, tab, sequence" for each, and says how many', async () => {
@@ -264,7 +228,7 @@ describe('a name the user gave', () => {
     await settled(() => void withPrimerName({}, before[0].sequence, 'oMineFwd'))
     await click('Copy')
     expect(written[0].split('\n')[0]).toBe(`oMineFwd\t${before[0].sequence}`)
-    expect(text()).toContain('PCR check: oMineFwd + construct 1,001-1,200 rev')
+    expect(pageText()).toContain('PCR check: oMineFwd + construct 1,001-1,200 rev')
   })
 })
 

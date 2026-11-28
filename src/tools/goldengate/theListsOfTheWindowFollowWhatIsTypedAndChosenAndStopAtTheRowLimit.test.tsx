@@ -5,13 +5,13 @@
 // checked by the behaviour flows of dev/golden-gate/golden-gate-end-to-end-window-behaviours.mjs.
 import { mount } from '../../workspace/headlessDomForComponentTests'
 import { describe, expect, it } from 'vitest'
-import { synonymousCodons } from '../codon/geneticCode'
 import type { SearchRecord } from '../../search/librarySearch'
 import type { SourcePart } from './assemble'
 import { recordId } from './fragmentIndex'
 import { GREENGATE_SYSTEM } from './overhangSystems'
-import { BSAI, OH, dest, entry, filler } from './syntheticParts'
+import { BSAI, OH, dest, entry, filler, recordOfPart, backTranslate } from './syntheticParts'
 import { MAX_ROWS, useFragmentsAndAssembly } from './useFragmentsAndAssembly'
+import { rc } from '../cloning/cloningTestSequences'
 
 type Input = Parameters<typeof useFragmentsAndAssembly>[0]
 let seen: ReturnType<typeof useFragmentsAndAssembly>
@@ -27,7 +27,7 @@ async function derive(input: Input): Promise<typeof seen> {
   return out
 }
 
-const record = (part: SourcePart): SearchRecord => ({ folderIdx: 0, folderName: 'kit', rel: `${part.name}.gb`, displayName: `${part.name}.gb`, comments: [], circular: part.circular, length: part.sequence.length, sequence: part.sequence, features: [], name: part.name })
+const record = (part: SourcePart): SearchRecord => recordOfPart(part, { features: [] })
 const idOf = (part: SourcePart) => recordId(record(part))
 
 // a promoter A to B, two modules for the one slot B to C, a terminator C to D, a destination vector D to A
@@ -112,7 +112,7 @@ describe('the parts that are chosen', () => {
 })
 
 describe('the empty vectors', () => {
-  const ccdb = [...'MQFKVYTYKRESRYRLFVDVQSDIIDTPGRRMVIPLASARLLSDKVSRELYPVVHIGDESWRMMTTDMASVPVSVIGEEVADLSHRENDIKNAINLMFWGI'].map((aa) => synonymousCodons(aa)[0]).join('')
+  const ccdb = backTranslate('MQFKVYTYKRESRYRLFVDVQSDIIDTPGRRMVIPLASARLLSDKVSRELYPVVHIGDESWRMMTTDMASVPVSVIGEEVADLSHRENDIKNAINLMFWGI')
   const pVec = entry('pVec', OH.A, ccdb, OH.H, 71)
 
   it('are counted as plasmids, left out of the list, and listed once they are asked for', async () => {
@@ -130,7 +130,6 @@ describe('the empty vectors', () => {
     // backbone, site, pad, A, gene, B, pad, site (reverse), a stretch between, site, pad, C, gene, D, pad, site (reverse), backbone: two site-free fragments carry the gene
     const site = BSAI.site.toUpperCase()
     const pad = 'T'
-    const rc = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c]).join('')
     const sequence = filler(300, 81) + site + pad + OH.A + ccdb + OH.B + pad + rc(site) + filler(60, 82) + site + pad + OH.C + ccdb + OH.D + pad + rc(site) + filler(300, 83)
     const twoSlots: SourcePart = { id: 'pTwoSlots', name: 'pTwoSlots', sequence, circular: true, features: [] }
     const out = await derive(input({ records: [...records, record(twoSlots)], showEmpty: true }))

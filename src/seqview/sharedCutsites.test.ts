@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { cutSequenceByRestrictionEnzyme, defaultEnzymesByName } from '@teselagen/sequence-utils'
 import { cutsitesFor, cutsitesIfCheap, resetCutsiteCache, seedCutsites, sharedCutsites } from './cutsiteCacheBridge'
 import type { CutsitesByName, EnzymeDef } from './cutsiteTypes'
+import { basesFrom } from '../tools/cloning/cloningTestSequences'
 
 let fullCalls = 0
 const full = (sequence: string, circular: boolean, enzymes: EnzymeDef[]): CutsitesByName => {
@@ -23,7 +24,7 @@ const universe = Object.values(defaultEnzymesByName as Record<string, EnzymeDef>
 
 let seed = 7
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
-const randomSeq = (n: number) => Array.from({ length: n }, () => 'ACGT'[Math.floor(rnd() * 4)]).join('')
+const randomSeq = (n: number) => basesFrom(n, rnd)
 const randomSubset = (k: number) => [...universe].sort(() => rnd() - 0.5).slice(0, k)
 
 /** What a consumer reads off a result: per enzyme, the snip positions (ids are fresh per scan). */

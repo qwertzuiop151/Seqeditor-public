@@ -13,9 +13,8 @@ import { planTemplates } from './planTemplates'
 import { findExistingOligos } from './existingOligos'
 import { productOfPlan } from './cloningProduct'
 import { addAssemblyPart, getAssemblyParts, resetAssemblyPartsCache, sourceKey } from './assemblyParts'
-import { ALL_SITES, SITES, plant, randomDna } from './cloningTestSequences'
-
-const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
+import { ALL_SITES, SITES, plant, randomDna, part } from './cloningTestSequences'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 describe('the shared PCR engine', () => {
   it('siteCount agrees with the binding sites the PCR check lists, and stops counting at its limit', () => {
@@ -151,8 +150,12 @@ describe('an existing oligo as an outer primer', () => {
     parts[0].fixedForwardName = 'oLeft1'
     parts[1].fixedReverse = 'CCAAT' + revComp(parts[1].sequence.slice(-24))
     parts[1].fixedReverseName = 'oRight1'
-    const plan = planTypeIIS(parts, { stages: 'two-step', groups: [[0, 1], [2, 3]], enzymes: ['BsaI', 'BsmBI', 'AarI'] })
+    // The circle is P1, P2, P3, P4; the list starts at P2, so that the first way the search cuts four parts is the arcs (P1 + P2) and (P3 + P4): the oligo of P1 stands at the start of the
+    // first arc and the oligo of P2 at its end.
+    const listed = [parts[1], parts[2], parts[3], parts[0]]
+    const plan = planTypeIIS(listed, { stages: 'two-step', enzymes: ['BsaI', 'BsmBI', 'AarI'] })
     if (isFailure(plan)) throw new Error(plan.reason + ' | ' + plan.details.join(' | '))
+    expect(plan.amplicons.filter((a) => a.moleculeId.startsWith('arc')).map((a) => a.name).sort()).toEqual(['P1 + P2', 'P3 + P4'])
     expect(plan.verification.circleEqualsTarget).toBe(true)
     expect(plan.verification.problems).toEqual([])
     const existing = plan.primers.filter((q) => q.existing)
@@ -164,7 +167,7 @@ describe('an existing oligo as an outer primer', () => {
     // the arc template of the second step is the simulated product of the first, tail of the existing oligo included
     const arcProduct = plan.products.find((q) => q.outputId)
     expect(arcProduct?.sequence.startsWith('TTTAA' + parts[0].sequence.slice(0, 24))).toBe(true)
-    expect(planTemplates(plan, parts).get(arcProduct?.outputId ?? '')?.seq).toBe(arcProduct?.sequence)
+    expect(planTemplates(plan, listed).get(arcProduct?.outputId ?? '')?.seq).toBe(arcProduct?.sequence)
   })
 })
 
@@ -245,11 +248,7 @@ describe('parts that remember their source', () => {
   const store = new Map<string, string>()
   beforeEach(() => {
     store.clear()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-      removeItem: (k: string) => void store.delete(k),
-    })
+    vi.stubGlobal('localStorage', memoryStorage(store))
     resetAssemblyPartsCache()
   })
   afterEach(() => vi.unstubAllGlobals())

@@ -1,15 +1,11 @@
 // A slot that holds a counter-selection gene is a placeholder (an empty vector), recognised from the
 // protein, so a re-coded copy and an unannotated plasmid are found as well.
 import { describe, expect, it } from 'vitest'
-import { synonymousCodons } from '../codon/geneticCode'
 import { revComp } from '../../util/dna'
 import { COUNTER_SELECTION_MARKERS, MAX_SLOT_BP, counterSelectionIn } from './counterSelection'
-import { filler } from './syntheticParts'
+import { filler, backTranslate } from './syntheticParts'
 
 const protein = (name: string) => COUNTER_SELECTION_MARKERS.find((m) => m.name === name)!.protein
-/** Back-translate with the first or the last synonymous codon: two different spellings of one protein. */
-const backTranslate = (p: string, pick: 'first' | 'last'): string =>
-  [...p].map((aa) => synonymousCodons(aa)[pick === 'first' ? 0 : synonymousCodons(aa).length - 1]).join('')
 
 describe('counter-selection markers', () => {
   it('carries the two reference proteins at their known lengths', () => {

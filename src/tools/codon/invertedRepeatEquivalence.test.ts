@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest'
 import { invertedRepeatConstraint, type Violation } from './constraints'
 import { revComp } from '../../util/dna'
+import { basesFrom } from '../cloning/cloningTestSequences'
 
 /** The pre-optimization implementation, verbatim, as the oracle. */
 function naiveInvertedRepeats(dna: string, minStem = 10, maxLoop = 50): Violation[] {
@@ -35,7 +36,6 @@ function naiveInvertedRepeats(dna: string, minStem = 10, maxLoop = 50): Violatio
 }
 
 const rng = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
-const dna = (n: number, r: () => number) => Array.from({ length: n }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
 const rc = (s: string) => revComp(s)
 
 describe('indexed inverted-repeat constraint == the naive one', () => {
@@ -46,22 +46,22 @@ describe('indexed inverted-repeat constraint == the naive one', () => {
 
   it('random sequences of many lengths', () => {
     const r = rng(1)
-    for (const n of [0, 1, 9, 10, 11, 20, 40, 100, 500, 1500]) check(dna(n, r))
+    for (const n of [0, 1, 9, 10, 11, 20, 40, 100, 500, 1500]) check(basesFrom(n, r))
   })
 
   it('a planted hairpin is found identically (and the loop length matches)', () => {
     const r = rng(2)
-    const stem = dna(10, r)
+    const stem = basesFrom(10, r)
     for (const loop of [0, 1, 25, 50, 51]) {
-      const seq = dna(30, r) + stem + dna(loop, r) + rc(stem) + dna(30, r)
+      const seq = basesFrom(30, r) + stem + basesFrom(loop, r) + rc(stem) + basesFrom(30, r)
       check(seq)
     }
   })
 
   it('OVERLAPPING hairpins — several stems share partners', () => {
     const r = rng(3)
-    const stem = dna(12, r)
-    check(dna(20, r) + stem + dna(5, r) + rc(stem) + dna(5, r) + stem + dna(5, r) + rc(stem) + dna(20, r))
+    const stem = basesFrom(12, r)
+    check(basesFrom(20, r) + stem + basesFrom(5, r) + rc(stem) + basesFrom(5, r) + stem + basesFrom(5, r) + rc(stem) + basesFrom(20, r))
   })
 
   it('repetitive sequence (the worst case for the k-mer index: huge position lists)', () => {
@@ -73,21 +73,21 @@ describe('indexed inverted-repeat constraint == the naive one', () => {
   it('a palindrome, where a stem can be its own reverse complement', () => {
     const r = rng(4)
     const pal = 'GAATTCGAATTC'
-    check(dna(20, r) + pal + dna(20, r))
+    check(basesFrom(20, r) + pal + basesFrom(20, r))
     check(pal + pal + pal)
   })
 
   it('non-default minStem / maxLoop', () => {
     const r = rng(5)
-    const seq = dna(400, r)
+    const seq = basesFrom(400, r)
     for (const [stem, loop] of [[6, 10], [8, 0], [15, 100], [4, 200]] as const) check(seq, stem, loop)
   })
 
   it('reports EVERY hairpin, not just the first (the removed `break` would have hidden this)', () => {
     const r = rng(6)
-    const s1 = dna(10, r)
-    const s2 = dna(10, r)
-    const seq = s1 + dna(5, r) + rc(s1) + dna(40, r) + s2 + dna(5, r) + rc(s2)
+    const s1 = basesFrom(10, r)
+    const s2 = basesFrom(10, r)
+    const seq = s1 + basesFrom(5, r) + rc(s1) + basesFrom(40, r) + s2 + basesFrom(5, r) + rc(s2)
     const fast = invertedRepeatConstraint().violations(seq)
     expect(fast.length).toBeGreaterThan(1)
     expect(fast).toEqual(naiveInvertedRepeats(seq))

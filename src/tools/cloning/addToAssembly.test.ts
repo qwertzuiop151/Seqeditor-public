@@ -8,6 +8,7 @@ vi.mock('../../ove/selectors', () => ({
 
 import { addRangeToAssembly } from './addToAssembly'
 import { OPEN_CUSTOM_CLONING_EVENT, addAssemblyPart, getAssemblyParts, resetAssemblyPartsCache } from './assemblyParts'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 describe('Add to assembly', () => {
   const store = new Map<string, string>()
@@ -15,7 +16,7 @@ describe('Add to assembly', () => {
   beforeEach(() => {
     store.clear()
     sent = []
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) })
+    vi.stubGlobal('localStorage', memoryStorage(store))
     vi.stubGlobal('window', { dispatchEvent: (e: Event) => void sent.push(e.type), toastr: { success: () => undefined, warning: () => undefined } })
     resetAssemblyPartsCache()
   })

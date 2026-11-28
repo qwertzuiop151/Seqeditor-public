@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { designGibsonTube } from './gibsonPlan'
 import { buildPlanFromTubes, type GibsonTube } from './planTubes'
 import { partTpl, prepareParts } from './prepareParts'
-import { ALL_SITES, plant, randomDna } from './cloningTestSequences'
+import { plant, partsOfLength } from './cloningTestSequences'
 import { DEFAULT_RULES, type CloningPart } from './cloningTypes'
 
-const part = (id: string, seed: number): CloningPart => ({ id, name: id, sequence: randomDna(500, seed, ALL_SITES) })
+const part = partsOfLength(500)
 const plain = [part('P1', 1), part('P2', 2), part('P3', 3)]
 
 /** The one-reaction Gibson design of the parts with every overlap taken as unique, and the plan the simulation makes of it. */

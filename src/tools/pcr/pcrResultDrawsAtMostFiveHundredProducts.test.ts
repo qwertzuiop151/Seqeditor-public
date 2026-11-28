@@ -7,23 +7,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { inSilicoPcr, type Amplicon, type PcrResult } from './inSilicoPcr'
 import { MAX_PRODUCTS_DRAWN, productsDrawn } from './pcrWorkbench'
 import PcrResultPanel from './PcrResultPanel'
-
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-const comp = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A'] ?? 'N').join('')
+import { mulberry32 } from '../codon/rng'
+import { basesFrom, rc } from '../cloning/cloningTestSequences'
 
 /** 400 primers that all bind an 8.7 kb circle: half forward, half reverse, each 22 nt cut from a distinct place. */
 function fourHundredBindingPrimers() {
-  const rnd = mulberry(99)
-  const T = Array.from({ length: 8700 }, () => 'ACGT'[Math.floor(rnd() * 4)]).join('')
+  const rnd = mulberry32(99)
+  const T = basesFrom(8700, rnd)
   const used = new Set<number>()
   const primers = []
   for (let i = 0; i < 400; i++) {
@@ -31,7 +21,7 @@ function fourHundredBindingPrimers() {
     do p = Math.floor(rnd() * (T.length - 30)) + 5
     while (used.has(p) || [...Array(25).keys()].some((d) => used.has(p + d - 12)))
     used.add(p)
-    primers.push(i % 2 === 0 ? { name: `oF${i}`, sequence: T.slice(p, p + 22) } : { name: `oR${i}`, sequence: comp(T.slice(p, p + 22)) })
+    primers.push(i % 2 === 0 ? { name: `oF${i}`, sequence: T.slice(p, p + 22) } : { name: `oR${i}`, sequence: rc(T.slice(p, p + 22)) })
   }
   return { T, primers }
 }

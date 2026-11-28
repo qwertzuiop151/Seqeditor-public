@@ -10,7 +10,7 @@ import { bindingLengths } from './cloningViewModel'
 import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { isFailure, type CloningPart } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, part } from './cloningTestSequences'
 
 const root = resolve(__dirname, '../../..')
 const selection = readFileSync(resolve(root, 'src/enzymes/SelectionSequenceView.tsx'), 'utf8')
@@ -21,7 +21,7 @@ describe('the gap of a junction line is blank, nowhere else', () => {
   })
 
   it('the gap is made of N in the data, between the two ends and nowhere else, so no enzyme can cut across it', () => {
-    const parts: CloningPart[] = [900, 700, 800].map((len, i) => ({ id: 'P' + i, name: 'P' + i, sequence: randomDna(len, 3 + i, ALL_SITES) }))
+    const parts: CloningPart[] = [900, 700, 800].map((len, i) => part('P' + i, len, 3 + i))
     const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { enzymes: ['SapI'] } })
     if (isFailure(plan)) throw new Error(plan.reason)
     const binding = bindingLengths(plan, planTemplates(plan, parts))

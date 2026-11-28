@@ -5,26 +5,14 @@ import type { SearchRecord } from '../../search/librarySearch'
 import { assemblyState } from './assemblyState'
 import { fitsBeside, fragmentMatcher, fragmentsThatFit, fragmentsBetween, indexFragments, partOf, recordId, recordName, siteFree, withoutEmptyVectors, type IndexedFragment } from './fragmentIndex'
 import { COUNTER_SELECTION_MARKERS } from './counterSelection'
-import { synonymousCodons } from '../codon/geneticCode'
 import { GREENGATE_SYSTEM, cleanOverhang, normalizeSystem, overhangLabel } from './overhangSystems'
-import { BSAI, OH, dest, entry, filler } from './syntheticParts'
+import { BSAI, OH, dest, entry, filler, fragmentOf, recordOfPart, backTranslate } from './syntheticParts'
 import { productFileName, type SourceFeature, type SourcePart } from './assemble'
 
 const gfp: SourceFeature = { name: 'GFP', type: 'CDS', start: 300 + 6 + 1 + 4 + 20, end: 300 + 6 + 1 + 4 + 60, strand: 1, qualifiers: { product: ['green fluorescent protein'] } }
 
 function record(part: SourcePart, i: number): SearchRecord {
-  return {
-    folderIdx: 0,
-    folderName: 'kit',
-    rel: `${part.name}.gb`,
-    displayName: `${part.name}.gb`,
-    comments: [],
-    circular: part.circular,
-    length: part.sequence.length,
-    sequence: part.sequence,
-    features: part.features.map((f) => ({ ...f })),
-    name: String(i),
-  }
+  return recordOfPart(part, { name: String(i) })
 }
 
 // a small kit: promoter A>B, N-tag B>C (carries a GFP), terminator C>D, destination A..D
@@ -76,7 +64,7 @@ describe('what the list shows', () => {
 
 describe('empty vectors', () => {
   it('a slot that holds ccdB is flagged and left out of the list; a module of the same overhangs is not', () => {
-    const ccdb = [...COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!.protein].map((aa) => synonymousCodons(aa)[0]).join('')
+    const ccdb = backTranslate(COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!.protein)
     const empty = entry('pEmpty', OH.B, ccdb, OH.C, 90)
     const all = siteFree(indexFragments([...kit, empty].map(record), BSAI))
     expect(all.filter((f) => f.marker).map((f) => `${f.partName}:${f.marker}`)).toEqual(['pEmpty:ccdB'])
@@ -112,17 +100,8 @@ describe('the search field', () => {
 })
 
 describe('the search field: "+" between features', () => {
-  const frag = (name: string, annotations: string[], left = OH.A, right = OH.B): IndexedFragment => ({
-    partId: name,
-    partName: name,
-    left,
-    right,
-    length: 100,
-    siteCount: 0,
-    contains: [],
-    haystack: [name, ...annotations].join('\n').toLowerCase(),
-    annotations: annotations.map((a) => a.toLowerCase()),
-  })
+  const frag = (name: string, annotations: string[], left = OH.A, right = OH.B): IndexedFragment =>
+    fragmentOf({ partId: name, partName: name, left, right, length: 100, haystack: [name, ...annotations].join('\n').toLowerCase(), annotations: annotations.map((a) => a.toLowerCase()) })
   const both = frag('pBoth', ['GFP\nCDS', 'NOS terminator\nterminator'])
   const gfpOnly = frag('pGfp', ['GFP\nCDS', 'T7 promoter\npromoter'])
   const one = frag('pOne', ['GFP NOS fusion\nCDS'])
@@ -298,7 +277,7 @@ describe('what still fits beside the chosen parts', () => {
   })
 
   it('does not hide a neighbour whose overhang is the reverse complement of a chosen one (GreenGate 2.0 pairs GCAG and CTGC)', () => {
-    const frag = (left: string, right: string): IndexedFragment => ({ partId: 'p', partName: 'p', left, right, length: 50, siteCount: 0, contains: [], haystack: '', annotations: [] })
+    const frag = (left: string, right: string): IndexedFragment => fragmentOf({ left, right })
     const used = [{ partId: 'c3', left: 'TTCG', right: 'GCAG' }]
     expect(fitsBeside(frag('CTGC', 'CCAT'), used)).toBe(true) // E1 beside C3
     expect(fitsBeside(frag('CTGC', 'CGAA'), used)).toBe(false) // the same slot read the other way round
@@ -322,7 +301,7 @@ describe('a single chain keeps its continuations beside the closing gap', () => 
 
 describe('an empty vector is a container, not a competing part', () => {
   it('its slot occupies nothing and its row stays listed, while a module for the same slot is still hidden', () => {
-    const ccdb = [...COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!.protein].map((aa) => synonymousCodons(aa)[0]).join('')
+    const ccdb = backTranslate(COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!.protein)
     const vec = entry('pVec', OH.A, ccdb, OH.H, 71)                      // slot A to H holding ccdB
     const mod = entry('pMod', OH.A, filler(90, 72), OH.B, 72)            // a module A to B
     const mod2 = entry('pMod2', OH.A, filler(90, 73), OH.B, 73)          // another module for the same slot

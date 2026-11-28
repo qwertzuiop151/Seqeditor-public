@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { findExistingOligos } from './existingOligos'
 import { fixedAnnealing } from './primerDesign'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part as other } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'
 import { revComp } from '../../util/dna'
 
@@ -46,12 +46,13 @@ describe('a reverse oligo on the backbone of a circle that leaves 40 bases out',
   })
 
   it('the plan takes the lab\'s oligo as the outer primer of the arc that ends with the backbone, wherever it ends in the gap', () => {
-    const other = (name: string, len: number, seed: number) => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
     for (const intoGap of [0, 22, 39]) {
       const parts = [{ ...part, fixedReverse: oligoEndingInTheGap(intoGap), fixedReverseName: 'oRev' }, other('I1', 400, 1011), other('I2', 500, 1012)]
-      const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'two-step', groups: [[2, 0], [1]], enzymes: ['BsaI', 'SapI', 'AarI'] } })
+      // the first way the search cuts three parts is the arc (I2 + Backbone) and the single part I1: the backbone ends the arc, so its reverse oligo is the outer primer of that reaction
+      const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'two-step', enzymes: ['BsaI', 'SapI', 'AarI'] } })
       expect(isFailure(plan) ? plan.reason : '').toBe('')
       if (isFailure(plan)) continue
+      expect(plan.amplicons.map((a) => a.name), `${intoGap} bases into the gap`).toContain('I2 + Backbone')
       expect(plan.primers.some((p) => p.existing && p.name === 'oRev'), `${intoGap} bases into the gap`).toBe(true)
     }
   })

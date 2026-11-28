@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { revComp } from '../../util/dna'
 import { GOLDEN_GATE_SYSTEM, GREENGATE_SYSTEM, getSelectedSystemId, overhangLabel, overhangOrder, setSelectedSystemId } from './overhangSystems'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 describe('the name of an overhang in the window', () => {
   it('is the name of the system for GreenGate, "(rc)" after it for the reverse complement, the bases where the system does not have it', () => {
@@ -35,11 +36,7 @@ describe('the system the window starts with', () => {
   const store = new Map<string, string>()
   beforeEach(() => {
     store.clear()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-      removeItem: (k: string) => void store.delete(k),
-    })
+    vi.stubGlobal('localStorage', memoryStorage(store))
   })
   afterEach(() => vi.unstubAllGlobals())
 

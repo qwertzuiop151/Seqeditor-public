@@ -4,7 +4,6 @@
 import { describe, expect, it } from 'vitest'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { planCloning } from './planCloning'
-import { planHybrid } from './hybridPlan'
 import { isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
 import { isClean } from './planPreference'
 
@@ -52,12 +51,5 @@ describe('a hybrid plan with an overhang chosen after a part', () => {
     const plan = planCloning(parts, { chemistry: 'hybrid', hybrid: { enzymes, overhangs: { 0: 'CCCC' } } })
     expect(isFailure(plan)).toBe(true)
     if (isFailure(plan)) expect(plan.reason + ' ' + plan.details.join(' ')).toMatch(/CCCC/)
-  })
-
-  it('takes no overhang from a plan given explicit arcs: it returns that plan and lets the caller see that the choice is not kept', () => {
-    // arcs (P1 + P2 + P3) | (P4 + P0): the junction after P0 lies between two arcs, joined by an overlap
-    const plan = planHybrid(parts, { enzymes, groups: [[1, 2, 3], [4, 0]], overhangs: { 0: pin! } })
-    expect(isFailure(plan)).toBe(false)
-    if (!isFailure(plan)) expect(junctionAfter(plan, 0)?.kind).toBe('overlap')
   })
 })

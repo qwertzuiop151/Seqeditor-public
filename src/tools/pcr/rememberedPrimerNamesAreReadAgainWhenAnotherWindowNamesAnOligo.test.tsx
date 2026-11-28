@@ -2,20 +2,18 @@
 // (side finding of the review of pcr2-10). The names are ONE store (cloning/primerNames.ts) and a window that shows them subscribes to it (pcr/useRememberedPrimerNames.ts, React's
 // useSyncExternalStore on the text of the store, a primitive). The real hook is mounted with react-dom on the DOM stand-in (workspace/headlessDomForComponentTests.ts, imported first).
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { primerNamesSnapshot, subscribePrimerNames, withPrimerName } from '../cloning/primerNames'
 import { useRememberedPrimerNames } from './useRememberedPrimerNames'
+import { memoryStorage } from '../../enzymes/localStorageMock'
+import { pageText } from '../../workspace/headlessDomNodesForComponentTests'
 
 const seq = (s: string) => s.repeat(2).slice(0, 22)
 const X = seq('ACGTTGCA')
 const Y = seq('GGATCCAT')
 const Z = seq('TTAGGCCA')
-const dom = shim as { document: { body: { textContent: string } } }
-const shown = () => dom.document.body.textContent
 
 let renders = 0
 function Names() {
@@ -26,12 +24,7 @@ function Names() {
 
 beforeEach(() => {
   renders = 0
-  const store = new Map<string, string>()
-  vi.stubGlobal('localStorage', {
-    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k: string, v: string) => void store.set(k, String(v)),
-    removeItem: (k: string) => void store.delete(k),
-  })
+  vi.stubGlobal('localStorage', memoryStorage())
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -39,21 +32,21 @@ describe('a window that shows the remembered primer names', () => {
   it('shows a name that another window gave after it opened, and one that was cleared there goes', async () => {
     withPrimerName({}, X, 'oDC300')
     const m = await mount(<Names />)
-    expect(shown()).toBe('oDC300')
+    expect(pageText()).toBe('oDC300')
     await settled(() => void withPrimerName({}, Y, 'oDC301')) // Custom cloning names an oligo
-    expect(shown()).toBe('oDC300 | oDC301')
+    expect(pageText()).toBe('oDC300 | oDC301')
     await settled(() => void withPrimerName({}, Z, 'oDC302'))
-    expect(shown()).toBe('oDC300 | oDC301 | oDC302')
+    expect(pageText()).toBe('oDC300 | oDC301 | oDC302')
     await settled(() => void withPrimerName({}, X, '')) // and clears the first
-    expect(shown()).toBe('oDC301 | oDC302')
+    expect(pageText()).toBe('oDC301 | oDC302')
     await m.unmount()
   })
 
   it('shows a name it wrote itself the same way: the store is the one place a name lives', async () => {
     const m = await mount(<Names />)
-    expect(shown()).toBe('')
+    expect(pageText()).toBe('')
     await settled(() => void withPrimerName({}, X, ' oDC310 '))
-    expect(shown()).toBe('oDC310')
+    expect(pageText()).toBe('oDC310')
     await m.unmount()
   })
 
@@ -65,7 +58,7 @@ describe('a window that shows the remembered primer names', () => {
     expect(renders).toBe(before)
     await settled(() => void withPrimerName({}, X, 'oDC301'))
     expect(renders).toBeGreaterThan(before)
-    expect(shown()).toBe('oDC301')
+    expect(pageText()).toBe('oDC301')
     await m.unmount()
   })
 })

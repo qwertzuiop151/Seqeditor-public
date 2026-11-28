@@ -6,6 +6,7 @@ import { maxCai } from './strategies'
 import { builtinTable } from './codonTables'
 import { optimizeSequence } from './pipeline'
 import { defaultConstraintSet, invertedRepeatConstraint, localGcConstraint } from './constraints'
+import { rc } from '../cloning/cloningTestSequences'
 
 describe('geneticCode', () => {
   it('translates standard codons', () => {
@@ -91,8 +92,6 @@ describe('pipeline', () => {
 })
 
 describe('synthesizability constraints (GeneArt-style screen)', () => {
-  const rc = (s: string) => s.split('').reverse().map((b) => ({ A: 'T', T: 'A', G: 'C', C: 'G' }[b] ?? b)).join('')
-
   it('inverted-repeat: detects a stem-loop (stem + its reverse-complement within the loop window)', () => {
     const stem = 'GGGGATCCAA'
     const seq = 'ATG' + stem + 'ACGTACGT' + rc(stem) + 'ACGTACGT' // stem ... 8-nt loop ... revcomp(stem)

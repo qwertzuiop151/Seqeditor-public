@@ -8,27 +8,12 @@ import { describe, expect, it } from 'vitest'
 import { findRegionPrimerPairs, pairPrimers, simulatePair } from './primersForRegion'
 import { inSilicoPcr } from './inSilicoPcr'
 import { pairSearchOptions, primersOfPair } from './pcrWorkbench'
-
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-const randomDna = (len: number, seed: number): string => {
-  const r = mulberry(seed)
-  return Array.from({ length: len }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
-}
-const comp = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A'] ?? 'N').join('')
+import { dna, rc } from '../cloning/cloningTestSequences'
 
 describe('a suggested pair of ONE oligo', () => {
   // a 3000 bp circle with an inverted repeat X (500..699) ... rc(X) (1500..1699); the oligo O = X[175..200) binds forward in X and, as a reverse primer, in rc(X)
-  const X = randomDna(200, 21)
-  const T = randomDna(500, 22) + X + randomDna(800, 23) + comp(X) + randomDna(1300, 24)
+  const X = dna(200, 21)
+  const T = dna(500, 22) + X + dna(800, 23) + rc(X) + dna(1300, 24)
   const O = X.slice(175, 200)
   const pair = findRegionPrimerPairs(T, true, [{ name: 'oIR', sequence: O }], { start: 900, end: 1000 }, { mode: 'full', maxProduct: 10000 }).pairs[0]
 
@@ -56,7 +41,7 @@ describe('a suggested pair of ONE oligo', () => {
 
   it('a pair of two different oligos is as it was: two primers, 2 sites, one product', () => {
     const f = { name: 'oF', sequence: T.slice(1000, 1025) }
-    const r = { name: 'oR', sequence: comp(T.slice(2000, 2025)) }
+    const r = { name: 'oR', sequence: rc(T.slice(2000, 2025)) }
     const two = findRegionPrimerPairs(T, true, [f, r], { start: 1200, end: 1300 }, { mode: 'full', maxProduct: 10000 }).pairs[0]
     expect(primersOfPair(two)).toEqual([f, r])
     const sim = simulatePair(T, true, two, 12)
@@ -65,21 +50,21 @@ describe('a suggested pair of ONE oligo', () => {
 
   it('two oligos of one NAME over two sequences stay two primers, the reverse one marked', () => {
     const f = { name: 'oDC205', sequence: T.slice(1000, 1025) }
-    const r = { name: 'oDC205', sequence: comp(T.slice(2000, 2025)) }
+    const r = { name: 'oDC205', sequence: rc(T.slice(2000, 2025)) }
     const two = findRegionPrimerPairs(T, true, [f, r], { start: 1200, end: 1300 }, { mode: 'full', maxProduct: 10000 }).pairs[0]
     expect(primersOfPair(two).map((p) => p.name)).toEqual(['oDC205', 'oDC205 (reverse)'])
   })
 })
 
 describe('the 3\' match of the header drives the list of pairs', () => {
-  const T = randomDna(3000, 11)
+  const T = dna(3000, 11)
   const region = { start: 700, end: 900 }
   const differentFrom = (b: string) => 'ACGT'.split('').find((x) => x !== b)!
   // a primer with a 12-nt 5' tail whose last base does NOT pair with the template, so the matching 3' stretch is exactly `anneal` nt long
   const tailFwd = 'GGATCCGGATC' + differentFrom(T[499])
-  const tailRev = 'CTCGAGCTCGA' + differentFrom(comp(T[1416]))
+  const tailRev = 'CTCGAGCTCGA' + differentFrom(rc(T[1416]))
   const mkFwd = (anneal: number) => ({ name: `oF${anneal}`, sequence: tailFwd + T.slice(500, 500 + anneal) })
-  const mkRev = (anneal: number) => ({ name: `oR${anneal}`, sequence: tailRev + comp(T.slice(1416 - anneal, 1416)) })
+  const mkRev = (anneal: number) => ({ name: `oR${anneal}`, sequence: tailRev + rc(T.slice(1416 - anneal, 1416)) })
 
   it('a pair is listed at k exactly when its own check at k finds its product (anneal 12..17 against every k of the header, 10..20)', () => {
     for (const anneal of [12, 13, 14, 15, 16, 17]) {
@@ -101,7 +86,7 @@ describe('the 3\' match of the header drives the list of pairs', () => {
 
   it('"Full length only" does not depend on k: the whole oligo has to bind', () => {
     const f = { name: 'oFull', sequence: T.slice(500, 524) }
-    const r = { name: 'oRFull', sequence: comp(T.slice(1392, 1416)) }
+    const r = { name: 'oRFull', sequence: rc(T.slice(1392, 1416)) }
     for (const k of [10, 15, 20]) expect(findRegionPrimerPairs(T, true, [f, r], region, pairSearchOptions(k, 'full', 10000)).pairs).toHaveLength(1)
   })
 })

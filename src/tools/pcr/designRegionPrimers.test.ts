@@ -12,19 +12,7 @@ import type { Oligo } from '../../io/oligoMatch'
 import type { StoredOligoTable } from '../../io/oligoTableStore'
 import type { OligoTableWrite } from '../../io/oligoTableWriteNative'
 import { addNewOligosToList, numberNewOligos } from '../cloning/oligoListActions'
-
-/** A pseudo-random construct (mulberry32: no short period, so a long construct has no repeats of its own; an LCG's low bits repeat after 2^18 bases or less). */
-function randomBases(n: number, seed: number): string {
-  let a = seed | 0
-  let s = ''
-  for (let i = 0; i < n; i++) {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    s += 'ACGT'[((t ^ (t >>> 14)) >>> 0) % 4]
-  }
-  return s
-}
+import { dnaFromLowBits } from '../cloning/cloningTestSequences'
 
 /** The region's bases (0-based inclusive; start > end spans the origin of a circle). */
 const regionBases = (seq: string, start: number, end: number): string => (start <= end ? seq.slice(start, end + 1) : seq.slice(start) + seq.slice(0, end + 1))
@@ -42,7 +30,7 @@ function occurrences(seq: string, circular: boolean, probe: string): number {
 
 describe('new primers for a selected region', () => {
   it('forward is the start of the region, reverse the reverse complement of its end, product = region', () => {
-    const seq = randomBases(3000, 20261120)
+    const seq = dnaFromLowBits(3000, 20261120)
     const region = { start: 500, end: 900 }
     const d = designRegionPrimers(seq, true, region)
     expect(d.ok).toBe(true)
@@ -56,7 +44,7 @@ describe('new primers for a selected region', () => {
   })
 
   it("the 3' end of each primer occurs once on the whole construct, both strands", () => {
-    const seq = randomBases(3000, 424242)
+    const seq = dnaFromLowBits(3000, 424242)
     const d = designRegionPrimers(seq, false, { start: 100, end: 700 })
     expect(d.ok).toBe(true)
     if (!d.ok) return
@@ -64,7 +52,7 @@ describe('new primers for a selected region', () => {
   })
 
   it("a construct above the length where the uniqueness of a 3' end is counted from a k-mer table gives the same kind of answer", () => {
-    const seq = randomBases(60000, 31337) // 60 kb: past KMER_TABLE_FROM (20 kb) of cloning/pcrSim.ts
+    const seq = dnaFromLowBits(60000, 31337) // 60 kb: past KMER_TABLE_FROM (20 kb) of cloning/pcrSim.ts
     const region = { start: 20000, end: 21500 }
     const d = designRegionPrimers(seq, true, region)
     expect(d.ok).toBe(true)
@@ -74,7 +62,7 @@ describe('new primers for a selected region', () => {
   })
 
   it('a region across the origin of a circle is one stretch of the size it has', () => {
-    const seq = randomBases(2000, 7)
+    const seq = dnaFromLowBits(2000, 7)
     const region = { start: 1900, end: 150 }
     const d = designRegionPrimers(seq, true, region)
     expect(d.ok).toBe(true)
@@ -87,7 +75,7 @@ describe('new primers for a selected region', () => {
   })
 
   it('a selection too short for two primers is refused with the sizes', () => {
-    const seq = randomBases(1000, 11)
+    const seq = dnaFromLowBits(1000, 11)
     const d = designRegionPrimers(seq, false, { start: 10, end: 30 })
     expect(d.ok).toBe(false)
     if (d.ok) return
@@ -99,7 +87,7 @@ describe('new primers for a selected region', () => {
   })
 
   it('a selection across the origin of a LINEAR construct is refused, outside the construct too', () => {
-    const seq = randomBases(1000, 13)
+    const seq = dnaFromLowBits(1000, 13)
     const across = designRegionPrimers(seq, false, { start: 800, end: 100 })
     expect(across.ok).toBe(false)
     if (!across.ok) expect(across.reason).toMatch(/linear/i)
@@ -108,7 +96,7 @@ describe('new primers for a selected region', () => {
   })
 
   it('reuses an oligo of the tables that already is the edge primer, under its own name; a longer one at the edge is reused too', () => {
-    const seq = randomBases(3000, 20261120)
+    const seq = dnaFromLowBits(3000, 20261120)
     const region = { start: 500, end: 900 }
     const bare = designRegionPrimers(seq, true, region)
     expect(bare.ok).toBe(true)
@@ -139,7 +127,7 @@ describe('new primers for a selected region', () => {
     let checked = 0
     for (let i = 0; i < 60; i++) {
       const n = 1500 + (i % 5) * 700
-      const seq = randomBases(n, 1000 + i)
+      const seq = dnaFromLowBits(n, 1000 + i)
       const circular = i % 3 !== 0
       const len = 60 + ((i * 37) % 500)
       const start = (i * 211) % n
@@ -168,7 +156,7 @@ describe('new primers for a selected region', () => {
 
   it('the two primers never overlap: in a short selection the second takes only the room the first leaves (the PCR makes no product from crossed 3\' ends)', () => {
     // 1500 nt construct 1000, selection 0..59: designed independently the two primers were 25 + 37 nt = 62 > 60 and inSilicoPcr found no product
-    const seq = randomBases(1500, 1000)
+    const seq = dnaFromLowBits(1500, 1000)
     const d = designRegionPrimers(seq, false, { start: 0, end: 59 })
     expect(d.ok).toBe(true)
     if (!d.ok) return
@@ -183,7 +171,7 @@ describe('new primers for a selected region', () => {
 
   it('names the rule when an end cannot be designed at all, not the overlap (a construct whose every 3\' end repeats)', () => {
     // 2 x the same 300 nt: no 3' end of the selection is unique on the construct
-    const unit = randomBases(300, 99)
+    const unit = dnaFromLowBits(300, 99)
     const d = designRegionPrimers(unit + unit, false, { start: 0, end: 299 })
     expect(d.ok).toBe(false)
     if (d.ok) return
@@ -193,7 +181,7 @@ describe('new primers for a selected region', () => {
 
   it('a primer that cannot meet the G/C rules is labelled with the rule it misses, not refused', () => {
     // an AT-only region of 80 nt inside a random construct: no annealing part carries 10 G/C
-    const flank = randomBases(400, 5)
+    const flank = dnaFromLowBits(400, 5)
     const at = 'ATTAATAATTTAATATTAAATTATATAATTAATATATAATTATAAATATTAATTAATAATATTAATATAATTATTAATAAT'.slice(0, 80)
     const seq = flank + at + flank.split('').reverse().join('')
     const d = designRegionPrimers(seq, false, { start: 400, end: 479 })
@@ -213,7 +201,7 @@ describe('the designed primers are named and entered like the oligos of Custom c
     path: 'C:\\lists\\oDC_list.xlsx',
     parse: { oligos: names.map(([name, sequence]) => ({ name, sequence })), skipped: 0, sheetName: 'Sheet1' },
   })
-  const seq = randomBases(3000, 20261120)
+  const seq = dnaFromLowBits(3000, 20261120)
   const region = { start: 500, end: 900 }
 
   it('Number oligos gives the two new primers the next free numbers; Add writes them under those names; the next design finds them in the list', async () => {

@@ -6,11 +6,10 @@
 import { describe, expect, it } from 'vitest'
 import type { SearchRecord } from '../../search/librarySearch'
 import { revComp } from '../../util/dna'
-import { synonymousCodons } from '../codon/geneticCode'
 import type { SourceFeature } from './assemble'
 import { COUNTER_SELECTION_MARKERS } from './counterSelection'
 import { fitsBeside, fragmentKeys, groupMemberNames, indexFragments, overhangsInFolder, recordName, siteFree, slotsCarrying, type FragmentGroup, type IndexedFragment } from './fragmentIndex'
-import { BSAI, OH, entry, filler } from './syntheticParts'
+import { BSAI, OH, entry, filler, searchRecord, backTranslate } from './syntheticParts'
 
 describe('the name of a plasmid', () => {
   const nameOf = (displayName: string) => recordName({ displayName } as SearchRecord)
@@ -56,7 +55,7 @@ describe('what a fragment contains', () => {
   const one = (name: string, at: number): SourceFeature => ({ name, type: 'misc_feature', start: at, end: at, strand: 1, qualifiers: {} })
   const features = [one('inTheLeftOverhang', 310), one('firstBaseOfTheInsert', 311), one('lastBaseOfTheFragment', 370), one('firstBaseBeyondTheFragment', 371)]
   const plasmid = entry('pInsert', OH.A, filler(60, 11), OH.B, 12, BSAI, features)
-  const record: SearchRecord = { folderIdx: 0, folderName: 'kit', rel: 'pInsert.gb', displayName: 'pInsert.gb', comments: [], circular: true, length: plasmid.sequence.length, sequence: plasmid.sequence, features: features.map((f) => ({ ...f })), name: 'pInsert' }
+  const record: SearchRecord = searchRecord('pInsert.gb', plasmid.sequence, { features: features.map((f) => ({ ...f })), name: 'pInsert' })
   const [insert] = siteFree(indexFragments([record], BSAI))
 
   it('is the arrangement that was built (control): the fragment from the left cut at 307 holds the overhang and the insert', () => {
@@ -84,7 +83,7 @@ describe('the overhangs found in a folder', () => {
   const base = entry('pThree', OH.A, filler(120, 41), OH.B, 42)
   const THIRD = 'TTCG'
   const sequence = base.sequence.slice(0, base.sequence.length - 300) + filler(100, 43) + 'GGTCTC' + 'T' + THIRD + filler(189, 44)
-  const record: SearchRecord = { folderIdx: 0, folderName: 'kit', rel: 'pThree.gb', displayName: 'pThree.gb', comments: [], circular: true, length: sequence.length, sequence, features: [], name: 'pThree' }
+  const record: SearchRecord = searchRecord('pThree.gb', sequence, { name: 'pThree' })
 
   it('are the ends of the fragments without a site, commonest first and by their bases where they are equally common', () => {
     expect(overhangsInFolder([record], BSAI)).toEqual([OH.B, OH.A].sort())
@@ -100,8 +99,8 @@ describe('the overhangs found in a folder', () => {
 
 describe('the slots a placeholder gene would hide', () => {
   const ccdB = COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!
-  const gene = [...ccdB.protein].map((aa) => synonymousCodons(aa)[0]).join('')
-  const recordOf = (name: string, sequence: string): SearchRecord => ({ folderIdx: 0, folderName: 'kit', rel: `${name}.gb`, displayName: `${name}.gb`, comments: [], circular: true, length: sequence.length, sequence, features: [], name })
+  const gene = backTranslate(ccdB.protein)
+  const recordOf = (name: string, sequence: string): SearchRecord => searchRecord(`${name}.gb`, sequence, { name })
   const inSlot = recordOf('pGeneInSlot', entry('pGeneInSlot', OH.A, gene, OH.B, 31).sequence)
   // the same gene in the backbone, which carries the sites: that fragment is no slot of the list
   const inBackbone = recordOf('pGeneInBackbone', gene + entry('pGeneInBackbone', OH.A, filler(120, 32), OH.B, 33).sequence)

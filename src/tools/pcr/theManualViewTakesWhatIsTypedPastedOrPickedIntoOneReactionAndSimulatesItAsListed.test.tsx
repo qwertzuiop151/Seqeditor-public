@@ -3,44 +3,18 @@
 // panel (reactionOfTheManualPcrView.test.ts, mapPrimerMarkBelongsToThePrimerNotToItsName.test.tsx); the search, Enter, "Add all", a typed primer, the cap and what the panel simulates were pinned by the
 // pure rules only, and by the text of two lines of the file. Here the REAL panel is mounted (react-dom on the DOM stand-in, workspace/headlessDomForComponentTests.ts), text is typed into its field and keys
 // are pressed, and what it lists and what its result says are read; the expected values are worked out from where the primers are cut from the template, never from the code under test.
-import { afterEach, describe, expect, it, vi } from 'vitest'
-// React decides at load whether the DOM supports the input event; the stand-in declares none, so it is declared before react-dom loads (typing into the field is driven below)
-await vi.hoisted(async () => {
-  // @ts-expect-error -- a plain .mjs script without a declaration file
-  const stand = (await import('../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs')) as { document: Record<string, unknown> }
-  stand.document.oninput = null
-})
+import { afterEach, describe, expect, it } from 'vitest'
+import '../../workspace/headlessDomDeclaresTheInputEvent'
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { useState, type ReactElement } from 'react'
 import PcrManualPanel from './PcrView'
 import type { PcrPrimer } from './inSilicoPcr'
 import type { ReactionPrimer } from './pcrWorkbench'
+import { dnaFromLowBits, rc } from '../cloning/cloningTestSequences'
+import { dom, everyNode, pageText, rowsOf, typeIntoField, type ShimNode } from '../../workspace/headlessDomNodesForComponentTests'
 
-interface ShimNode {
-  tagName?: string
-  attributes?: Record<string, string>
-  childNodes: ShimNode[]
-  textContent: string
-  value?: string
-  type?: string
-  dispatchEvent(ev: Record<string, unknown>): boolean
-}
-const dom = shim as { document: { body: ShimNode }; fire(target: unknown, type: string, props?: Record<string, unknown>): unknown }
-const everyNode = (n: ShimNode, out: ShimNode[] = []): ShimNode[] => {
-  out.push(n)
-  for (const c of n.childNodes) everyNode(c, out)
-  return out
-}
-const text = () => dom.document.body.textContent
 const field = (): ShimNode => everyNode(dom.document.body).find((n) => n.tagName === 'INPUT')!
-const typeInto = (typed: string) =>
-  settled(() => {
-    field().type = 'text'
-    field().value = typed
-    dom.fire(field(), 'input', {})
-  })
+const typeInto = (typed: string) => typeIntoField(field(), typed)
 const press = (key: string) => settled(() => void dom.fire(field(), 'keydown', { key }))
 /** Paste into the field; resolves to false when the panel took the paste itself (the default action was prevented). */
 async function paste(pasted: string): Promise<boolean> {
@@ -61,13 +35,6 @@ const reaction = () =>
   everyNode(dom.document.body)
     .filter((n) => n.tagName === 'DIV' && n.childNodes.some((c) => c.tagName === 'BUTTON' && c.attributes?.['aria-label']?.startsWith('Remove ')))
     .map((n) => ({ name: n.childNodes[0].textContent, sequence: n.attributes!.title.split('\n')[0], length: n.childNodes[1].textContent }))
-const rowsOf = (first: string): string[][] => {
-  const table = everyNode(dom.document.body).find((n) => n.tagName === 'TABLE' && everyNode(n).find((c) => c.tagName === 'TH')?.textContent === first)
-  if (!table) return []
-  return everyNode(table)
-    .filter((n) => n.tagName === 'TR' && n.childNodes.some((c) => c.tagName === 'TD'))
-    .map((tr) => tr.childNodes.filter((c) => c.tagName === 'TD').map((c) => c.textContent))
-}
 
 const mounted: Array<{ unmount: () => Promise<void> }> = []
 afterEach(async () => {
@@ -75,20 +42,7 @@ afterEach(async () => {
 })
 const show = async (element: ReactElement) => void mounted.push(await mount(element))
 
-function dna(n: number, seed: number): string {
-  let a = seed | 0
-  let s = ''
-  for (let i = 0; i < n; i++) {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), a | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    s += 'ACGT'[((t ^ (t >>> 14)) >>> 0) % 4]
-  }
-  return s
-}
-const rc = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A']).join('')
-
-const T = dna(3000, 7)
+const T = dnaFromLowBits(3000, 7)
 const piece = (at: number) => T.slice(at, at + 24)
 // The oligo tables, the way the lab writes cells: bare, in 5'-...-3' notation, in blocks of ten. Every one of them is 24 bases.
 const ALPHA = piece(100)
@@ -124,7 +78,7 @@ describe('the search under the field', () => {
     await show(<Frame />)
     await typeInto('zzz')
     expect(offered()).toEqual([])
-    expect(text()).toContain('No primer matches “zzz”.')
+    expect(pageText()).toContain('No primer matches “zzz”.')
   })
 
   it('a click on an entry puts the oligo into the reaction and empties the field; the oligo is then left out of the list', async () => {
@@ -146,8 +100,8 @@ describe('the search under the field', () => {
     expect(field().value).toBe('')
     await typeInto('o')
     expect(offered()).toEqual([])
-    expect(text()).toContain('Every primer matching “o” is already in the reaction.')
-    expect(text()).not.toContain('No primer matches')
+    expect(pageText()).toContain('Every primer matching “o” is already in the reaction.')
+    expect(pageText()).not.toContain('No primer matches')
   })
 
   it('Enter takes the first match, and nothing else when there is none', async () => {
@@ -172,7 +126,7 @@ describe('a primer that is typed', () => {
     expect(offered()).toEqual([])
     await typeInto(typed.slice(0, 10))
     expect(offered().map((o) => o.text)).toEqual(['+ Add as primer10 nt'])
-    expect(text()).not.toContain('No primer matches') // the entry is the answer: no second line that says nothing was found
+    expect(pageText()).not.toContain('No primer matches') // the entry is the answer: no second line that says nothing was found
     await typeInto(`${typed.slice(0, 10)} ${typed.slice(10, 20)} ${typed.slice(20)}`) // in blocks of ten
     expect(offered().map((o) => o.text)).toEqual(['+ Add as primer24 nt'])
   })
@@ -198,7 +152,7 @@ describe('a primer that is typed', () => {
   })
 
   it('is refused, with the reason in the tooltip of its entry, when the reaction holds the most it can (400 primers)', async () => {
-    const full = Array.from({ length: 400 }, (_, i) => ({ name: `f${i}`, sequence: dna(24, 5000 + i) }))
+    const full = Array.from({ length: 400 }, (_, i) => ({ name: `f${i}`, sequence: dnaFromLowBits(24, 5000 + i) }))
     await show(<Frame seed={full} />)
     await typeInto(typed)
     const entry = offered()[0]
@@ -211,7 +165,7 @@ describe('a primer that is typed', () => {
   })
 
   it('and so is every oligo the search offers, and "Add all": disabled with the number that would not fit', async () => {
-    const full = Array.from({ length: 400 }, (_, i) => ({ name: `f${i}`, sequence: dna(24, 5000 + i) }))
+    const full = Array.from({ length: 400 }, (_, i) => ({ name: `f${i}`, sequence: dnaFromLowBits(24, 5000 + i) }))
     await show(<Frame seed={full} />)
     await typeInto('o')
     expect(offered().map((o) => [o.text, o.disabled, o.title])).toEqual([
@@ -241,7 +195,7 @@ describe('a block that is pasted', () => {
   })
 
   it('is left to the field when it does not fit under the cap of 400 primers: nothing is added and the paste is not taken over', async () => {
-    const nearlyFull = Array.from({ length: 399 }, (_, i) => ({ name: `f${i}`, sequence: dna(24, 5000 + i) }))
+    const nearlyFull = Array.from({ length: 399 }, (_, i) => ({ name: `f${i}`, sequence: dnaFromLowBits(24, 5000 + i) }))
     await show(<Frame seed={nearlyFull} />)
     const taken = await paste(`>oOne\n${piece(900)}\n>oTwo\n${piece(1100)}\n`)
     expect(taken).toBe(true)
@@ -256,8 +210,8 @@ describe('the PCR on the right', () => {
 
   it('is empty until a primer is in the reaction', async () => {
     await show(<Frame />)
-    expect(text()).not.toContain('Binding sites')
-    expect(text()).not.toContain('Products')
+    expect(pageText()).not.toContain('Binding sites')
+    expect(pageText()).not.toContain('Products')
   })
 
   it('is the PCR of the reaction as it is listed: a primer from the map is completed from the oligo table, so the product is the one of the whole oligo', async () => {

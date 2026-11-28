@@ -3,8 +3,6 @@
 // window shows is read in the order it stands: the line that says what a stretch named after a part is (OWN_BASES_LEGEND) is there once, before the first junction line, where a junction line draws such
 // a stretch, and not at all where none does.
 import { mount } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import JunctionLines from './JunctionLines'
 import { bindingLengths, OWN_BASES_LEGEND } from './cloningViewModel'
@@ -13,16 +11,16 @@ import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { pageText } from '../../workspace/headlessDomNodesForComponentTests'
 
 vi.mock('../../enzymes/EmbeddedSequenceView', () => ({ default: () => null }))
 
-const text = () => (shim as { document: { body: { textContent: string } } }).document.body.textContent
 const occurrences = (haystack: string, needle: string) => haystack.split(needle).length - 1
 
 async function shownFor(plan: CloningPlan, parts: CloningPart[]) {
   const binding = bindingLengths(plan, planTemplates(plan, parts))
   const m = await mount(<JunctionLines plan={plan} binding={binding} onRenamePrimer={() => undefined} />)
-  const shown = text()
+  const shown = pageText()
   await m.unmount()
   return { shown, binding }
 }

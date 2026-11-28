@@ -12,6 +12,7 @@ import { getCutsitesFromSequence } from '@teselagen/sequence-utils'
 import { installLocalStorageMock } from './localStorageMock'
 import { resetCutsiteCache } from '../seqview/cutsiteCacheBridge'
 import { useUniverseCutsitesReadyFor } from './universeCutsites'
+import { basesFrom } from '../tools/cloning/cloningTestSequences'
 
 type Request = { id: number; sequence: string; circular: boolean; enzymes: unknown[] }
 const queue: { worker: { onmessage: ((e: { data: unknown }) => void) | null }; req: Request }[] = []
@@ -36,7 +37,7 @@ async function deliverOne() {
 
 let seed = 5
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
-const randomSeq = (n: number) => Array.from({ length: n }, () => 'ACGT'[Math.floor(rnd() * 4)]).join('')
+const randomSeq = (n: number) => basesFrom(n, rnd)
 
 let ready = false
 function Probe({ items }: { items: { sequence: string; circular: boolean }[] }) {

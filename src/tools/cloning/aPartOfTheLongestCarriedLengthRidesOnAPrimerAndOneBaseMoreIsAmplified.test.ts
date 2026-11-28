@@ -5,10 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
 import { MAX_CARRIED, MAX_VARIANTS, canTakePrimers, carriedVariants, primerObstacles, unprimableButCarriable } from './carryParts'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { randomDna, part } from './cloningTestSequences'
 import { DEFAULT_RULES, isFailure, type CloningPart } from './cloningTypes'
-
-const part = (id: string, len: number, seed: number, gc = 0.5): CloningPart => ({ id, name: id, sequence: randomDna(len, seed, ALL_SITES, gc) })
 
 describe('a part of the longest carried length', () => {
   const where = { 'in the middle': (x: CloningPart) => [part('A', 600, 1), x, part('B', 600, 3), part('C', 600, 4)], 'first in the list': (x: CloningPart) => [x, part('A', 600, 1), part('B', 600, 3), part('C', 600, 4)], 'last in the list': (x: CloningPart) => [part('A', 600, 1), part('B', 600, 3), part('C', 600, 4), x] }

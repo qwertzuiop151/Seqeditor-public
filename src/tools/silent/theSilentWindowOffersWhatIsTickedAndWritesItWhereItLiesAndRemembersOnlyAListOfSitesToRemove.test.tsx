@@ -9,21 +9,16 @@
 //  - a goal switch clears the chosen sites in the window and in what is remembered; what is remembered is the list of sites to REMOVE, under its own key;
 //  - the map keeps the overview of all removable sites after one is picked, and its caption counts what is picked and what else is marked.
 import { vi } from 'vitest'
-// the stand-in's document has no `oninput`, so react-dom would decide at load that the input event is unsupported; it is declared before react-dom loads
-await vi.hoisted(async () => {
-  // @ts-expect-error -- a plain .mjs script without a declaration file
-  const s = await import('../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs')
-  ;(s.document as { oninput?: null }).oninput = null
-})
+import '../../workspace/headlessDomDeclaresTheInputEvent'
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import SilentMutationsView, { type SilentPayload } from './SilentMutationsView'
 import { silentMutationsTool } from './silentTool'
 import { SILENT_MOTIFS_KEY } from '../codon/avoidMotifs'
 import { revComp } from '../../util/dna'
 import type { ToolResultApi } from '../toolTypes'
+import { memoryStorage } from '../../enzymes/localStorageMock'
+import { dom, everyNode, pageText, click, typeIntoField, type ShimNode } from '../../workspace/headlessDomNodesForComponentTests'
 
 // the editor's annotations come from the OVE store, which the node run cannot load: a stand-in answers with the feature object the test sets
 const editor = vi.hoisted(() => ({ features: undefined as Record<string, unknown> | undefined }))
@@ -45,21 +40,6 @@ vi.mock('../../enzymes/SelectionSequenceView', () => ({
 }))
 
 // ---- the DOM of the window ------------------------------------------------------------------------------------------------------------------------------------------------------------
-interface ShimNode {
-  tagName?: string
-  attributes?: Record<string, string>
-  childNodes: ShimNode[]
-  textContent: string
-  checked?: boolean
-  value?: string
-  type?: string
-}
-const dom = shim as { document: { body: ShimNode }; fire(target: unknown, type: string, props?: Record<string, unknown>): unknown }
-const everyNode = (n: ShimNode = dom.document.body, out: ShimNode[] = []): ShimNode[] => {
-  out.push(n)
-  for (const c of n.childNodes) everyNode(c, out)
-  return out
-}
 const buttonStarting = (text: string): ShimNode => {
   const found = everyNode().find((n) => n.tagName === 'BUTTON' && n.textContent.startsWith(text))
   if (!found) throw new Error(`no button "${text}" in: ${dom.document.body.textContent}`)
@@ -67,8 +47,6 @@ const buttonStarting = (text: string): ShimNode => {
 }
 const isOff = (n: ShimNode) => !!n.attributes && 'disabled' in n.attributes
 const checkboxes = () => everyNode().filter((n) => n.tagName === 'INPUT' && n.attributes?.type === 'checkbox')
-const pageText = () => dom.document.body.textContent
-const click = (n: ShimNode) => settled(() => void dom.fire(n, 'click'))
 /** Let the lazy sequence view load, the promises of Apply come back, and what follows render. */
 const flush = async () => {
   for (let i = 0; i < 4; i++) await settled(() => new Promise<void>((r) => setTimeout(r, 2)))
@@ -78,9 +56,7 @@ const chipNames = () => everyNode().filter((n) => n.tagName === 'STRONG').map((n
 /** Type into the picker's field and press its Add button, as the user does. */
 const addSite = async (token: string) => {
   const field = everyNode().find((n) => n.tagName === 'INPUT' && n.attributes?.placeholder === 'Enzyme name or DNA motif')!
-  field.type = 'text' // a browser's input has a type; the stand-in's has none until it is given one, and react-dom reads it
-  field.value = token
-  await settled(() => void dom.fire(field, 'input', {}))
+  await typeIntoField(field, token)
   await click(buttonStarting('Add'))
   await flush()
 }
@@ -98,11 +74,7 @@ beforeEach(() => {
   stored.clear()
   map.props = null
   editor.features = undefined
-  vi.stubGlobal('localStorage', {
-    getItem: (k: string) => stored.get(k) ?? null,
-    setItem: (k: string, v: string) => void stored.set(k, v),
-    removeItem: (k: string) => void stored.delete(k),
-  })
+  vi.stubGlobal('localStorage', memoryStorage(stored))
 })
 afterEach(async () => {
   for (const m of mounted.splice(0)) await m.unmount()

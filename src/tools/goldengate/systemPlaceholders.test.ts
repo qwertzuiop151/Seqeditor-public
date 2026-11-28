@@ -3,21 +3,19 @@
 // system can be edited and reset.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SearchRecord } from '../../search/librarySearch'
-import { synonymousCodons } from '../codon/geneticCode'
 import { revComp } from '../../util/dna'
 import { COUNTER_SELECTION_MARKERS, LACZ_ALPHA_MARKER, cdsNamesIn, counterSelectionIn, markerFromFolder, normalizeMarker, proteinOfCds } from './counterSelection'
 import { indexFragments, overhangsInFolder, siteFree, slotsCarrying, withoutEmptyVectors } from './fragmentIndex'
 import { GOLDEN_GATE_SYSTEM, GREENGATE_SYSTEM, deleteUserSystem, getAllSystems, isEditedBuiltIn, normalizeSystem, placeholdersOf, saveUserSystem } from './overhangSystems'
 import { resolveEnzyme } from './systemEnzyme'
-import { BSAI, OH, SAPI, entry, filler } from './syntheticParts'
+import { BSAI, OH, SAPI, entry, filler, searchRecord, backTranslate } from './syntheticParts'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 // the first 63 residues of a GFP: stands in for "a gene of another kit's empty vectors"
 const GFP_N = 'MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLKFICTTGKLPVPWPTLVTTF'
-const backTranslate = (p: string, pick: 'first' | 'last' = 'first'): string =>
-  [...p].map((aa) => synonymousCodons(aa)[pick === 'first' ? 0 : synonymousCodons(aa).length - 1]).join('')
 
 function recordOf(name: string, sequence: string, features: SearchRecord['features'] = []): SearchRecord {
-  return { folderIdx: 0, folderName: 'kit', rel: `${name}.gb`, displayName: `${name}.gb`, comments: [], circular: true, length: sequence.length, sequence, features }
+  return searchRecord(`${name}.gb`, sequence, { features })
 }
 
 /** A plasmid with one annotated CDS, on the forward or the reverse strand. */
@@ -130,11 +128,7 @@ describe('a shipped system can be edited and reset', () => {
   const store = new Map<string, string>()
   beforeEach(() => {
     store.clear()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-      removeItem: (k: string) => void store.delete(k),
-    })
+    vi.stubGlobal('localStorage', memoryStorage(store))
   })
   afterEach(() => vi.unstubAllGlobals())
 
@@ -176,15 +170,14 @@ describe('the shipped Golden Gate system (common syntax, Patron et al. 2015, Fig
   it('hides the lacZ-alpha slot of an empty MoClo vector, whichever spelling of the gene it carries', () => {
     expect(placeholdersOf(GOLDEN_GATE_SYSTEM).map((m) => m.name)).toEqual(['lacZ alpha'])
     expect(LACZ_ALPHA_MARKER.protein).toHaveLength(78)
-    const pick = (p: string, which: 'first' | 'last') => [...p].map((aa) => synonymousCodons(aa)[which === 'first' ? 0 : synonymousCodons(aa).length - 1]).join('')
     for (const which of ['first', 'last'] as const) {
-      const slot = filler(60, 7) + pick(LACZ_ALPHA_MARKER.protein, which) + filler(60, 8)
+      const slot = filler(60, 7) + backTranslate(LACZ_ALPHA_MARKER.protein, which) + filler(60, 8)
       expect(counterSelectionIn(slot, placeholdersOf(GOLDEN_GATE_SYSTEM))).toEqual(['lacZ alpha'])
       expect(counterSelectionIn(revComp(slot), placeholdersOf(GOLDEN_GATE_SYSTEM))).toEqual(['lacZ alpha'])
     }
     // the lab kit's shorter lacZ-alpha (89 aa) shares the C-terminal windows
     const lab = 'MTMITDSLAVVLQRRDWENPGVTQLNRLAAHPPFASWRNSEEARTDRPSQQLRSLNGEWR'
-    expect(counterSelectionIn(pick(lab, 'first'), placeholdersOf(GOLDEN_GATE_SYSTEM))).toEqual(['lacZ alpha'])
+    expect(counterSelectionIn(backTranslate(lab, 'first'), placeholdersOf(GOLDEN_GATE_SYSTEM))).toEqual(['lacZ alpha'])
   })
 })
 

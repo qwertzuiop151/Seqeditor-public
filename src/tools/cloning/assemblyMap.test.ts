@@ -5,10 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { ASSEMBLY_MAP_SPACER, assemblyMapOfPlan } from './assemblyMap'
 import { planCloning } from './planCloning'
-import { isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { isFailure, type CloningPlan } from './cloningTypes'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 
-const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
 const baseAt = (seq: string, f: { start: number; end: number; strand: 1 | -1 }) => {
   const s = seq.slice(f.start, f.end + 1)
   return f.strand === -1 ? revComp(s) : s
@@ -146,9 +145,10 @@ describe('the annotations of the original plasmids on the assembly map (issue #1
   it('a two-step plan: every product carries them, the arc products too, also an arc across the origin, each on the bases it names', () => {
     // unequal lengths on purpose: with equal ones the construct is a multiple of the arc across the origin and a wrong modulus gives the right answer by chance
     const parts = [800, 700, 650, 900].map((len, i) => part(`P${i}`, len, 70 + i))
-    const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { enzymes: ['BsaI', 'AarI', 'SapI'], stages: 'two-step', groups: [[1, 2], [3, 0]] } })
+    const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { enzymes: ['BsaI', 'AarI', 'SapI'], stages: 'two-step' } })
     if (isFailure(plan)) throw new Error(plan.reason + ' | ' + plan.details.join(' | '))
-    expect(plan.amplicons.some((a) => a.moleculeId.startsWith('arc'))).toBe(true)
+    // the first way the search cuts four parts: the arc (P3 + P0) across the origin of the construct, and (P1 + P2)
+    expect(plan.amplicons.filter((a) => a.moleculeId.startsWith('arc')).map((a) => a.name).sort()).toEqual(['P1 + P2', 'P3 + P0'])
     const give = parts.map((p, i) => ({ id: p.id, annotations: [{ ...note, name: `feat${i}` }] }))
     const map = assemblyMapOfPlan(plan, 'map', give)
     for (const [i, span] of plan.parts.entries()) {

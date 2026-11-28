@@ -1,10 +1,8 @@
 // What the Codon window says of what it reads and what it leaves as it is: the reading frame (a wrong one changes the wrong bases without a word) and the bases at the end that do not
 // form a whole codon (the optimizer carries them through unchanged). Positions below are worked out from where the test puts the CDS, not read from the code under test.
 import { describe, expect, it, vi } from 'vitest'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
-import CodonView, { type CodonPayload } from './CodonView'
 import { codingReadOfSelection, readingFrameLine } from './codingWindow'
+import { payloadOf, render, text } from './codonWindowForTests'
 
 // what the window imports from the editor (the store behind codonTool.tsx) and the enzyme picker of the avoid list pull in the editor's stylesheet, which the node run cannot load; neither has
 // anything to do with the lines tested here
@@ -16,20 +14,6 @@ const flank = 'CCGGTTAACC' // 10 bases
 const START = flank.length
 const END = START + cds.length - 1
 const feature = (start: number, end: number, name = 'x') => ({ f1: { id: 'f1', name, type: 'CDS', start, end, strand: 1 } })
-
-const payloadOf = (sequence: string, selection: { start: number; end: number } | null, features?: Record<string, unknown>): CodonPayload => {
-  const read = selection && features ? codingReadOfSelection(sequence, selection, features) : null
-  return {
-    inputSequence: read ? read.inputSequence : selection ? sequence.slice(selection.start, selection.end + 1) : sequence,
-    docTitle: 'pX',
-    editorName: 'doc-1',
-    selection,
-    seqLen: sequence.length,
-    ...(read ? { coding: read.coding } : {}),
-  }
-}
-const render = (payload: CodonPayload) => renderToStaticMarkup(createElement(CodonView, { payload, api: {} as never }))
-const text = (html: string) => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '')
 
 describe('the reading frame the window states', () => {
   it('is the CDS the selection lies in: feature, range counted from 1, strand and length', () => {

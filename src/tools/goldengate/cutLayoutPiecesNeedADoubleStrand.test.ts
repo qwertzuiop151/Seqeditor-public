@@ -10,11 +10,11 @@ import { cutLayout, cutPointsOf, digestPart, solveRings, type SourcePart } from 
 import { assemblyState } from './assemblyState'
 import { indexFragments, partOf, siteFree } from './fragmentIndex'
 import { GREENGATE_SYSTEM } from './overhangSystems'
-import { BSAI, OH, entry, filler } from './syntheticParts'
+import { BSAI, OH, entry, filler, recordOfPart } from './syntheticParts'
 
 const BBSI = getKnownEnzyme('BbsI')!
 const part = (name: string, sequence: string, circular = true): SourcePart => ({ id: name, name, sequence, circular, features: [] })
-const record = (p: SourcePart): SearchRecord => ({ folderIdx: 0, folderName: 'kit', rel: `${p.name}.gb`, displayName: `${p.name}.gb`, comments: [], circular: p.circular, length: p.sequence.length, sequence: p.sequence, features: [], name: p.name })
+const record = (p: SourcePart): SearchRecord => recordOfPart(p, { features: [] })
 
 // BbsI: the forward site GAAGAC starts at 300 and cuts the top strand at 308 and the bottom strand at 312 (the overhang is bases 308 to 311).
 // The reverse site GTCTTC that starts at `p` cuts the top strand at p - 6 and the bottom strand at p - 2.

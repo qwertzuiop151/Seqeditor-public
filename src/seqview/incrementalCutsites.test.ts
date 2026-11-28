@@ -21,6 +21,8 @@ import {
 import { cutsitesAfterEdit, diffSplice, enzymeKeyOf, SPAN } from './incrementalCutsites'
 import type { CutsiteCache, FullCompute } from './incrementalCutsites'
 import type { CutsitesByName, EnzymeDef } from './cutsiteTypes'
+import { mulberry32 } from '../tools/codon/rng'
+import { basesFrom } from '../tools/cloning/cloningTestSequences'
 
 /** Exactly what OVE's getCutsitesFromSequence does, and it is the oracle. */
 const full: FullCompute = (sequence, circular, enzymes) => {
@@ -32,26 +34,9 @@ const full: FullCompute = (sequence, circular, enzymes) => {
   return out
 }
 
-/** Deterministic, so a failure can be reproduced from the seed alone. */
-function mulberry32(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
 const ENZYMES: EnzymeDef[] = Object.values(defaultEnzymesByName as Record<string, EnzymeDef>)
   .filter((e) => e && e.name && e.site)
   .slice(0, 80)
-
-function randomSeq(rnd: () => number, n: number): string {
-  let s = ''
-  for (let i = 0; i < n; i++) s += 'ACGT'[Math.floor(rnd() * 4)]
-  return s
-}
 
 /** Strip only the ids; everything else must match field for field. */
 function comparable(r: CutsitesByName) {
@@ -88,7 +73,7 @@ describe('a locally recomputed cut-site map equals a fully recomputed one', () =
   for (const circular of [false, true]) {
     it(`over 60 random edits on a ${circular ? 'circular' : 'linear'} construct`, () => {
       const rnd = mulberry32(circular ? 20260830 : 424242)
-      let seq = randomSeq(rnd, 4000)
+      let seq = basesFrom(4000, rnd)
       let cache: CutsiteCache = {
         sequence: seq,
         enzymeKey: enzymeKeyOf(ENZYMES),
@@ -99,7 +84,7 @@ describe('a locally recomputed cut-site map equals a fully recomputed one', () =
       for (let step = 0; step < 60; step++) {
         const at = Math.floor(rnd() * (seq.length - 2 * SPAN - 40)) + SPAN + 10
         const del = Math.floor(rnd() * 20)
-        const ins = randomSeq(rnd, Math.floor(rnd() * 10))
+        const ins = basesFrom(Math.floor(rnd() * 10), rnd)
         const next = seq.slice(0, at) + ins + seq.slice(at + del)
         if (next === seq) continue
 
@@ -120,7 +105,7 @@ describe('a locally recomputed cut-site map equals a fully recomputed one', () =
 
   it('declines when the enzyme set changes, rather than answering from a stale cache', () => {
     const rnd = mulberry32(7)
-    const seq = randomSeq(rnd, 1200)
+    const seq = basesFrom(1200, rnd)
     const cache: CutsiteCache = {
       sequence: seq,
       enzymeKey: enzymeKeyOf(ENZYMES),
@@ -137,7 +122,7 @@ describe('a locally recomputed cut-site map equals a fully recomputed one', () =
 
   it('an unchanged sequence is answered from the cache without recomputing', () => {
     const rnd = mulberry32(11)
-    const seq = randomSeq(rnd, 800)
+    const seq = basesFrom(800, rnd)
     const result = full(seq, false, ENZYMES)
     const got = cutsitesAfterEdit(
       { sequence: seq, enzymeKey: enzymeKeyOf(ENZYMES), circular: false, result },
@@ -153,7 +138,7 @@ describe('a locally recomputed cut-site map equals a fully recomputed one', () =
 
   it('an edit at the origin of a circular construct falls back instead of guessing', () => {
     const rnd = mulberry32(99)
-    const seq = randomSeq(rnd, 2000)
+    const seq = basesFrom(2000, rnd)
     const cache: CutsiteCache = {
       sequence: seq,
       enzymeKey: enzymeKeyOf(ENZYMES),

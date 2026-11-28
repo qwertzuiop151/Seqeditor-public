@@ -4,11 +4,10 @@
 import { describe, expect, it } from 'vitest'
 import { carriedVariants, canTakePrimers, minAmplifiableLength, tooShortToAmplify, unprimableButCarriable } from './carryParts'
 import { planCloning } from './planCloning'
-import { ALL_SITES, SITES, plant, randomDna } from './cloningTestSequences'
+import { ALL_SITES, SITES, plant, randomDna, part } from './cloningTestSequences'
 import { DEFAULT_RULES, isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
 import { revComp } from '../../util/dna'
 
-const part = (id: string, len: number, seed: number, gc = 0.5): CloningPart => ({ id, name: id, sequence: randomDna(len, seed, ALL_SITES, gc) })
 const planOf = (parts: CloningPart[], chemistry: 'typeIIS' | 'gibson' | 'hybrid'): CloningPlan => {
   const plan = planCloning(parts, { chemistry, typeIIS: {}, gibson: {}, hybrid: {} })
   if (isFailure(plan)) throw new Error(`no plan: ${plan.reason} | ${plan.details.join(' ; ')}`)
@@ -145,33 +144,40 @@ describe('a plan with a carried part', () => {
     expect(plan.verification.circleEqualsTarget).toBe(true)
   })
 
-  // An oligo of the lab is used as an outer primer where a part ends an arc of a two-step plan (an end that joins a neighbour inside the arc needs a tailed primer of its own). The RBS rides on the forward primer of the gene.
+  // An oligo of the lab is used as an outer primer where a part ends an arc of a two-step plan (an end that joins a neighbour inside the arc needs a tailed primer of its own).
   const gene = part('gene', 700, 81)
   const geneOligos = { fixedForward: gene.sequence.slice(0, 25), fixedForwardName: 'oGeneF', fixedReverse: revComp(gene.sequence.slice(-25)), fixedReverseName: 'oGeneR' }
-  const twoStep = (groups: number[][]) => ({ chemistry: 'typeIIS' as const, typeIIS: { stages: 'two-step' as const, groups } })
+  const twoStep = { chemistry: 'typeIIS' as const, typeIIS: { stages: 'two-step' as const } }
 
   it('an existing oligo is not used at the end of a part that carries bases (it was not made with them), where it is used at the other ends', () => {
     const vector = part('vector', 1100, 83)
     const vectorReverse = revComp(vector.sequence.slice(-25))
-    const parts: CloningPart[] = [part('promoter', 300, 82), { id: 'rbs', name: 'rbs', sequence: rbs }, { ...gene, ...geneOligos }, { ...vector, fixedReverse: vectorReverse, fixedReverseName: 'oVectorR' }]
-    // the gene (with the RBS) starts the arc rbs + gene, vector: its forward end is an end of the arc, where the lab's oligo would be used if it carried the RBS
-    const plan = planCloning(parts, twoStep([[1, 2, 3], [0]]))
+    // Two short parts side by side carry 75 bases, more than one neighbour may carry (70): linkerA rides on the promoter and linkerB on the gene, in no other way. The vector starts the list, so that
+    // the first way the search cuts the three molecules is the arc (linkerB + gene, vector) and the single molecule (promoter + linkerA): the forward end of the gene, which carries linkerB, is an end of
+    // the arc, where the lab's oligo would be used if it carried nothing.
+    const linkerA = part('linkerA', 35, 84)
+    const linkerB = part('linkerB', 40, 85)
+    const parts: CloningPart[] = [{ ...vector, fixedReverse: vectorReverse, fixedReverseName: 'oVectorR' }, part('promoter', 300, 82), linkerA, linkerB, { ...gene, ...geneOligos }]
+    const plan = planCloning(parts, twoStep)
     expect(isFailure(plan) ? plan.reason + ' | ' + plan.details.join(' | ') : '').toBe('')
     if (isFailure(plan)) return
     expect(plan.verification.circleEqualsTarget).toBe(true)
-    // the forward primer of the gene is a new one with the RBS in its tail, and the lab's forward oligo is not in the plan at all
-    const left = plan.primers.find((x) => x.purpose.startsWith('rbs + gene, left'))!
+    expect(plan.parts.map((s) => (s.members ?? []).map((m) => m.name).join('+'))).toEqual(['vector', 'promoter+linkerA', 'linkerB+gene'])
+    expect(plan.amplicons.map((a) => a.name)).toContain('linkerB + gene + vector')
+    // the forward primer of the gene is a new one with linkerB in its tail, and the lab's forward oligo is not in the plan at all
+    const left = plan.primers.find((x) => x.purpose.startsWith('linkerB + gene, left'))!
     expect(left.existing).toBeUndefined()
-    expect(left.tail.includes(rbs)).toBe(true)
+    expect(left.tail.includes(linkerB.sequence)).toBe(true)
     expect(plan.primers.some((x) => x.name === 'oGeneF')).toBe(false)
     // the end of the vector, which carries nothing, is the only end that uses an oligo of the lab
     expect(plan.primers.filter((x) => x.existing).map((x) => [x.name, x.sequence, x.tail])).toEqual([['oVectorR', vectorReverse, '']])
   })
 
   it('the other end of a part that carries bases at one end keeps the oligo of the lab', () => {
-    const parts: CloningPart[] = [part('promoter', 300, 82), { id: 'rbs', name: 'rbs', sequence: rbs }, { ...gene, ...geneOligos }, part('vector', 1100, 83)]
+    // The RBS starts the list, so that no neighbour but the gene can carry it; the first way the search cuts the three molecules is the arc (promoter, rbs + gene) and the vector.
+    const parts: CloningPart[] = [{ id: 'rbs', name: 'rbs', sequence: rbs }, { ...gene, ...geneOligos }, part('vector', 1100, 83), part('promoter', 300, 82)]
     // the gene (with the RBS) ends the arc promoter, rbs + gene: its reverse end is an end of the arc
-    const plan = planCloning(parts, twoStep([[0, 1, 2], [3]]))
+    const plan = planCloning(parts, twoStep)
     expect(isFailure(plan) ? plan.reason + ' | ' + plan.details.join(' | ') : '').toBe('')
     if (isFailure(plan)) return
     expect(plan.verification.circleEqualsTarget).toBe(true)

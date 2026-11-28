@@ -3,10 +3,8 @@
 import { describe, expect, it } from 'vitest'
 import { productOfPlan } from './cloningProduct'
 import { planCloning } from './planCloning'
-import { isFailure, type CloningPart } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
-
-const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
+import { isFailure } from './cloningTypes'
+import { part } from './cloningTestSequences'
 
 describe('primers on the product', () => {
   for (const chemistry of ['typeIIS', 'gibson'] as const) {

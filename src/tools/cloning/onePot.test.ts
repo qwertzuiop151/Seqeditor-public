@@ -12,7 +12,7 @@ import { planTypeIIS } from './typeIISPlan'
 import { getAllEnzymeDefs } from '../../enzymes/enzymeData'
 import { enzymeGeometry } from './enzymeGeometry'
 import { isFailure, type CloningPart } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 
 describe('which sticky ends pair', () => {
   it('knows full pairs, one mismatch, and a shorter end on a part of a longer one', () => {
@@ -110,7 +110,6 @@ describe('giving the junctions their enzymes', () => {
 })
 
 describe('the one-pot planner', () => {
-  const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
   const parts = (): CloningPart[] => [part('P1', 600, 41), part('P2', 500, 42), part('P3', 700, 43), part('P4', 800, 44)]
 
   it('joins four parts in one tube with two enzymes, uses both, and no end pairs with any end but its designed partner', () => {
@@ -166,7 +165,6 @@ describe('the one-pot planner', () => {
 })
 
 describe('one pot from a pool of candidates (issue #191: every enzyme is a candidate and the planner picks the tube)', () => {
-  const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
   const parts = (): CloningPart[] => [part('P1', 600, 41), part('P2', 500, 42), part('P3', 700, 43), part('P4', 800, 44)]
   // the nine candidates a new installation starts with, as the window passes them
   const pool = defaultCandidates(getAllEnzymeDefs({}).filter((e) => enzymeGeometry(e.name) !== null).map((e) => e.name))

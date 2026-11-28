@@ -8,19 +8,19 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { SearchRecord } from '../../search/librarySearch'
-import { synonymousCodons, translate } from '../codon/geneticCode'
+import { translate } from '../codon/geneticCode'
 import { revComp } from '../../util/dna'
 import { assemblyState, noRingMessage } from './assemblyState'
 import { digestPart, solveRings, type PartDigest, type SourcePart } from './assemble'
 import { COUNTER_SELECTION_MARKERS, counterSelectionIn, type CounterSelectionMarker } from './counterSelection'
 import { fragmentKeys, indexFragments, onePerPlasmid, partOf, siteFree, withoutEmptyVectors, type IndexedFragment } from './fragmentIndex'
 import { GREENGATE_SYSTEM } from './overhangSystems'
-import { BSAI, OH, dest, entry, filler } from './syntheticParts'
+import { BSAI, OH, dest, entry, filler, recordOfPart, fragmentOf, backTranslate } from './syntheticParts'
 
 const digests = (parts: SourcePart[]): PartDigest[] => parts.map((p) => digestPart(p, BSAI))
 
 function record(part: SourcePart, i = 0): SearchRecord {
-  return { folderIdx: 0, folderName: 'kit', rel: `${part.name}.gb`, displayName: `${part.name}.gb`, comments: [], circular: part.circular, length: part.sequence.length, sequence: part.sequence, features: part.features.map((f) => ({ ...f })), name: String(i) }
+  return recordOfPart(part, { name: String(i) })
 }
 
 function permutations<T>(list: T[]): T[][] {
@@ -76,7 +76,7 @@ describe('a search that stopped early is not "no closed ring"', () => {
 })
 
 describe('the suggestions beside the assembly treat an empty vector as a container', () => {
-  const ccdb = [...COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!.protein].map((aa) => synonymousCodons(aa)[0]).join('')
+  const ccdb = backTranslate(COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!.protein)
   const vec = entry('pVec', OH.A, ccdb, OH.H, 71) // slot A to H holding ccdB
   // a module that reads A to CCTA: the other way round it begins at H, so it is what can follow the vector's slot, although it shares the vector's left overhang
   const rev = entry('pRev', OH.A, filler(90, 74), revComp(OH.H), 74)
@@ -103,7 +103,7 @@ describe('the suggestions beside the assembly treat an empty vector as a contain
 })
 
 describe('chips, row keys and the empty-vector count', () => {
-  const frag = (partId: string, left: string, right: string, length = 50): IndexedFragment => ({ partId, partName: partId, left, right, length, siteCount: 0, contains: [], haystack: '', annotations: [] })
+  const frag = (partId: string, left: string, right: string, length = 50): IndexedFragment => fragmentOf({ partId, partName: partId, left, right, length })
 
   it('one chip per plasmid, the first fragment of it', () => {
     const list = [frag('p1', 'A', 'B'), frag('p1', 'A', 'B', 70), frag('p2', 'A', 'B')]
@@ -165,7 +165,6 @@ describe('the placeholder-gene test stops when the verdict is decided and agrees
     }
     return found
   }
-  const back = (p: string, k: number): string => [...p].map((aa) => synonymousCodons(aa)[k % synonymousCodons(aa).length]).join('')
   const sacB = COUNTER_SELECTION_MARKERS.find((m) => m.name === 'sacB')!.protein
   const ccdB = COUNTER_SELECTION_MARKERS.find((m) => m.name === 'ccdB')!.protein
 
@@ -176,7 +175,7 @@ describe('the placeholder-gene test stops when the verdict is decided and agrees
       for (let share = 0; share <= 10; share++) {
         const cut = Math.floor((marker.length * share) / 10)
         for (const strandFlip of [false, true]) {
-          const dna0 = filler(60, share + 1) + back(marker.slice(0, cut), share) + filler(120, share + 50)
+          const dna0 = filler(60, share + 1) + backTranslate(marker.slice(0, cut), share) + filler(120, share + 50)
           const dna = strandFlip ? revComp(dna0) : dna0
           const got = counterSelectionIn(dna)
           expect(got, `${marker === sacB ? 'sacB' : 'ccdB'} ${share}/10 flip ${strandFlip}`).toEqual(reference(dna, COUNTER_SELECTION_MARKERS))

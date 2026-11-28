@@ -10,11 +10,10 @@ import { nearCopies } from './cloningMath'
 import { chooseAnnealing, plainTpl, tplSlice } from './primerDesign'
 import { chooseOverlap, circularPool } from './gibsonPlan'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 import { DEFAULT_RULES, isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
 import { revComp } from '../../util/dna'
 
-const part = (id: string, len: number, seed: number, gc = 0.5): CloningPart => ({ id, name: id, sequence: randomDna(len, seed, ALL_SITES, gc) })
 const plan = (parts: CloningPart[], chemistry: 'gibson' | 'typeIIS' | 'hybrid' = 'gibson', rules = {}): CloningPlan => {
   const p = planCloning(parts, { chemistry, gibson: { rules }, typeIIS: { rules }, hybrid: { rules } })
   if (isFailure(p)) throw new Error(`no plan: ${p.reason} | ${p.details.join(' ; ')}`)

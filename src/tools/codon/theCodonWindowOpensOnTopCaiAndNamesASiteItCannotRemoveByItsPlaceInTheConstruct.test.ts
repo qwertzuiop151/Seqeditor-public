@@ -5,12 +5,9 @@
 //    function; the window passing v.start instead of its result was found by no test.
 // The real CodonView is rendered with react-dom/server (as codonWindowStatesItsFrameAndTheBasesItLeavesOut.test.ts does), with the editor store and the enzyme picker stood in.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
-import CodonView, { type CodonPayload } from './CodonView'
-import { codingReadOfSelection } from './codingWindow'
 import { AVOID_MOTIFS_KEY } from './avoidMotifs'
 import { revComp } from '../../util/dna'
+import { payloadOf, render, text } from './codonWindowForTests'
 
 // what the window imports from the editor (the store behind codonTool.tsx) and the enzyme picker of the avoid list pull in the editor's stylesheet, which the node run cannot load; neither has
 // anything to do with what is tested here (the avoid list the window starts from is read from the storage, which a test sets)
@@ -20,20 +17,6 @@ vi.mock('./AvoidSitesPicker', () => ({ default: () => null }))
 afterEach(() => {
   vi.unstubAllGlobals()
 })
-
-const payloadOf = (sequence: string, selection: { start: number; end: number } | null, features?: Record<string, unknown>): CodonPayload => {
-  const read = selection && features ? codingReadOfSelection(sequence, selection, features) : null
-  return {
-    inputSequence: read ? read.inputSequence : selection ? sequence.slice(selection.start, selection.end + 1) : sequence,
-    docTitle: 'pX',
-    editorName: 'doc-1',
-    selection,
-    seqLen: sequence.length,
-    ...(read ? { coding: read.coding } : {}),
-  }
-}
-const render = (payload: CodonPayload) => renderToStaticMarkup(createElement(CodonView, { payload, api: {} as never }))
-const text = (html: string) => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '')
 
 describe('the Codon window opens on Top CAI and optimizes with it', () => {
   // 11 amino acids with several synonymous codons each, every one of them more than once: a strategy that picks the best codon every time makes one spelling per amino acid

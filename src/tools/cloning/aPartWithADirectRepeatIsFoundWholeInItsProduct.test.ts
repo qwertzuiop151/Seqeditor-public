@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { moleculeStretch } from './originStretch'
 import { assemblyMapOfPlan } from './assemblyMap'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'
 
 describe('moleculeStretch', () => {
@@ -52,9 +52,9 @@ describe('the assembly map of a part with a direct repeat', () => {
   const unit = randomDna(200, 11, ALL_SITES)
   const rep = randomDna(60, 12, ALL_SITES) + unit + unit + randomDna(100, 13, ALL_SITES)
   const parts = [
-    { id: 'A', name: 'A', sequence: randomDna(800, 14, ALL_SITES) },
+    part('A', 800, 14),
     { id: 'Rep', name: 'Rep', sequence: rep },
-    { id: 'C', name: 'C', sequence: randomDna(700, 15, ALL_SITES) },
+    part('C', 700, 15),
   ]
 
   it('counts only the bases a primer put in front of or behind the part as added, and keeps its annotation', () => {

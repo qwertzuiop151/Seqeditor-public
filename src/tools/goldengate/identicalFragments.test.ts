@@ -7,10 +7,10 @@ import type { SearchRecord } from '../../search/librarySearch'
 import { revComp } from '../../util/dna'
 import { cutLayout, type SourceFeature, type SourcePart } from './assemble'
 import { groupIdentical, groupMemberNames, indexFragments, siteFree, type IndexedFragment } from './fragmentIndex'
-import { BSAI, OH, dest, filler } from './syntheticParts'
+import { BSAI, OH, dest, filler, recordOfPart } from './syntheticParts'
 
 function record(part: SourcePart, sequence = part.sequence): SearchRecord {
-  return { folderIdx: 0, folderName: 'kit', rel: `${part.name}.gb`, displayName: `${part.name}.gb`, comments: [], circular: part.circular, length: sequence.length, sequence, features: part.features.map((f) => ({ ...f })), name: part.name }
+  return recordOfPart(part, { sequence, length: sequence.length })
 }
 
 const feature = (name: string, start: number, end: number, type = 'misc_feature'): SourceFeature => ({ name, type, start, end, strand: 1, qualifiers: {} })

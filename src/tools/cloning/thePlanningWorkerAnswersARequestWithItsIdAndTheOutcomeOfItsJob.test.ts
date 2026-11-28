@@ -3,7 +3,7 @@
 // answered with another id (the client drops every reply of an id it does not wait for, the window never got a plan) passed. The real module is loaded here with `self` replaced by a scope that keeps
 // what the worker posts, and its onmessage is called as the page's postMessage would call it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part } from './cloningTestSequences'
 import type { CloningPlan } from './cloningTypes'
 import type { CloningPlanJob } from './cloningPlanJob'
 import type { PlanWorkerReply, PlanWorkerRequest } from './planCloningWorker'
@@ -24,7 +24,6 @@ beforeEach(async () => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const part = (name: string, len: number, seed: number) => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
 const gibsonJob: CloningPlanJob = { parts: [part('P1', 800, 601), part('P2', 700, 602), part('P3', 900, 603)], options: { chemistry: 'gibson', gibson: { stages: 'single' } } }
 const send = (id: number, job: CloningPlanJob) => scope.onmessage!({ data: { id, job } })
 

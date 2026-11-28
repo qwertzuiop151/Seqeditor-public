@@ -4,18 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_RULES } from '../cloning/cloningTypes'
 import { MIN_EXISTING_ANCHOR } from '../cloning/existingOligos'
 import { designRegionPrimers, existingEdgeOligo, minDesignRegion } from './designRegionPrimers'
-
-function randomBases(n: number, seed: number): string {
-  let a = seed | 0
-  let s = ''
-  for (let i = 0; i < n; i++) {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    s += 'ACGT'[((t ^ (t >>> 14)) >>> 0) % 4]
-  }
-  return s
-}
+import { dnaFromLowBits } from '../cloning/cloningTestSequences'
 
 describe('pcr-63, pcr-70: the shortest region two primers can be designed for is two shortest annealing parts', () => {
   const edge = 2 * DEFAULT_RULES.minAnnealLen // written out here, not asked of the function under test
@@ -26,7 +15,7 @@ describe('pcr-63, pcr-70: the shortest region two primers can be designed for is
   })
 
   it('one base less is refused with that reason; the size itself is not refused for its size', () => {
-    const seq = randomBases(1000, 11)
+    const seq = dnaFromLowBits(1000, 11)
     const refused = designRegionPrimers(seq, false, { start: 10, end: 10 + edge - 2 })
     expect(refused.ok).toBe(false)
     if (!refused.ok) expect(refused.reason).toContain(`${edge} nt`)
@@ -37,7 +26,7 @@ describe('pcr-63, pcr-70: the shortest region two primers can be designed for is
   it('a region of exactly two shortest parts is designed when both parts pass the rules, and the two primers then fill it exactly', () => {
     let designed = 0
     for (let seed = 1; seed <= 24; seed++) {
-      const seq = randomBases(1500, seed)
+      const seq = dnaFromLowBits(1500, seed)
       const d = designRegionPrimers(seq, false, { start: 100, end: 100 + edge - 1 })
       if (!d.ok) continue
       designed++
@@ -53,7 +42,7 @@ describe('pcr-71: the second primer takes exactly the room the first leaves', ()
   // is designed again within the room that is left, and passes the rules with ALL of that room. A room one base smaller makes these regions undesignable.
   it('the pair fills the region exactly: no base is left over and none is shared', () => {
     for (const [seed, size] of [[10, 40], [13, 40], [14, 40], [7, 41]]) {
-      const seq = randomBases(1200, seed)
+      const seq = dnaFromLowBits(1200, seed)
       const d = designRegionPrimers(seq, false, { start: 100, end: 100 + size - 1 })
       expect(d.ok, `construct ${seed}, region of ${size}`).toBe(true)
       if (d.ok) expect(d.forward.sequence.length + d.reverse.sequence.length, `construct ${seed}, region of ${size}`).toBe(size)
@@ -62,7 +51,7 @@ describe('pcr-71: the second primer takes exactly the room the first leaves', ()
 })
 
 describe('pcr-64, pcr-65: an oligo of the tables at the edge of the region', () => {
-  const seq = randomBases(3000, 20261120)
+  const seq = dnaFromLowBits(3000, 20261120)
   const region = { start: 500, end: 900 }
   const bases = seq.slice(region.start, region.end + 1)
   const tpl = { seq, circular: true, offset: region.start, length: bases.length }

@@ -7,6 +7,7 @@ import { applyProposals, removeMotif, verifyProteinUnchanged } from './silentMut
 import { findMotif } from '../../enzymes/motifSearch'
 import { defaultSelection, proposalsAreCompatible, rowKeyOf, selectedRowsOf, type ProposalRow } from './proposalSelection'
 import { AA_TO_CODONS, CODON_TO_AA, synonymousCodons } from '../codon/geneticCode'
+import { mulberry32 } from '../codon/rng'
 
 // ATG AAA GCT TGC AGC GGT TCG GAA: M K A C S G S E; HindIII AAGCTT at 4..9; PstI CTGCAG is not there
 const SEQ = 'ATGAAAGCTTGCAGCGGTTCGGAA'
@@ -52,16 +53,6 @@ describe('a removal that must not create another listed site', () => {
 })
 
 describe('the check of the other listed motifs reads only the stretch of the rewrite, and finds what a scan of the whole region finds', () => {
-  function mulberry(seed: number) {
-    let a = seed >>> 0
-    return () => {
-      a = (a + 0x6d2b79f5) >>> 0
-      let t = a
-      t = Math.imul(t ^ (t >>> 15), t | 1)
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-    }
-  }
   const AMINO = 'ACDEFGHIKLMNPQRSTVWY'
   const randomCds = (codons: number, rnd: () => number) => {
     let s = 'ATG'
@@ -74,7 +65,7 @@ describe('the check of the other listed motifs reads only the stretch of the rew
   const keys = (seq: string, m: string) => new Set(findMotif(seq, m).map((h) => `${h.start}:${h.strand}`))
 
   it('on random coding sequences with several listed enzymes: every proposal removes its site, keeps the protein and creates no site of any listed motif anywhere, and its cost is the cheapest of ALL rewrites that do (a brute force over the synonyms)', () => {
-    const rnd = mulberry(20261125)
+    const rnd = mulberry32(20261125)
     // four-cutters: many sites in a coding sequence, so that the listed motifs meet each other's rewrites
     const sites = ['GATC', 'GGCC', 'AGCT', 'TCGA', 'CCGG', 'GCGC', 'CTAG', 'GTAC']
     let proposalsChecked = 0

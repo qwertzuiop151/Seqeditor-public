@@ -5,10 +5,8 @@ import { bindingLengths, oligoKey, oligoSegments } from './cloningViewModel'
 import { enzymeGeometry } from './enzymeGeometry'
 import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
-import { isFailure, type CloningPart } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
-
-const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
+import { isFailure } from './cloningTypes'
+import { part } from './cloningTestSequences'
 
 describe('the roles of the bases of an oligo', () => {
   it('Type IIS: clamp, site, spacer and overhang come out of the enzyme geometry, in that order', () => {

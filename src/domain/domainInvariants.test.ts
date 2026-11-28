@@ -17,9 +17,9 @@ import { clipToRange, rangeLength, rangeSpans } from '../util/rangeGeometry'
 import { reverseComplementRange } from '../io/revcompSelection'
 import { assignRows } from '../map/stacking'
 import { primerSequence } from '../io/incompletePrimers'
+import { basesFrom } from '../tools/cloning/cloningTestSequences'
 
 const rng = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
-const dna = (n: number, r: () => number) => Array.from({ length: n }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
 
 describe('INVARIANT: circular digest fragments tile the plasmid exactly', () => {
   it('sum(fragments) === seqLen for any cut set', () => {
@@ -84,7 +84,7 @@ describe('INVARIANT: reverse-complementing a range preserves length and never dr
     const bad: string[] = []
     for (let t = 0; t < 120; t++) {
       const L = 60 + Math.floor(r() * 200)
-      const seq = dna(L, r)
+      const seq = basesFrom(L, r)
       const feats = Array.from({ length: 4 }, (_, i) => ({
         id: `f${i}`, name: `f${i}`, start: Math.floor(r() * L), end: Math.floor(r() * L), strand: 1,
       }))
@@ -131,7 +131,7 @@ describe('INVARIANT: GC profile stays inside the molecule', () => {
     for (const circular of [true, false]) {
       for (let t = 0; t < 40; t++) {
         const L = 50 + Math.floor(r() * 900)
-        const p = gcProfile(dna(L, r), 25, { circular, columns: 200 })
+        const p = gcProfile(basesFrom(L, r), 25, { circular, columns: 200 })
         for (const b of p.bands) {
           if (b.position < 1 || b.position > L) bad.push(`circular=${circular} L=${L} band position ${b.position} outside 1..${L}`)
           // EPS: mean is sum/count, so it can differ from min/max in the last float bit when a
@@ -157,7 +157,7 @@ describe('INVARIANT: in-silico PCR products fit the template', () => {
     const bad: string[] = []
     for (let t = 0; t < 60; t++) {
       const L = 300 + Math.floor(r() * 2000)
-      const seq = dna(L, r)
+      const seq = basesFrom(L, r)
       const a = seq.slice(50, 70)
       const b = seq.slice(200, 220)
       const rc = (s: string) => s.split('').reverse().map((c) => ({ A: 'T', T: 'A', G: 'C', C: 'G' })[c] ?? 'N').join('')
@@ -174,7 +174,7 @@ describe('INVARIANT: in-silico PCR products fit the template', () => {
     const bad: string[] = []
     for (let t = 0; t < 60; t++) {
       const L = 200 + Math.floor(r() * 800)
-      const seq = dna(L, r)
+      const seq = basesFrom(L, r)
       for (const circular of [true, false]) {
         const sites = findBindingSites(seq, circular, { name: 'p', sequence: seq.slice(10, 30) }, 12)
         for (const s of sites) if (s.pos3 < 1 || s.pos3 > L) bad.push(`circular=${circular} L=${L} pos3=${s.pos3}`)
@@ -190,7 +190,7 @@ describe('INVARIANT: in-silico PCR products fit the template', () => {
     let placed = 0
     for (let t = 0; t < 60; t++) {
       const L = 200 + Math.floor(r() * 800)
-      const seq = dna(L, r)
+      const seq = basesFrom(L, r)
       for (const circular of [true, false]) {
         const pos = (primer: string, strand: 1 | -1) => findBindingSites(seq, circular, { name: 'p', sequence: primer }, 12).filter((s) => s.strand === strand).map((s) => s.pos3)
         const expectAt = (what: string, got: number[], want: number) => {
@@ -212,7 +212,7 @@ describe('INVARIANT: an origin-spanning primer reads its full length', () => {
     const r = rng(23)
     const bad: string[] = []
     const L = 120
-    const seq = dna(L, r)
+    const seq = basesFrom(L, r)
     for (const [s, e] of [[10, 30], [110, 10], [119, 0], [0, 0], [119, 119]]) {
       const got = primerSequence(seq, true, { id: 'p', start: s, end: e, forward: true })
       const want = rangeLength(s, e, L)

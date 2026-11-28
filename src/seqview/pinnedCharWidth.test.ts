@@ -2,16 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHAR_WIDTH_KEY } from './fontSize'
 import { pinCharWidth, pinnedCharWidthOf, unpinnedOf, withStoredWidthKept } from './pinnedCharWidth'
+import { memoryStorage } from '../enzymes/localStorageMock'
 
 describe('a view that keeps its own letter size', () => {
   // the vitest environment is 'node' (no DOM): an in-memory localStorage with the browser's API
   beforeEach(() => {
-    const store = new Map<string, string>()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-      setItem: (k: string, v: string) => void store.set(k, String(v)),
-      removeItem: (k: string) => void store.delete(k),
-    })
+    vi.stubGlobal('localStorage', memoryStorage())
   })
   afterEach(() => vi.unstubAllGlobals())
 

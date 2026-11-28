@@ -13,20 +13,14 @@ import { buildEnzyme } from '../../enzymes/enzymeData'
 import { mergeCustomEnzymes } from '../../enzymes/enzymeStorage'
 import { ENZYMES_CHANGED_EVENT } from '../../enzymes/enzymeEvents'
 import { resetCutsiteCache } from '../../seqview/cutsiteCacheBridge'
+import { dom, everyNode } from '../../workspace/headlessDomNodesForComponentTests'
 
 installLocalStorageMock()
 // the panel scrolls a pre-ticked row into view through querySelector, which the stand-in does not have: nothing to scroll to here
 ;(shim as { Element: { prototype: Record<string, unknown> } }).Element.prototype.querySelector = () => null
 const { default: ManualDigestPanel } = await import('./ManualDigestPanel')
 
-type N = { tagName?: string; childNodes: N[]; textContent: string; attributes?: Record<string, string> }
-const dom = shim as { document: { body: N }; window: { dispatchEvent(e: Event): void } }
-const all = (n: N, out: N[] = []): N[] => {
-  out.push(n)
-  for (const c of n.childNodes ?? []) all(c, out)
-  return out
-}
-const listText = () => all(dom.document.body).find((n) => n.attributes?.role === 'listbox')?.textContent ?? ''
+const listText = () => everyNode(dom.document.body).find((n) => n.attributes?.role === 'listbox')?.textContent ?? ''
 const define = (site: string) => {
   mergeCustomEnzymes({ mycut: buildEnzyme({ name: 'MyCut', site, topSnipOffset: 1, bottomSnipOffset: 7 }) })
   return settled(() => dom.window.dispatchEvent(new Event(ENZYMES_CHANGED_EVENT)))

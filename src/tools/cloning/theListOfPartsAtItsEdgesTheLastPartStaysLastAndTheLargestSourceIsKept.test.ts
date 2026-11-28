@@ -2,12 +2,13 @@
 // not, and a restart keeps the counter ahead of every id there is. Found by the mutation test of the Custom cloning core (stage 2, level D): each of these edges moved by one was seen by no unit test.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAX_TEMPLATE_BASES, addAssemblyPart, getAssemblyParts, moveAssemblyPart, removeAssemblyPart, renameAssemblyPart, resetAssemblyPartsCache, sourceKey, uniqueName } from './assemblyParts'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 describe('the list of parts at its edges', () => {
   const store = new Map<string, string>()
   beforeEach(() => {
     store.clear()
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) })
+    vi.stubGlobal('localStorage', memoryStorage(store))
     resetAssemblyPartsCache()
   })
   afterEach(() => vi.unstubAllGlobals())

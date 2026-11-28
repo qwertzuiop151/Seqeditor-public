@@ -4,6 +4,7 @@
 // tier-0 check B in dev/align-verify/alignment-invariants.mjs, for the modes added on 2026-11-03.
 import { describe, expect, it } from 'vitest'
 import { alignAffine, ALL_ENDS_FREE, NO_ENDS_FREE, SEQALIGNER_SCORES, type EndGaps } from './semiGlobalAffine'
+import { basesFrom } from '../tools/cloning/cloningTestSequences'
 
 const SC = SEQALIGNER_SCORES
 
@@ -46,7 +47,6 @@ function rng(seed: number) {
   let s = seed >>> 0
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) >>> 8) / 16777216
 }
-const dna = (len: number, r: () => number) => Array.from({ length: len }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
 
 const MODES: Array<[string, EndGaps]> = [
   ['global (between two anchors)', NO_ENDS_FREE],
@@ -60,8 +60,8 @@ describe('alignAffine end modes against an independent recursion', () => {
     it(`${name}: the optimum, and strings that hold exactly the two sequences`, () => {
       const r = rng(name.length * 97)
       for (let k = 0; k < 150; k++) {
-        const ref = dna(Math.floor(r() * 7), r)
-        const q = dna(Math.floor(r() * 7), r)
+        const ref = basesFrom(Math.floor(r() * 7), r)
+        const q = basesFrom(Math.floor(r() * 7), r)
         const got = alignAffine(ref, q, SC, ends)
         expect(got.score, `${name} ${ref}/${q}`).toBeCloseTo(bruteForce(ref, q, ends), 9)
         expect(got.refAligned.replace(/-/g, '')).toBe(ref)

@@ -6,27 +6,12 @@ import { describe, expect, it } from 'vitest'
 import { findRegionPrimerPairs } from './primersForRegion'
 import { buildPairMap } from './regionMapData'
 import { applyVisibility, normalizeAnnotations } from '../../map/annotations'
-
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-const randomDna = (len: number, seed: number): string => {
-  const r = mulberry(seed)
-  return Array.from({ length: len }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
-}
-const comp = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A'] ?? 'N').join('')
+import { dna, rc } from '../cloning/cloningTestSequences'
 
 describe('the track switches of the display options (finding pcr1-11)', () => {
-  const T = randomDna(3000, 7)
+  const T = dna(3000, 7)
   const region = { start: 1000, end: 1500 }
-  const pair = findRegionPrimerPairs(T, true, [{ name: 'oF', sequence: T.slice(100, 122) }, { name: 'oR', sequence: comp(T.slice(2078, 2100)) }], region, { mode: 'full', maxProduct: 100000 }).pairs[0]
+  const pair = findRegionPrimerPairs(T, true, [{ name: 'oF', sequence: T.slice(100, 122) }, { name: 'oR', sequence: rc(T.slice(2078, 2100)) }], region, { mode: 'full', maxProduct: 100000 }).pairs[0]
   const features = { f1: { id: 'f1', name: 'inside', type: 'CDS', start: 1200, end: 1300, strand: 1 } }
   const primers = { p1: { id: 'p1', name: 'mapPrimer', type: 'primer_bind', start: 400, end: 421, strand: 1, forward: true } }
   const draw = (visibility: Parameters<typeof buildPairMap>[0]['visibility']) => {
@@ -59,11 +44,11 @@ describe('the track switches of the display options (finding pcr1-11)', () => {
 })
 
 describe('a reverse primer across the seam of a whole-molecule product (finding pcr1-03)', () => {
-  const T = randomDna(554, 31) // the oDC205 + oDC204 shape: the two 3' ends cross
+  const T = dna(554, 31) // the oDC205 + oDC204 shape: the two 3' ends cross
   const opts = { mode: 'full' as const, maxProduct: 100000 }
   const viewOf = (fwdStart: number, fwdLen: number, revStart: number, revLen: number) => {
     const fwd = { name: 'oF', sequence: T.slice(fwdStart, fwdStart + fwdLen) }
-    const rev = { name: 'oR', sequence: comp(T.slice(revStart, revStart + revLen)) }
+    const rev = { name: 'oR', sequence: rc(T.slice(revStart, revStart + revLen)) }
     const pair = findRegionPrimerPairs(T, true, [fwd, rev], { start: 239, end: 289 }, opts).pairs[0]
     return pair ? buildPairMap({ sequence: T, features: {}, primers: {}, region: { start: 239, end: 289 }, pair }) : null
   }

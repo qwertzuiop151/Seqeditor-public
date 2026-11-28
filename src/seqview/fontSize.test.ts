@@ -16,6 +16,7 @@ import {
   letterGap,
   sequenceRowHeight,
 } from './fontSize'
+import { memoryStorage } from '../enzymes/localStorageMock'
 
 const STAGES = Array.from(
   { length: MAX_CHAR_WIDTH - MIN_CHAR_WIDTH + 1 },
@@ -38,13 +39,7 @@ describe('clampCharWidth', () => {
 
 describe('localStorage persistence (shared key with OVE)', () => {
   beforeEach(() => {
-    const store = new Map<string, string>()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-      setItem: (k: string, v: string) => void store.set(k, String(v)),
-      removeItem: (k: string) => void store.delete(k),
-      clear: () => store.clear(),
-    })
+    vi.stubGlobal('localStorage', memoryStorage())
   })
   afterEach(() => vi.unstubAllGlobals())
 

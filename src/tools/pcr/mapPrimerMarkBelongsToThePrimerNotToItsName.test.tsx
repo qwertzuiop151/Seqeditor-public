@@ -4,26 +4,14 @@
 // Driven on the real manual panel (PcrView.tsx), mounted with react-dom on the DOM stand-in (workspace/headlessDomForComponentTests.ts): the remove button, "Clear", "Pick from
 // map" and the paste into the search field are the panel's own handlers; the frame around it holds the reaction as the window's frame does.
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { useState, type ReactElement } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import PcrManualPanel from './PcrView'
 import { asMapPrimers, type ReactionPrimer } from './pcrWorkbench'
 import type { PcrPrimer } from './inSilicoPcr'
+import { dnaFromLowBits } from '../cloning/cloningTestSequences'
+import { dom, everyNode, type ShimNode } from '../../workspace/headlessDomNodesForComponentTests'
 
-interface ShimNode {
-  tagName?: string
-  attributes?: Record<string, string>
-  childNodes: ShimNode[]
-  textContent: string
-}
-const dom = shim as { document: { body: ShimNode }; fire(target: unknown, type: string, props?: Record<string, unknown>): unknown }
-const everyNode = (n: ShimNode, out: ShimNode[] = []): ShimNode[] => {
-  out.push(n)
-  for (const c of n.childNodes) everyNode(c, out)
-  return out
-}
 const button = (label: string): ShimNode => {
   const found = everyNode(dom.document.body).find((n) => n.tagName === 'BUTTON' && (n.attributes?.['aria-label'] === label || n.textContent === label))
   if (!found) throw new Error(`no button "${label}"`)
@@ -47,21 +35,10 @@ afterEach(async () => {
 })
 const show = async (element: ReactElement) => void mounted.push(await mount(element))
 
-function dna(n: number, seed: number): string {
-  let a = seed | 0
-  let s = ''
-  for (let i = 0; i < n; i++) {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), a | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    s += 'ACGT'[((t ^ (t >>> 14)) >>> 0) % 4]
-  }
-  return s
-}
-const T = dna(3000, 7)
+const T = dnaFromLowBits(3000, 7)
 const ON_MAP = T.slice(1000, 1022) // what the map holds of oX: its 22 binding bases
 const FULL = 'GGATCCAAGG' + ON_MAP // the oligo as ordered and as the table has it: 10 nt tail + the 22
-const REV = dna(24, 31)
+const REV = dnaFromLowBits(24, 31)
 const TYPED = T.slice(2000, 2024) // another sequence, typed under the name of oX
 const TABLE: PcrPrimer[] = [{ name: 'oX', sequence: FULL }]
 

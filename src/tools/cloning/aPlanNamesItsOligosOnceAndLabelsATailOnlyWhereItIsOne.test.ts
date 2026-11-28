@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { enzymeGeometry } from './enzymeGeometry'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 import { isFailure, type CloningPart } from './cloningTypes'
 
 describe('the names of the oligos of one plan', () => {
@@ -17,14 +17,17 @@ describe('the names of the oligos of one plan', () => {
       const seq = src.slice(300, 800)
       return { id: 'p' + k, name: 'P' + k, sequence: seq, template: { sequence: src, circular: true, start: 300 }, fixedForward: seq.slice(0, 24), fixedForwardName: nameOf(k) }
     })
-  const options = { chemistry: 'typeIIS' as const, typeIIS: { stages: 'two-step' as const, groups: [[0, 1], [2, 3]] } }
+  // The search cuts four parts into the arcs (P3 + P0) and (P1 + P2) first. Each part has an oligo of the lab for its start, and the oligo of the part that starts an arc is its outer primer:
+  // here those of P3 and P1, which carry the names "Primer 4" and "Primer 2", two of the numbers the planner makes up.
+  const options = { chemistry: 'typeIIS' as const, typeIIS: { stages: 'two-step' as const } }
   const duplicates = (names: string[]) => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))]
 
   it('are all different when the lab\'s own oligos carry the names the numbering hands out', () => {
     const plan = planCloning(partsWith((k) => 'Primer ' + (k + 1)), options)
     expect(isFailure(plan)).toBe(false)
     if (isFailure(plan)) return
-    expect(plan.primers.filter((p) => p.existing).length).toBeGreaterThan(0)
+    expect(plan.amplicons.map((a) => a.name)).toEqual(expect.arrayContaining(['P3 + P0', 'P1 + P2']))
+    expect(plan.primers.filter((p) => p.existing).map((p) => p.name).sort()).toEqual(['Primer 2', 'Primer 4'])
     expect(duplicates(plan.primers.map((p) => p.name))).toEqual([])
     // the existing oligos keep the names the lab gave them
     for (const p of plan.primers.filter((q) => q.existing)) expect(['Primer 1', 'Primer 2', 'Primer 3', 'Primer 4']).toContain(p.name)
@@ -58,7 +61,7 @@ describe('the purpose of a primer names an enzyme only where its tail carries th
     const sitesIn = (tail: string, sites: string[]) => sites.filter((s) => tail.includes(s) || tail.includes(revComp(s)))
     for (let seed = 1; seed <= 40; seed++) {
       const n = 4 + (seed % 3)
-      const parts: CloningPart[] = Array.from({ length: n }, (_, i) => ({ id: 'P' + i, name: 'P' + i, sequence: randomDna(500 + 40 * i, seed * 100 + i, ALL_SITES) }))
+      const parts: CloningPart[] = Array.from({ length: n }, (_, i) => part('P' + i, 500 + 40 * i, seed * 100 + i))
       const plan = planCloning(parts, { chemistry: 'hybrid' })
       if (isFailure(plan)) continue
       for (const p of plan.primers) {

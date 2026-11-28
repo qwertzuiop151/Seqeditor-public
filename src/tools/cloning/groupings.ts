@@ -76,20 +76,18 @@ export function groupings(n: number): number[][][] {
 export const TUBE_LABELS = 'ABCDEFGH'
 
 /**
- * The groupings a planner tries, one at a time, until its time budget is spent: the arcs the caller chose (one way), or `searched` (every way, in the order the planners try them).
+ * The groupings a planner tries, one at a time, until its time budget is spent: `searched` (every way, in the order the planners try them).
  * The clock is read before each grouping and not after the last one, so a search that ends in time says nothing; one that the budget stops says in `reasons` how many of the ways it got through.
  */
 export function* groupingsWithinBudget(
-  groups: number[][] | undefined,
   partCount: number,
   deadline: number,
   reasons: string[],
   searched: () => Iterable<number[][]> = () => groupingsInOrder(partCount),
 ): Generator<number[][]> {
-  const candidates = groups ? [groups] : searched()
-  const total = groups ? 1 : groupingCount(partCount)
+  const total = groupingCount(partCount)
   let tried = 0
-  for (const arcs of candidates) {
+  for (const arcs of searched()) {
     if (Date.now() > deadline) {
       reasons.push(`stopped after ${tried} of ${total} ways to group the parts (time budget)`)
       return

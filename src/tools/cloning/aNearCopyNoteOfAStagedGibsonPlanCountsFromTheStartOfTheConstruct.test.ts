@@ -37,9 +37,12 @@ describe('a staged Gibson plan', () => {
 
   it('names the same place as the one-reaction plan of the same parts', () => {
     const single = planCloning(parts, { chemistry: 'gibson', gibson: { stages: 'single' } })
-    const staged = planCloning(parts, { chemistry: 'gibson', gibson: { stages: 'two-step', groups: [[1, 2], [3, 0]] } })
+    const staged = planCloning(parts, { chemistry: 'gibson', gibson: { stages: 'two-step' } })
     expect(isFailure(single) || isFailure(staged)).toBe(false)
     if (isFailure(single) || isFailure(staged)) return
+    // the search cuts four parts into the arcs (P3 + P0) and (P1 + P2) first: P1 | P2 is joined inside the second arc, in a first reaction of its own, so its note is made from the pool of that arc
+    expect(staged.junctions.find((j) => j.leftPart === 'P1' && j.rightPart === 'P2')?.stage).toBe(1)
+    expect(staged.junctions.map((j) => `${j.leftPart}|${j.rightPart}`)).toContain('P3 + P0|P1 + P2')
     const a = positionIn(noteOf(single.warnings))
     const b = positionIn(noteOf(staged.warnings))
     expect(a).toBe(1311)

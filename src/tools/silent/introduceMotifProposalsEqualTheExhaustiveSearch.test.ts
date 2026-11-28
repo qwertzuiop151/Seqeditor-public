@@ -9,17 +9,8 @@ import { describe, expect, it } from 'vitest'
 import { canIntroduceMotif, introduceMotif, type CodingRegion, type SearchWindow } from './silentMutation'
 import { referenceCanIntroduceMotif, referenceIntroduceMotif } from './introduceMotifExhaustiveSearchReference'
 import { AA_TO_CODONS, ALL_CODONS, CODON_TO_AA } from '../codon/geneticCode'
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { mulberry32 } from '../codon/rng'
+import { rc } from '../cloning/cloningTestSequences'
 
 // How many of the random cases below must have a proposal for the comparison to say anything. Measured 27.11.2026 on the cases of the seeds below (500 cases: 131 with a proposal, 16 of them
 // RNA-spelled; 168 where a site can be made, 23 RNA-spelled; 300 RNA cases against their DNA spelling: 75 with a proposal, 89 where a site can be made); before the cases with a site one rewrite
@@ -34,7 +25,6 @@ const FLOOR_TWINS_WITH_PROPOSALS = 50
 const BASES = 'TCAG'
 /** The bases an IUPAC letter stands for: written out here, so a case that embeds a degenerate site does not read the app's table. */
 const CLASS: Record<string, string> = { R: 'AG', Y: 'CT', K: 'GT', M: 'AC', S: 'CG', W: 'AT', B: 'CGT', D: 'AGT', H: 'ACT', V: 'ACG', N: 'ACGT', U: 'T' }
-const COMPLEMENT: Record<string, string> = { A: 'T', C: 'G', G: 'C', T: 'A' }
 
 /** [motif, the longest region (in codons) the exhaustive reference can be asked about in a unit test: its cost is the product of the synonyms over the touched codons] */
 const MOTIFS: [string, number][] = [
@@ -66,7 +56,7 @@ function randomCase(rnd: () => number, only?: [string, number]): Case {
   /** The motif in concrete bases (a degenerate letter by one of its bases, U as T), on either strand. */
   const concreteSite = () => {
     const site = [...motif.toUpperCase()].map((c) => (CLASS[c] ? pick([...CLASS[c]]) : c)).join('')
-    return rnd() < 0.5 ? [...site].reverse().map((c) => COMPLEMENT[c] ?? c).join('') : site
+    return rnd() < 0.5 ? rc(site) : site
   }
   let seq = ''
   for (let i = 0; i < codons; i++) seq += codon()

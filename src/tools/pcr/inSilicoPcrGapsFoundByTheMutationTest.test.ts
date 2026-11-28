@@ -3,24 +3,13 @@
 import { describe, expect, it } from 'vitest'
 import { ampliconLength, crossedAmpliconLength, findBindingSites, inSilicoPcr } from './inSilicoPcr'
 import { revComp } from '../../util/dna'
+import { dna } from '../cloning/cloningTestSequences'
 
-function randomBases(n: number, seed: number): string {
-  let a = seed >>> 0
-  let out = ''
-  for (let i = 0; i < n; i++) {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    out += 'ACGT'[(((t ^ (t >>> 14)) >>> 0) / 4294967296 * 4) | 0]
-  }
-  return out
-}
 const otherBase = (b: string) => (b === 'A' ? 'C' : 'A')
 
 // ---- pcr-02: the searched copy of a circular template is one base too short at the origin ------------------------------------------------------------------------------------
 describe('pcr-02: the exact 3-prime window of a primer on a circular template, wherever it starts', () => {
-  const TEMPLATE = randomBases(60, 3)
+  const TEMPLATE = dna(60, 3)
   const K = 12
   const FLAP = 'GGATCCGGATCC'
 
@@ -56,7 +45,7 @@ describe('pcr-02: the exact 3-prime window of a primer on a circular template, w
 describe('pcr-06: the binding sites of a primer are listed by position along the template, the first on the template first', () => {
   it('a window that occurs three times is listed 1, then the second, then the third site, on the top and on the bottom strand alike', () => {
     const window = 'GATTACAGATTC'
-    const filler = (n: number, seed: number) => randomBases(n, seed).replace(/GATTACA/g, 'CCCCCCC')
+    const filler = (n: number, seed: number) => dna(n, seed).replace(/GATTACA/g, 'CCCCCCC')
     const template = filler(30, 1) + window + filler(40, 2) + window + filler(35, 3) + window + filler(25, 4)
     const at = [30, 30 + 12 + 40, 30 + 12 + 40 + 12 + 35]
     const fwd = findBindingSites(template, false, { name: 'f', sequence: window }, 12).filter((s) => s.strand === 1).map((s) => s.pos3)
@@ -85,10 +74,10 @@ describe('pcr-08: the product of two primers whose 3-prime ends meet on ONE base
  * reverse primer on the top strand. `mismatchAt` (0..d) makes the reverse primer disagree with the forward one at that base of the overlap.
  */
 function crossedPair(len: number, d: number, seed: number, mismatchAt?: number) {
-  const T = randomBases(d + 1, seed)
-  const fwd = randomBases(len - (d + 1), seed + 100) + T
+  const T = dna(d + 1, seed)
+  const fwd = dna(len - (d + 1), seed + 100) + T
   const revTopOverlap = T.split('').map((b, x) => (x === mismatchAt ? otherBase(b) : b)).join('')
-  const revTop = revTopOverlap + randomBases(len - (d + 1), seed + 200)
+  const revTop = revTopOverlap + dna(len - (d + 1), seed + 200)
   return { fwd, rev: revComp(revTop) }
 }
 const B = 100 // the position of the reverse 3' base; the forward 3' base is at B + d
@@ -128,7 +117,7 @@ describe('pcr-13: a base of the overlap that lies in neither primer\'s 3-prime k
 // ---- pcr-16: the default exact 3-prime match is 12 -----------------------------------------------------------------------------------------------------------------------------------------
 describe('pcr-16: without a k the exact 3-prime match is 12 bases', () => {
   it('a primer whose last 11 bases match and whose 12th from the 3-prime end does not is no binding site; with all 12 it is', () => {
-    const template = randomBases(200, 21)
+    const template = dna(200, 21)
     const exact = template.slice(80, 92) // 12 bases
     const withMismatch = otherBase(exact[0]) + exact.slice(1)
     const flap = 'TTTTTTTTTT'

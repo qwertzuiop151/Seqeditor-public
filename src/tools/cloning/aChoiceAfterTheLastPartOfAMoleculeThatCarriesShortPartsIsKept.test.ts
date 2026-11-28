@@ -4,10 +4,9 @@
 // and a choice after C can only be kept by reading its last part.
 import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
-import { isFailure, type CloningPart } from './cloningTypes'
+import { part } from './cloningTestSequences'
+import { isFailure } from './cloningTypes'
 
-const part = (id: string, len: number, seed: number): CloningPart => ({ id, name: id, sequence: randomDna(len, seed, ALL_SITES) })
 const parts = [part('A', 600, 1), part('S1', 40, 2), part('S2', 40, 3), part('C', 600, 4), part('D', 600, 5)]
 const options = (overhangs?: Record<number, string>) => ({ chemistry: 'typeIIS' as const, typeIIS: { stages: 'single' as const, overhangs } })
 

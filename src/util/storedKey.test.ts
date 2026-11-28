@@ -2,15 +2,12 @@
 // told by the browser's storage event, and nothing is told once the subscriber has stopped.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { storedKey } from './storedKey'
+import { memoryStorage } from '../enzymes/localStorageMock'
 
 let store: Map<string, string>
 beforeEach(() => {
   store = new Map<string, string>()
-  vi.stubGlobal('localStorage', {
-    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k: string, v: string) => void store.set(k, String(v)),
-    removeItem: (k: string) => void store.delete(k),
-  })
+  vi.stubGlobal('localStorage', memoryStorage(store))
 })
 afterEach(() => vi.unstubAllGlobals())
 

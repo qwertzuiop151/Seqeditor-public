@@ -7,15 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildEnzyme } from '../../enzymes/enzymeData'
 import { mergeCustomEnzymes } from '../../enzymes/enzymeStorage'
 import { resolveEnzyme, systemEnzymeOptions } from './systemEnzyme'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 const store = new Map<string, string>()
 beforeEach(() => {
   store.clear()
-  vi.stubGlobal('localStorage', {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k),
-  })
+  vi.stubGlobal('localStorage', memoryStorage(store))
 })
 afterEach(() => vi.unstubAllGlobals())
 

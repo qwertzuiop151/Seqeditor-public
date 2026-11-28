@@ -5,17 +5,16 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { SearchRecord } from '../../search/librarySearch'
-import { synonymousCodons } from '../codon/geneticCode'
 import { COUNTER_SELECTION_MARKERS, annotationNameLike, cdsNamesIn, markerFromFolder, resolveTypedGene, withMarker, type CounterSelectionMarker } from './counterSelection'
-import { filler } from './syntheticParts'
+import { filler, searchRecord, backTranslate } from './syntheticParts'
 
 const PROTEIN = COUNTER_SELECTION_MARKERS[0].protein // a real protein of 101 residues
-const cdsBases = 'ATG' + [...PROTEIN.slice(1)].map((aa) => synonymousCodons(aa)[0]).join('') + 'TAA'
+const cdsBases = 'ATG' + backTranslate(PROTEIN.slice(1)) + 'TAA'
 
 /** A plasmid with one annotation of the given name and type that is a clean ORF. */
 function plasmid(rel: string, name: string, type = 'CDS', seed = 1): SearchRecord {
   const sequence = filler(200, seed) + cdsBases + filler(200, seed + 1)
-  return { folderIdx: 0, folderName: 'kit', rel, displayName: rel, comments: [], circular: true, length: sequence.length, sequence, features: [{ name, type, start: 200, end: 200 + cdsBases.length - 1, strand: 1, qualifiers: {} }] }
+  return searchRecord(rel, sequence, { features: [{ name, type, start: 200, end: 200 + cdsBases.length - 1, strand: 1, qualifiers: {} }] })
 }
 const named = (name: string): CounterSelectionMarker => ({ name, protein: PROTEIN })
 

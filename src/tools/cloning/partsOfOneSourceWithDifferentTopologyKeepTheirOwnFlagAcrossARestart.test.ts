@@ -5,16 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addAssemblyPart, getAssemblyParts, resetAssemblyPartsCache, sourceKey } from './assemblyParts'
 import { prepareParts } from './prepareParts'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 describe('parts of one source with different topology', () => {
   const store = new Map<string, string>()
   beforeEach(() => {
     store.clear()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-      removeItem: (k: string) => void store.delete(k),
-    })
+    vi.stubGlobal('localStorage', memoryStorage(store))
     resetAssemblyPartsCache()
   })
   afterEach(() => vi.unstubAllGlobals())

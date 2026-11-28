@@ -4,13 +4,12 @@
 // bar was drawn and the overhang bases of the part were called "added" (15 nt where 11 are).
 import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part } from './cloningTestSequences'
 import { planCloning } from './planCloning'
 import { assemblyMapOfPlan, ASSEMBLY_MAP_SPACER, type AssemblyMap } from './assemblyMap'
 import { enzymeGeometry } from './enzymeGeometry'
 import { isFailure, type CloningPlan } from './cloningTypes'
 
-const part = (name: string, len: number, seed: number) => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
 const parts = () => [part('P1', 600, 41), part('P2', 500, 42), part('P3', 700, 43), part('P4', 800, 44)]
 // the recognition sites as the enzymes have them (BbsI is BpiI)
 const SITE: Record<string, string> = { BsaI: 'GGTCTC', BbsI: 'GAAGAC' }

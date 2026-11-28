@@ -11,14 +11,12 @@ import { junctionLine, primerAtRange } from './junctionLine'
 import { bindingLengths } from './cloningViewModel'
 import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
-import { isFailure, type CloningPart } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
-
-const mk = (n: string, len: number, s: number): CloningPart => ({ id: n, name: n, sequence: randomDna(len, s, ALL_SITES) })
+import { isFailure } from './cloningTypes'
+import { part } from './cloningTestSequences'
 
 describe('which oligo a selection on a junction line is', () => {
   it('the range of a primer is that primer, forward and reverse; a part of it, or another stretch, is none', () => {
-    const parts = [mk('A', 900, 3), mk('B', 700, 4), mk('C', 800, 5)]
+    const parts = [part('A', 900, 3), part('B', 700, 4), part('C', 800, 5)]
     const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { enzymes: ['SapI'] } })
     if (isFailure(plan)) throw new Error(plan.reason)
     const binding = bindingLengths(plan, planTemplates(plan, parts))

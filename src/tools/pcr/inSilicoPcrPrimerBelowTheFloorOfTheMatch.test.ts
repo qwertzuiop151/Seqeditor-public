@@ -4,25 +4,16 @@
 import { describe, expect, it } from 'vitest'
 import { inSilicoPcr, MATCH_K_MIN } from './inSilicoPcr'
 import { MATCH_K_MIN as MATCH_K_MIN_OF_THE_WINDOW } from './pcrWorkbench'
+import { mulberry32 } from '../codon/rng'
+import { rc } from '../cloning/cloningTestSequences'
 
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 const T = (() => {
-  const r = mulberry(3)
+  const r = mulberry32(3)
   return Array.from({ length: 8700 }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
 })()
-const comp = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A'] ?? 'N').join('')
 const real = [
   { name: 'oF', sequence: T.slice(1000, 1024) },
-  { name: 'oR', sequence: comp(T.slice(3000, 3024)) },
+  { name: 'oR', sequence: rc(T.slice(3000, 3024)) },
 ]
 
 describe('a primer below the floor of the 3\' match', () => {

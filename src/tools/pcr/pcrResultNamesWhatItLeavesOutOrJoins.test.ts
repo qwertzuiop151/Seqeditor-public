@@ -7,29 +7,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { inSilicoPcr, MATCH_K_MIN, primerFloor, type PcrPrimer } from './inSilicoPcr'
 import { crossedProductNotes, productsDrawnNote } from './pcrWorkbench'
 import PcrResultPanel from './PcrResultPanel'
+import { dna, rc } from '../cloning/cloningTestSequences'
 
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-const dna = (len: number, seed: number): string => {
-  const r = mulberry(seed)
-  return Array.from({ length: len }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
-}
-const comp = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A'] ?? 'N').join('')
 const panel = (result: ReturnType<typeof inSilicoPcr>) => renderToStaticMarkup(createElement(PcrResultPanel, { result }))
 
 describe('primers that are not analysed', () => {
   const t = dna(300, 11)
   const ok: PcrPrimer[] = [
     { name: 'oF', sequence: t.slice(20, 44) },
-    { name: 'oR', sequence: comp(t.slice(200, 224)) },
+    { name: 'oR', sequence: rc(t.slice(200, 224)) },
   ]
 
   it('the floor is the shortest primer that is analysed: 10 nt, or the exact match where that is smaller', () => {
@@ -79,7 +65,7 @@ describe('two primers whose 3′ ends overlap', () => {
   const t = dna(60, 5)
   const crossedPair: PcrPrimer[] = [
     { name: 'oF', sequence: t.slice(0, 40) },
-    { name: 'oR', sequence: comp(t.slice(20, 60)) },
+    { name: 'oR', sequence: rc(t.slice(20, 60)) },
   ]
 
   it('mark their product as the union of the two primers, and the line says so with the size', () => {
@@ -91,7 +77,7 @@ describe('two primers whose 3′ ends overlap', () => {
   it('are not said of primers that are apart: forward t[0..30) and reverse revComp(t[30..60)) make a product that is no union', () => {
     const apart: PcrPrimer[] = [
       { name: 'oF', sequence: t.slice(0, 30) },
-      { name: 'oR', sequence: comp(t.slice(30, 60)) },
+      { name: 'oR', sequence: rc(t.slice(30, 60)) },
     ]
     const result = inSilicoPcr(t, false, apart, { k: 12 })
     expect(result.amplicons.map((a) => [a.length, a.crossed])).toEqual([[60, false]])
@@ -100,7 +86,7 @@ describe('two primers whose 3′ ends overlap', () => {
 
   it('on a circle say it of the short product only, not of the one that runs the long way round', () => {
     const c = dna(100, 6)
-    const result = inSilicoPcr(c, true, [{ name: 'oF', sequence: c.slice(10, 50) }, { name: 'oR', sequence: comp(c.slice(30, 70)) }], { k: 12 })
+    const result = inSilicoPcr(c, true, [{ name: 'oF', sequence: c.slice(10, 50) }, { name: 'oR', sequence: rc(c.slice(30, 70)) }], { k: 12 })
     expect(result.amplicons.map((a) => [a.length, a.crossed])).toEqual([[60, true], [160, false]])
     const html = panel(result)
     expect(html).toContain('the product (60 bp) is the union')

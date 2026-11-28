@@ -2,21 +2,19 @@
 // every choice wrote both. useSystems.ts reads the chosen id from the store on every render and follows the store's announcements. The real hook is mounted with react-dom on the DOM stand-in
 // (workspace/headlessDomForComponentTests.ts, imported first) with a localStorage held in memory.
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GOLDEN_GATE_SYSTEM, GREENGATE_SYSTEM, SYSTEMS_CHANGED_EVENT, deleteUserSystem, saveUserSystem, setSelectedSystemId, subscribeToSystems } from './overhangSystems'
 import { useSystems } from './useSystems'
+import { memoryStorage } from '../../enzymes/localStorageMock'
+import { dom, pageText } from '../../workspace/headlessDomNodesForComponentTests'
 
-const dom = shim as { document: { body: { textContent: string } }; window: { _listeners: { type: string }[] } }
-const shown = () => dom.document.body.textContent
 const listenersOfTheStore = () => dom.window._listeners.filter((l) => l.type === SYSTEMS_CHANGED_EVENT).length
 
 const store = new Map<string, string>()
 beforeEach(() => {
   store.clear()
-  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) })
+  vi.stubGlobal('localStorage', memoryStorage(store))
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -40,20 +38,20 @@ async function whileOpen(run: (m: Awaited<ReturnType<typeof mount>>) => Promise<
 describe('the system the window shows', () => {
   it('is the stored choice when the window opens: GreenGate until another is chosen', async () => {
     await whileOpen(async () => {
-      expect(shown()).toBe(`${GREENGATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
+      expect(pageText()).toBe(`${GREENGATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
     })
     setSelectedSystemId(GOLDEN_GATE_SYSTEM.id)
     await whileOpen(async () => {
-      expect(shown()).toBe(`${GOLDEN_GATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
+      expect(pageText()).toBe(`${GOLDEN_GATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
     })
   })
 
   it('follows a choice that is written to the store, by whoever writes it', async () => {
     await whileOpen(async () => {
       await settled(() => setSelectedSystemId(GOLDEN_GATE_SYSTEM.id))
-      expect(shown()).toBe(`${GOLDEN_GATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
+      expect(pageText()).toBe(`${GOLDEN_GATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
       await settled(() => setSelectedSystemId(GREENGATE_SYSTEM.id))
-      expect(shown()).toMatch(new RegExp(`^${GREENGATE_SYSTEM.id} \\|`))
+      expect(pageText()).toMatch(new RegExp(`^${GREENGATE_SYSTEM.id} \\|`))
     })
   })
 
@@ -61,18 +59,18 @@ describe('the system the window shows', () => {
     await whileOpen(async (m) => {
       store.set('seqeditor.overhangSystems.selected.v1', GOLDEN_GATE_SYSTEM.id) // written behind the store's back
       await m.render(<Probe />)
-      expect(shown()).toMatch(new RegExp(`^${GOLDEN_GATE_SYSTEM.id} \\|`))
+      expect(pageText()).toMatch(new RegExp(`^${GOLDEN_GATE_SYSTEM.id} \\|`))
     })
   })
 
   it('lists a system that is saved and drops one that is deleted, as the store announces them', async () => {
     await whileOpen(async () => {
       await settled(() => saveUserSystem(mine))
-      expect(shown()).toBe(`${GREENGATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id},user-mine`)
+      expect(pageText()).toBe(`${GREENGATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id},user-mine`)
       await settled(() => setSelectedSystemId('user-mine'))
-      expect(shown()).toMatch(/^user-mine \|/)
+      expect(pageText()).toMatch(/^user-mine \|/)
       await settled(() => deleteUserSystem('user-mine'))
-      expect(shown()).toBe(`user-mine | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`) // the stored choice is not rewritten: the window falls back to the first system itself
+      expect(pageText()).toBe(`user-mine | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`) // the stored choice is not rewritten: the window falls back to the first system itself
     })
   })
 })

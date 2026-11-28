@@ -7,10 +7,10 @@ import { planHybrid } from './hybridPlan'
 import { planTypeIIS } from './typeIISPlan'
 import { arcMolecule, groupingCount, groupingsInOrder, groupingsWithinBudget, moleculeOfSpan } from './groupings'
 import { prepareParts } from './prepareParts'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part } from './cloningTestSequences'
 import { isFailure, type CloningPart, type PartSpan } from './cloningTypes'
 
-const parts: CloningPart[] = [400, 500, 600, 700].map((len, k) => ({ id: `P${k + 1}`, name: `P${k + 1}`, sequence: randomDna(len, 11 + k, ALL_SITES) }))
+const parts: CloningPart[] = [400, 500, 600, 700].map((len, k) => part(`P${k + 1}`, len, 11 + k))
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -48,7 +48,7 @@ describe('the groupings a planner tries until its time budget is spent', () => {
   it('are all of them, in the order the planners try them, when the budget is not spent, and the reasons stay empty', () => {
     clock(0)
     const reasons: string[] = []
-    const got = [...groupingsWithinBudget(undefined, 4, 1_000_000, reasons)]
+    const got = [...groupingsWithinBudget(4, 1_000_000, reasons)]
     expect(got).toEqual([...groupingsInOrder(4)])
     expect(got).toHaveLength(groupingCount(4))
     expect(reasons).toEqual([])
@@ -59,7 +59,7 @@ describe('the groupings a planner tries until its time budget is spent', () => {
     const reasons: string[] = []
     const got: number[][][] = []
     // the clock is read before each grouping: 0, 50 and 100 (the deadline itself) pass, 150 does not
-    for (const arcs of groupingsWithinBudget(undefined, 4, 100, reasons)) {
+    for (const arcs of groupingsWithinBudget(4, 100, reasons)) {
       got.push(arcs)
       t.now += 50
     }
@@ -67,23 +67,13 @@ describe('the groupings a planner tries until its time budget is spent', () => {
     expect(reasons).toEqual(['stopped after 3 of 11 ways to group the parts (time budget)'])
   })
 
-  it('are the one way the caller chose, and the sentence counts one way', () => {
-    clock(10)
-    const chosen = [[0, 1], [2, 3]]
-    const reasons: string[] = []
-    expect([...groupingsWithinBudget(chosen, 4, 1_000_000, reasons)]).toEqual([chosen])
-    expect(reasons).toEqual([])
-    expect([...groupingsWithinBudget(chosen, 4, 5, reasons)]).toEqual([])
-    expect(reasons).toEqual(['stopped after 0 of 1 ways to group the parts (time budget)'])
-  })
-
   it('come from the order a caller gives (the hybrid planner keeps chosen overhangs first), the number of ways still counting all of them', () => {
     clock(0)
     const reasons: string[] = []
     const mine = [[[0, 1], [2, 3]], [[1, 2], [3, 0]]]
-    expect([...groupingsWithinBudget(undefined, 4, 1_000_000, reasons, () => mine)]).toEqual(mine)
+    expect([...groupingsWithinBudget(4, 1_000_000, reasons, () => mine)]).toEqual(mine)
     clock(1000)
-    expect([...groupingsWithinBudget(undefined, 4, 5, reasons, () => mine)]).toEqual([])
+    expect([...groupingsWithinBudget(4, 5, reasons, () => mine)]).toEqual([])
     expect(reasons).toEqual(['stopped after 0 of 11 ways to group the parts (time budget)'])
   })
 
@@ -92,7 +82,7 @@ describe('the groupings a planner tries until its time budget is spent', () => {
     const searched = vi.fn(function* () {
       yield* groupingsInOrder(4)
     })
-    const loop = groupingsWithinBudget(undefined, 4, 1_000_000, [], searched)
+    const loop = groupingsWithinBudget(4, 1_000_000, [], searched)
     for (const _ of loop) break
     expect(searched).toHaveBeenCalledTimes(1)
     expect(loop.next().done).toBe(true)
@@ -113,13 +103,6 @@ describe('each planner says how far it got when its time budget is spent', () =>
 
   it('Type IIS and Gibson together', () => {
     expect(details(planHybrid(parts, { enzymes: ['BsaI'], timeBudgetMs: -1 }))).toContain('stopped after 0 of 11 ways to group the parts (time budget)')
-  })
-
-  it('with the arcs chosen, they count one way', () => {
-    const groups = [[0, 1], [2, 3]]
-    expect(details(planTypeIIS(parts, { stages: 'two-step', enzymes: ['BsaI'], groups, timeBudgetMs: -1 }))).toContain('stopped after 0 of 1 ways to group the parts (time budget)')
-    expect(details(planGibson(parts, { stages: 'two-step', groups, timeBudgetMs: -1 }))).toContain('stopped after 0 of 1 ways to group the parts (time budget)')
-    expect(details(planHybrid(parts, { enzymes: ['BsaI'], groups, timeBudgetMs: -1 }))).toContain('stopped after 0 of 1 ways to group the parts (time budget)')
   })
 
   it('say nothing of it where they have time', () => {

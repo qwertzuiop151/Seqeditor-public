@@ -18,19 +18,10 @@ import {
   toConstructPosition,
   type FrameFeature,
 } from '../../util/readingFrame'
+import { mulberry32 } from '../codon/rng'
+import { basesFrom } from '../cloning/cloningTestSequences'
 
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 const AMINO = 'ACDEFGHIKLMNPQRSTVWY'
-const randomBases = (n: number, rnd: () => number) => Array.from({ length: n }, () => 'ACGT'[Math.floor(rnd() * 4)]).join('')
 /** DNA that encodes `aaCount` random residues (each with a random synonymous codon), then a stop codon when `stop`. */
 function codingDna(aaCount: number, rnd: () => number, stop: boolean): string {
   let dna = ''
@@ -46,9 +37,9 @@ const splicedProtein = (seq: string, exons: { start: number; end: number }[]) =>
 
 /** exon 1 (30 codons) + intron of `intronLen` bases + exon 2 (29 codons and a stop). */
 function joinedConstruct(seed: number, intronLen: number) {
-  const rnd = mulberry(seed)
+  const rnd = mulberry32(seed)
   const exon1 = codingDna(30, rnd, false)
-  const intron = 'GT' + randomBases(intronLen - 4, rnd) + 'AG'
+  const intron = 'GT' + basesFrom(intronLen - 4, rnd) + 'AG'
   const exon2 = codingDna(29, rnd, true)
   const seq = exon1 + intron + exon2
   const exons = [{ start: 0, end: exon1.length - 1 }, { start: exon1.length + intron.length, end: seq.length - 1 }]
@@ -89,7 +80,7 @@ describe('the frame of a joined CDS', () => {
 
 describe('mapping the coding sequence back to the construct, through the exons', () => {
   // a 40 bp circle with a joined CDS across the origin: exons 30..39 and 0..9 (listed in coding order, as join(31..40,1..10) is), and a reverse gene of the same exons
-  const circ = randomBases(40, mulberry(5))
+  const circ = basesFrom(40, mulberry32(5))
   const exons = [{ start: 30, end: 39 }, { start: 0, end: 9 }]
   const across = (strand: number): FrameFeature => ({ id: 'a', name: 'across', type: 'CDS', start: 30, end: 9, strand, locations: exons })
 
@@ -110,7 +101,7 @@ describe('mapping the coding sequence back to the construct, through the exons',
   })
 
   it('round-trips every base of a forward and of a reverse gene of three exons, with codon_start 2', () => {
-    const t = randomBases(200, mulberry(6))
+    const t = basesFrom(200, mulberry32(6))
     const three = [{ start: 20, end: 49 }, { start: 80, end: 99 }, { start: 140, end: 169 }]
     for (const strand of [1, -1]) {
       const [f] = codingFramesForSelection([{ id: 'c', name: 'c', type: 'CDS', start: 20, end: 169, strand, locations: three, codonStart: 2 }], { start: 60, end: 150 }, t.length)
@@ -144,7 +135,7 @@ describe('the selection as a search window in the coding sequence', () => {
   }
 
   it('agrees with walking the selection base by base, for forward and reverse genes, plain and joined, across the origin', () => {
-    const rnd = mulberry(77)
+    const rnd = mulberry32(77)
     for (let round = 0; round < 300; round++) {
       const N = 60 + Math.floor(rnd() * 140)
       const joined = rnd() < 0.6

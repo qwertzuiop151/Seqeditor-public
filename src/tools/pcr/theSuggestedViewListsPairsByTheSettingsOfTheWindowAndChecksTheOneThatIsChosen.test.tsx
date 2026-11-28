@@ -4,12 +4,12 @@
 // read by what it prints; the expected rows are worked out from where the oligos are cut from the template, never from the code under test. Only the embedded OVE Sequence View (which
 // node cannot load) is replaced, by a recorder of what it is handed.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
+import { mount } from '../../workspace/headlessDomForComponentTests'
 import type { ReactElement } from 'react'
 import RegionPairsPanel from './RegionPrimersView'
 import type { RegionPair } from './primersForRegion'
+import { dnaFromLowBits, rc } from '../cloning/cloningTestSequences'
+import { dom, everyNode, pageText, click, type ShimNode } from '../../workspace/headlessDomNodesForComponentTests'
 
 // the Sequence View of a pair, as far as this file reads it: which two primers it draws and how far the product reaches beyond the region on each side
 vi.mock('./PairSequenceView', async () => {
@@ -25,25 +25,11 @@ vi.mock('./PairSequenceView', async () => {
   }
 })
 
-interface ShimNode {
-  tagName?: string
-  attributes?: Record<string, string>
-  childNodes: ShimNode[]
-  textContent: string
-}
-const dom = shim as { document: { body: ShimNode }; fire(target: unknown, type: string, props?: Record<string, unknown>): unknown }
-const everyNode = (n: ShimNode, out: ShimNode[] = []): ShimNode[] => {
-  out.push(n)
-  for (const c of n.childNodes) everyNode(c, out)
-  return out
-}
-const text = () => dom.document.body.textContent
 const button = (label: string): ShimNode => {
   const found = everyNode(dom.document.body).find((n) => n.tagName === 'BUTTON' && n.textContent === label)
   if (!found) throw new Error(`no button "${label}"`)
   return found
 }
-const click = (node: ShimNode) => settled(() => void dom.fire(node, 'click'))
 const pairRows = (): ShimNode[] => {
   const table = everyNode(dom.document.body).find((n) => n.tagName === 'TABLE' && everyNode(n).find((c) => c.tagName === 'TH')?.textContent === 'Forward')
   return table ? everyNode(table).filter((n) => n.tagName === 'TR' && n.childNodes.some((c) => c.tagName === 'TD')) : []
@@ -69,21 +55,9 @@ const show = async (element: ReactElement) => {
   return m
 }
 
-function dna(n: number, seed: number): string {
-  let a = seed | 0
-  let s = ''
-  for (let i = 0; i < n; i++) {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), a | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    s += 'ACGT'[((t ^ (t >>> 14)) >>> 0) % 4]
-  }
-  return s
-}
-const rc = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A']).join('')
 const fmt = (n: number) => n.toLocaleString('en-US')
 
-const T = dna(3000, 7)
+const T = dnaFromLowBits(3000, 7)
 const REGION = { start: 1000, end: 1100 }
 // Four forward oligos upstream of the region and five reverse oligos downstream of it, 24 nt each, cut from the template: 20 pairs. Their offsets are chosen so that no two
 // products have the same size (checked below), and every product contains the region.
@@ -123,17 +97,17 @@ describe('the grid of oligos of this file', () => {
 describe('the pairs that are listed', () => {
   it('are the five of the smallest products at first, with the size, the bases beyond the region on each side and the number of products of each', async () => {
     await show(view())
-    expect(text()).toContain('Primer pairs (5 of 20)')
+    expect(pageText()).toContain('Primer pairs (5 of 20)')
     expect(listed()).toEqual(GRID.slice(0, 5).map(asRow))
   })
 
   it('"Show more" adds ten pairs at a time, in the same order, until all are listed and the button is gone', async () => {
     await show(view())
     await click(button('Show more'))
-    expect(text()).toContain('Primer pairs (15 of 20)')
+    expect(pageText()).toContain('Primer pairs (15 of 20)')
     expect(listed()).toEqual(GRID.slice(0, 15).map(asRow))
     await click(button('Show more'))
-    expect(text()).toContain('Primer pairs (20 of 20)')
+    expect(pageText()).toContain('Primer pairs (20 of 20)')
     expect(listed()).toEqual(GRID.map(asRow))
     expect(everyNode(dom.document.body).some((n) => n.tagName === 'BUTTON' && n.textContent === 'Show more')).toBe(false)
   })
@@ -149,17 +123,17 @@ describe('the pairs that are listed', () => {
     await show(view({ maxProduct: 1500 }))
     const within = GRID.filter((g) => g.length <= 1500)
     expect(within.length).toBeGreaterThan(5)
-    expect(text()).toContain(`Primer pairs (5 of ${within.length})`)
+    expect(pageText()).toContain(`Primer pairs (5 of ${within.length})`)
     expect(listed()).toEqual(within.slice(0, 5).map(asRow))
     await mounted.pop()!.unmount()
     await show(view({ maxProduct: 1000 }))
     expect(listed()).toEqual([])
-    expect(text()).toContain('No pair of oligos gives a product of up to 1,000 bp that contains the region.')
+    expect(pageText()).toContain('No pair of oligos gives a product of up to 1,000 bp that contains the region.')
   })
 
   it('offer no "Show more" when the pairs listed are all there are (five of five)', async () => {
     await show(view({ maxProduct: GRID[4].length })) // the size of the fifth pair is within the limit, the sixth is not
-    expect(text()).toContain('Primer pairs (5 of 5)')
+    expect(pageText()).toContain('Primer pairs (5 of 5)')
     expect(listed()).toEqual(GRID.slice(0, 5).map(asRow))
     expect(everyNode(dom.document.body).some((n) => n.tagName === 'BUTTON' && n.textContent === 'Show more')).toBe(false)
   })
@@ -183,14 +157,14 @@ describe('the pair that is chosen', () => {
     opened.length = 0
     await show(chosenView())
     const g0 = GRID[0]
-    expect(text()).toContain(`PCR check: ${g0.fwd} + ${g0.rev}`)
+    expect(pageText()).toContain(`PCR check: ${g0.fwd} + ${g0.rev}`)
     expect(sequenceView()).toEqual({ primers: [g0.fwd, g0.rev], before: g0.before, after: g0.after })
     expect(products()).toEqual([[String(g0.length), `${g0.fwd} + ${g0.rev}`]])
 
     const g3 = GRID[3]
     await click(pairRows()[3])
-    expect(text()).toContain(`PCR check: ${g3.fwd} + ${g3.rev}`)
-    expect(text()).not.toContain(`PCR check: ${g0.fwd} + ${g0.rev}`)
+    expect(pageText()).toContain(`PCR check: ${g3.fwd} + ${g3.rev}`)
+    expect(pageText()).not.toContain(`PCR check: ${g0.fwd} + ${g0.rev}`)
     expect(sequenceView()).toEqual({ primers: [g3.fwd, g3.rev], before: g3.before, after: g3.after })
     expect(products()).toEqual([[String(g3.length), `${g3.fwd} + ${g3.rev}`]])
     await click(button('Open in Manual'))
@@ -202,10 +176,10 @@ describe('the pair that is chosen', () => {
     await click(button('Show more'))
     await click(pairRows()[12])
     expect(listed()).toHaveLength(15)
-    expect(text()).toContain(`PCR check: ${GRID[12].fwd} + ${GRID[12].rev}`)
+    expect(pageText()).toContain(`PCR check: ${GRID[12].fwd} + ${GRID[12].rev}`)
     await m.render(view({ k: 13 }))
     expect(listed()).toEqual(GRID.slice(0, 5).map(asRow))
-    expect(text()).toContain(`PCR check: ${GRID[0].fwd} + ${GRID[0].rev}`)
+    expect(pageText()).toContain(`PCR check: ${GRID[0].fwd} + ${GRID[0].rev}`)
     expect(sequenceView().primers).toEqual([GRID[0].fwd, GRID[0].rev])
   })
 })
@@ -247,7 +221,7 @@ describe('the PCR check of every pair follows the settings of the window', () =>
     expect(listed()).toEqual([['oAcrossF', 'oAcrossR', '222', '50 / 72', '1']])
     await m.render(view({ region, tableOligos: across, circular: false }))
     expect(listed()).toEqual([])
-    expect(text()).toContain('No pair of oligos gives a product of up to 100,000 bp that contains the region.')
+    expect(pageText()).toContain('No pair of oligos gives a product of up to 100,000 bp that contains the region.')
   })
 })
 
@@ -267,7 +241,7 @@ describe('the oligos that could not be searched', () => {
 
   it('are named also where no pair is found', async () => {
     await show(view({ tableOligos: [FWD[0], ambiguous('oAmb1')] }))
-    expect(text()).toContain('No pair of oligos gives a product of up to 100,000 bp that contains the region.')
+    expect(pageText()).toContain('No pair of oligos gives a product of up to 100,000 bp that contains the region.')
     expect(note()!.textContent).toBe('· 1 oligo with ambiguous bases not searched')
   })
 

@@ -23,6 +23,7 @@ import { forbiddenMotifConstraint, homopolymerConstraint, repeatConstraint, type
 import type { AvoidMotif } from '../codon/avoidMotifs'
 import { gcFractionOfLength } from '../../util/dna'
 import { labelMap } from '../codon/avoidMotifs'
+import { mulberry32 } from '../codon/rng'
 
 /** The longest sequence the length field accepts. The repair is bounded in its own right (REPAIR_* below). */
 export const MAX_RANDOM_BASES = 50000
@@ -64,21 +65,9 @@ export interface RandomSequenceResult {
   gaveUp: boolean
 }
 
-/**
- * mulberry32 — a small, fast, well-distributed 32-bit PRNG. Chosen over `Math.random()` because the
- * whole point is reproducibility: `Math.random()` cannot be seeded, so a sequence generated with it
- * exists only as long as someone keeps the file.
- */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+// The generator is `mulberry32` of tools/codon/rng.ts (one definition; this module had a written-out copy that gave the same numbers: 400,000 numbers over 20 seeds compared, 27.11.2026).
+// A seedable PRNG is chosen over `Math.random()` because the whole point is reproducibility: `Math.random()` cannot be seeded, so a sequence generated with it exists only as long as
+// someone keeps the file.
 
 /** A fresh seed for the "new seed" button. Not pure — kept out of the generator on purpose. */
 export function newSeed(): number {

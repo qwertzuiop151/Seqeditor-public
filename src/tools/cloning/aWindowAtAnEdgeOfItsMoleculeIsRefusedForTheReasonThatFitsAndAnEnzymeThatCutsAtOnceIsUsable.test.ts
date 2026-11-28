@@ -8,6 +8,7 @@ import { enzymeGeometry } from './enzymeGeometry'
 import { forwardPrimer, reversePrimer } from './typeIISPrimers'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { DEFAULT_RULES } from './cloningTypes'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
 const target = randomDna(100, 1, ALL_SITES) // a circle of 100 bases
 const molecule = { id: 'm', name: 'm', start: 0, length: 40 } // bases 0..39; the 60 bases behind it are shared half and half: 40..69 belong behind it, 70..99 before it
@@ -46,7 +47,7 @@ describe('an enzyme that cuts directly after its site', () => {
   const store = new Map<string, string>()
   beforeEach(() => {
     store.clear()
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) })
+    vi.stubGlobal('localStorage', memoryStorage(store))
   })
   afterEach(() => vi.unstubAllGlobals())
 

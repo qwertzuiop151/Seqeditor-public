@@ -3,17 +3,12 @@
 // reordering of the lines breaks and a wrong value passed on does not; here the REAL frame is mounted (react-dom on the DOM stand-in, workspace/headlessDomForComponentTests.ts)
 // and the three views are read by what they print. Only the oligo tables (a store) and the embedded OVE Sequence View (which node cannot load) are replaced.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-// React decides at load whether the DOM supports the input event; the stand-in declares none, so it is declared before react-dom loads (typing into a field is driven below)
-await vi.hoisted(async () => {
-  // @ts-expect-error -- a plain .mjs script without a declaration file
-  const stand = (await import('../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs')) as { document: Record<string, unknown> }
-  stand.document.oninput = null
-})
+import '../../workspace/headlessDomDeclaresTheInputEvent'
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import type { ReactElement } from 'react'
 import PcrWorkbenchView, { type PcrPayload } from './PcrWorkbenchView'
+import { dnaFromLowBits, rc } from '../cloning/cloningTestSequences'
+import { dom, everyNode, pageText, rowsOf, typeIntoField, type ShimNode } from '../../workspace/headlessDomNodesForComponentTests'
 
 const tables = vi.hoisted(() => ({ oligos: [] as { name: string; sequence: string }[] }))
 vi.mock('../../io/useOligoTables', () => {
@@ -23,46 +18,18 @@ vi.mock('../../io/useOligoTables', () => {
 // the embedded OVE Sequence View cannot be loaded in node: the view of a pair is not what this file reads
 vi.mock('./PairSequenceView', () => ({ default: () => null }))
 
-interface ShimNode {
-  tagName?: string
-  attributes?: Record<string, string>
-  childNodes: ShimNode[]
-  textContent: string
-  value?: string
-  type?: string
-}
-const dom = shim as { document: { body: ShimNode }; Element: { prototype: object }; fire(target: unknown, type: string, props?: Record<string, unknown>): unknown }
 // React reads select.options when it mounts a <select> (the "Match" field); the stand-in has none
 Object.defineProperty(dom.Element.prototype, 'options', { get(this: ShimNode) { return this.childNodes.filter((c) => c.tagName === 'OPTION') }, configurable: true })
 
-const everyNode = (n: ShimNode, out: ShimNode[] = []): ShimNode[] => {
-  out.push(n)
-  for (const c of n.childNodes) everyNode(c, out)
-  return out
-}
 const button = (label: string): ShimNode => {
   const found = everyNode(dom.document.body).find((n) => n.tagName === 'BUTTON' && (n.attributes?.['aria-label'] === label || n.textContent === label))
   if (!found) throw new Error(`no button "${label}"`)
   return found
 }
 const click = (label: string) => settled(() => void dom.fire(button(label), 'click'))
-const text = () => dom.document.body.textContent
-/** The body rows of the table whose first column is headed `first`, as the text of their cells. */
-const rowsOf = (first: string): string[][] => {
-  const table = everyNode(dom.document.body).find((n) => n.tagName === 'TABLE' && everyNode(n).find((c) => c.tagName === 'TH')?.textContent === first)
-  if (!table) return []
-  return everyNode(table)
-    .filter((n) => n.tagName === 'TR' && n.childNodes.some((c) => c.tagName === 'TD'))
-    .map((tr) => tr.childNodes.filter((c) => c.tagName === 'TD').map((c) => c.textContent))
-}
 /** The field whose lower bound is `min` (the exact 3' match: 10; the largest product: 100). */
 const numberField = (min: number): ShimNode => everyNode(dom.document.body).find((n) => n.tagName === 'INPUT' && n.attributes?.min === String(min))!
-const typeInto = (field: ShimNode, typed: string) =>
-  settled(() => {
-    field.type = 'number'
-    field.value = typed
-    dom.fire(field, 'input', {})
-  })
+const typeInto = (field: ShimNode, typed: string) => typeIntoField(field, typed, 'number')
 /** The primers the Manual list shows: name, the sequence that is simulated (the first line of the row's tooltip) and the length it prints. */
 const listed = () =>
   everyNode(dom.document.body)
@@ -75,23 +42,11 @@ afterEach(async () => {
 })
 const show = async (element: ReactElement) => void mounted.push(await mount(element))
 
-function dna(n: number, seed: number): string {
-  let a = seed | 0
-  let s = ''
-  for (let i = 0; i < n; i++) {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), a | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    s += 'ACGT'[((t ^ (t >>> 14)) >>> 0) % 4]
-  }
-  return s
-}
-const rc = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A']).join('')
 const frame = (payload: Partial<PcrPayload> & Pick<PcrPayload, 'sequence'>) => (
   <PcrWorkbenchView payload={{ circular: false, docTitle: 'construct.gb', editorName: 'frame-test', ...payload }} api={{} as never} />
 )
 
-const T = dna(3000, 7)
+const T = dnaFromLowBits(3000, 7)
 // A forward oligo over 2900..2921 and a reverse oligo over 100..121: their 222 bp product runs over the origin, so it exists on a circle only.
 const ACROSS = [
   { name: 'oAcrossF', sequence: T.slice(2900, 2922) },
@@ -103,12 +58,12 @@ describe('the window starts circular whatever the file says, and the views follo
   it('Suggested: a pair whose product runs over the origin is listed on a circle, not on a linear template, and again after Circular', async () => {
     tables.oligos = ACROSS
     await show(frame({ sequence: T, circular: false, region: ACROSS_REGION }))
-    expect(text()).toContain('Primer pairs (1 of 1)')
+    expect(pageText()).toContain('Primer pairs (1 of 1)')
     // forward, reverse, product 100 + 122 = 222 bp, bases beyond the region 2950 - 2900 = 50 before and 121 - 49 = 72 after, one product
     expect(rowsOf('Forward')).toEqual([['oAcrossF', 'oAcrossR', '222', '50 / 72', '1']])
     await click('Linear')
-    expect(text()).toContain('No pair of oligos gives a product of up to 10,000 bp that contains the region.')
-    expect(text()).not.toContain('Primer pairs (')
+    expect(pageText()).toContain('No pair of oligos gives a product of up to 10,000 bp that contains the region.')
+    expect(pageText()).not.toContain('Primer pairs (')
     await click('Circular')
     expect(rowsOf('Forward')).toEqual([['oAcrossF', 'oAcrossR', '222', '50 / 72', '1']])
   })
@@ -117,11 +72,11 @@ describe('the window starts circular whatever the file says, and the views follo
     tables.oligos = []
     await show(frame({ sequence: T, circular: false, region: ACROSS_REGION }))
     await click('Design')
-    expect(text()).toContain('Primers for the selection (100 bp)')
-    expect(text()).not.toContain('has no origin')
+    expect(pageText()).toContain('Primers for the selection (100 bp)')
+    expect(pageText()).not.toContain('has no origin')
     await click('Linear')
-    expect(text()).toContain('A linear construct has no origin: the selection cannot span it.')
-    expect(text()).not.toContain('Primers for the selection')
+    expect(pageText()).toContain('A linear construct has no origin: the selection cannot span it.')
+    expect(pageText()).not.toContain('Primers for the selection')
   })
 
   it('Manual: the products of a reaction round the origin exist on a circle only', async () => {
@@ -130,7 +85,7 @@ describe('the window starts circular whatever the file says, and the views follo
     expect(rowsOf('Size (bp)')).toEqual([['222', 'oAcrossF + oAcrossR']])
     await click('Linear')
     expect(rowsOf('Size (bp)')).toEqual([])
-    expect(text()).toContain('No product: no convergent primer pair.')
+    expect(pageText()).toContain('No product: no convergent primer pair.')
     await click('Circular')
     expect(rowsOf('Size (bp)')).toEqual([['222', 'oAcrossF + oAcrossR']])
   })
@@ -172,12 +127,12 @@ describe('the view the window opens on, and what it carries into Manual', () => 
   it('a region without primers opens Suggested; with primers handed over it opens Manual and holds them; with neither it opens Manual', async () => {
     tables.oligos = ACROSS
     await show(frame({ sequence: T, region: ACROSS_REGION }))
-    expect(text()).toContain('Primer pairs (1 of 1)')
+    expect(pageText()).toContain('Primer pairs (1 of 1)')
     expect(button('Suggested').attributes!['aria-checked']).toBe('true')
     await mounted.pop()!.unmount()
 
     await show(frame({ sequence: T, region: ACROSS_REGION, initialPrimers: [{ name: 'oSeed', sequence: ON_MAP }] }))
-    expect(text()).not.toContain('Primer pairs (')
+    expect(pageText()).not.toContain('Primer pairs (')
     expect(button('Manual').attributes!['aria-checked']).toBe('true')
     expect(listed().map((p) => p.name)).toEqual(['oSeed'])
     await mounted.pop()!.unmount()
@@ -206,7 +161,7 @@ describe('the view the window opens on, and what it carries into Manual', () => 
     expect(rowsOf('Forward')).toEqual([['oSame', 'oSame', '424', '100 / 223', '1']])
     await click('Open in Manual')
     expect(button('Manual').attributes!['aria-checked']).toBe('true')
-    expect(text()).not.toContain('Primer pairs (')
+    expect(pageText()).not.toContain('Primer pairs (')
     expect(listed()).toEqual([
       { name: 'oSame', sequence: fwd, length: '24 nt' },
       { name: 'oSame (reverse)', sequence: rev, length: '24 nt' },
@@ -237,7 +192,7 @@ describe('the settings of the header reach the view that is open', () => {
     await typeInto(numberField(100), '1000')
     expect(rowsOf('Forward').map((r) => r.slice(0, 3))).toEqual([['oF', 'oNear', '424']])
     await typeInto(numberField(100), '300')
-    expect(text()).toContain('No pair of oligos gives a product of up to 300 bp that contains the region.')
+    expect(pageText()).toContain('No pair of oligos gives a product of up to 300 bp that contains the region.')
   })
 
   it('an exact 3′ match typed into the field decides which oligos bind: an oligo that anneals with 12 bases is listed at 12 and not at 14', async () => {

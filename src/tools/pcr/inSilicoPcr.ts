@@ -53,8 +53,6 @@ export interface Amplicon {
 interface PcrOptions {
   /** Exact 3'-terminal match length. Default 12; expose 10-15. */
   k?: number
-  /** Drop enumerated products longer than this (bp). Default: no cap. */
-  maxProductLen?: number
 }
 
 /**
@@ -259,7 +257,6 @@ export function inSilicoPcr(
       const union = crossedAmpliconLength(f.pos3, r.pos3, basesOf.get(f.primer)!, basesOf.get(r.primer)!, k, N, circular)
       if (union !== null) products.push({ length: union, crossed: true })
       for (const { length, crossed } of products) {
-        if (opts.maxProductLen != null && length > opts.maxProductLen) continue
         amplicons.push({ fwdPrimer: f.primer, revPrimer: r.primer, fwdSite: f, revSite: r, length, crossed })
       }
     }

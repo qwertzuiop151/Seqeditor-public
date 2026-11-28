@@ -5,19 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { defaultConstraintSet, forbiddenMotifConstraint, repair, repeatConstraint, type ConstraintSet } from './constraints'
 import { translate } from './geneticCode'
 import { gcFractionOfLength as gcFraction } from '../../util/dna'
+import { mulberry32 } from './rng'
 
 /** AT-rich codons of amino acids that have a synonym with more G/C (K, N, I, L, F, Y, E, D, Q, H), in a fixed pseudo-random order: no repeat of 15 bases is made of them. */
 function atRichCodons(count: number, seed: number): string {
   const pool = ['AAA', 'AAT', 'ATT', 'TTA', 'TTT', 'TAT', 'GAA', 'GAT', 'CAA', 'CAT', 'ATA']
-  let a = seed >>> 0
+  const rnd = mulberry32(seed)
   let out = ''
-  for (let i = 0; i < count; i++) {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    out += pool[Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * pool.length)]
-  }
+  for (let i = 0; i < count; i++) out += pool[Math.floor(rnd() * pool.length)]
   return out
 }
 

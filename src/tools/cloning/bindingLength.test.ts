@@ -5,10 +5,9 @@ import { revComp } from '../../util/dna'
 import { bindingLength, bindingLengths, oligoKey } from './cloningViewModel'
 import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
-import { isFailure, type CloningPart } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { isFailure } from './cloningTypes'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 
-const part = (name: string, len: number, seed: number): CloningPart => ({ id: name, name, sequence: randomDna(len, seed, ALL_SITES) })
 const longestSuffixOn = (primer: string, strand: string, floor: number): number => {
   for (let k = primer.length; k >= floor; k--) if (strand.includes(primer.slice(primer.length - k))) return k
   return floor

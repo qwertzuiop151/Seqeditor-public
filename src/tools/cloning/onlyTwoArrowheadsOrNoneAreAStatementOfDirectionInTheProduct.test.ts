@@ -6,7 +6,7 @@ import { assemblyMapOfPlan } from './assemblyMap'
 import { productOfPlan } from './cloningProduct'
 import { annotationsInRange, directionOfArrowhead } from './partAnnotations'
 import { planCloning } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'
 
 describe('directionOfArrowhead', () => {
@@ -38,8 +38,8 @@ describe('the product and the assembly map of a part with one feature of each ar
   const ann = annotationsInRange(sd as never, { start: 200, end: 799 }, SRC)
   const parts = [
     { id: 'A', name: 'A', sequence: src.slice(200, 800), template: { sequence: src, circular: true, start: 200 } },
-    { id: 'B', name: 'B', sequence: randomDna(650, 12, ALL_SITES) },
-    { id: 'C', name: 'C', sequence: randomDna(600, 13, ALL_SITES) },
+    part('B', 650, 12),
+    part('C', 600, 13),
   ]
   const plan = planCloning(parts, { chemistry: 'gibson' })
   const directions = (features: { name: string; notes: Record<string, string[]> }[]) => Object.fromEntries(['fTOP', 'fBOTTOM', 'fBOTH', 'fNONE', 'fPLAIN'].map((n) => [n, features.find((f) => f.name === n)?.notes.direction ?? null]))

@@ -42,20 +42,23 @@ describe('a site across the origin of the construct', () => {
 })
 
 describe('the sites of the enzymes in the finished product', () => {
-  it('are counted on the circle: an enzyme used for an arc that has a site across the origin of the construct reports it', () => {
-    // arc 1 = A + B has no site (a line); the closing tube takes the other enzyme; the product holds one site of the first one, across its origin
-    const parts = [part('A', startHalf + free(600, 21)), part('B', free(600, 22)), part('C', free(600, 23) + endHalf)]
+  it('are counted on the circle: an enzyme used for the arcs reports a site that lies across the origin of the finished circle', () => {
+    // The search cuts four parts into the arcs (D + A) and (B + C) first, and the finished circle is written from D on. The site lies across C | D (C ends with its first half, D begins with its
+    // second): across the origin of that circle, and in neither arc (a line holds none), so the enzyme tried first joins both arcs; the closing tube takes the other enzyme, the one the circle
+    // holds no site of. The product holds one site of the first one, which a count along a line does not see.
+    const parts = [part('A', free(600, 21)), part('B', free(600, 22)), part('C', free(600, 23) + endHalf), part('D', startHalf + free(600, 24))]
     const other = ['BsaI', 'BsmBI'].find((n) => n !== first)!
-    const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'two-step', enzymes: ['BsaI', 'BsmBI'], groups: [[0, 1], [2]] } })
+    const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'two-step', enzymes: ['BsaI', 'BsmBI'] } })
     if (isFailure(plan)) throw new Error(`no plan: ${plan.reason} | ${plan.details.join(' | ')}`)
+    expect(plan.junctions.filter((j) => j.stage === 1).map((j) => `${j.leftPart}|${j.rightPart}:${j.enzyme}`).sort()).toEqual([`B|C:${first}`, `D|A:${first}`])
     expect(plan.verification.sitesInProduct).toEqual({ [first]: 1, [other]: 0 })
   })
 })
 
 describe('a site that only appears when an arc is read as a circle', () => {
-  // arc 1 = A + B begins with the second half of the site and ends with its first half: a line has no site, the circle of the two has one
-  const parts = [part('A', startHalf + free(600, 11)), part('B', free(600, 12) + endHalf), part('C', free(600, 13)), part('D', free(600, 14))]
-  const groups = [[0, 1], [2, 3]]
+  // The arc A + B begins with the second half of the site and ends with its first half: a line has no site, the circle of the two has one. The list starts at B (the circle is A, B, C, D), so that
+  // the first way the search cuts four parts is the arcs (A + B) and (C + D), and A + B is Tube A.
+  const parts = [part('B', free(600, 12) + endHalf), part('C', free(600, 13)), part('D', free(600, 14)), part('A', startHalf + free(600, 11))]
 
   it('set-up: no site in the construct, none in any part, and the enzyme tried first is the one whose halves are planted', () => {
     const prepared = prepareParts(parts)
@@ -66,8 +69,9 @@ describe('a site that only appears when an arc is read as a circle', () => {
   })
 
   it(`the tube of the arc uses ${first}, the enzyme tried first`, () => {
-    const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'two-step', enzymes: ['BsaI', 'BsmBI'], groups } })
+    const plan = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'two-step', enzymes: ['BsaI', 'BsmBI'] } })
     if (isFailure(plan)) throw new Error(`no plan: ${plan.reason} | ${plan.details.join(' | ')}`)
+    expect(plan.amplicons.map((a) => a.name)).toContain('A + B')
     const tubeA = plan.stages.flatMap((s) => s.reactions).filter((r) => r.name.startsWith('Tube A:') && !r.name.endsWith('PCR'))
     expect(tubeA.map((r) => r.name)).toEqual([`Tube A: ${first}`])
   })

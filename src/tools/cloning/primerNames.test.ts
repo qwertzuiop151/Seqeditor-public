@@ -4,12 +4,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyPrimerNames, cleanPrimerName, defaultPrimerNames, isDefaultPrimerName, loadPrimerNames, nameConflicts, primerKey, withPrimerName } from './primerNames'
 import { planCloning } from './planCloning'
-import { isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { isFailure, type CloningPlan } from './cloningTypes'
+import { part } from './cloningTestSequences'
+import { memoryStorage } from '../../enzymes/localStorageMock'
 
-const mk = (n: string, len: number, s: number): CloningPart => ({ id: n, name: n, sequence: randomDna(len, s, ALL_SITES) })
 function planOf(chemistry: 'typeIIS' | 'gibson', seed: number): CloningPlan {
-  const plan = planCloning([mk('A', 900, seed), mk('B', 700, seed + 1), mk('C', 800, seed + 2)], chemistry === 'typeIIS' ? { chemistry, typeIIS: { enzymes: ['SapI'] } } : { chemistry })
+  const plan = planCloning([part('A', 900, seed), part('B', 700, seed + 1), part('C', 800, seed + 2)], chemistry === 'typeIIS' ? { chemistry, typeIIS: { enzymes: ['SapI'] } } : { chemistry })
   if (isFailure(plan)) throw new Error(plan.reason)
   return plan
 }
@@ -105,12 +105,7 @@ describe('names that cannot go into the oligo tables', () => {
 
 describe('the names are remembered', () => {
   beforeEach(() => {
-    const store = new Map<string, string>()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-      setItem: (k: string, v: string) => void store.set(k, String(v)),
-      removeItem: (k: string) => void store.delete(k),
-    })
+    vi.stubGlobal('localStorage', memoryStorage())
   })
   afterEach(() => vi.unstubAllGlobals())
 

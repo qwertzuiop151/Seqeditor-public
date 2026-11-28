@@ -8,11 +8,10 @@ import { bindingLengths, oligoKey } from './cloningViewModel'
 import { planCloning, type PlanOptions } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part } from './cloningTestSequences'
 
-const mk = (n: string, len: number, s: number): CloningPart => ({ id: n, name: n, sequence: randomDna(len, s, ALL_SITES) })
 function plan4(opt: PlanOptions, seed: number): { plan: CloningPlan; binding: Map<string, number>; parts: CloningPart[] } {
-  const parts = [mk('P1', 900, seed), mk('P2', 700, seed + 1), mk('P3', 1100, seed + 2), mk('P4', 800, seed + 3)]
+  const parts = [part('P1', 900, seed), part('P2', 700, seed + 1), part('P3', 1100, seed + 2), part('P4', 800, seed + 3)]
   const plan = planCloning(parts, opt)
   if (isFailure(plan)) throw new Error(plan.reason)
   return { plan, binding: bindingLengths(plan, planTemplates(plan, parts)), parts }

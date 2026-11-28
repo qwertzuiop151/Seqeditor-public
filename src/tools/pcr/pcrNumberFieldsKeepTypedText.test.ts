@@ -11,6 +11,7 @@ import { parseNumberDraft } from '../../ui/NumberInput'
 import PcrMatchControl from './PcrMatchControl'
 import { MATCH_K_MAX, MATCH_K_MIN, PRODUCT_UP_TO_MIN } from './pcrWorkbench'
 import { inSilicoPcr } from './inSilicoPcr'
+import { rc } from '../cloning/cloningTestSequences'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
@@ -56,10 +57,9 @@ describe('Exact 3′ match (nt)', () => {
     const bases = 'ACGT'
     let x = 7
     const t = Array.from({ length: 3000 }, () => bases[((x = (x * 1103515245 + 12345) & 0x7fffffff) >> 16) % 4]).join('')
-    const comp = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c] ?? 'N').join('')
     const primers = [
       { name: 'F', sequence: t.slice(100, 125) },
-      { name: 'R', sequence: comp(t.slice(1000, 1030)) },
+      { name: 'R', sequence: rc(t.slice(1000, 1030)) },
     ]
     for (const typed of ['12.5', '13', '1', '12']) {
       const k = typeOverSelected(12, typed, min, max)

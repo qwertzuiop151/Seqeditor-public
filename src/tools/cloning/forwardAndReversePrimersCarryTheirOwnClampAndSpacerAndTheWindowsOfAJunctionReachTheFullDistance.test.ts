@@ -6,10 +6,10 @@ import { describe, expect, it } from 'vitest'
 import { planCloning } from './planCloning'
 import { enzymeGeometry } from './enzymeGeometry'
 import { junctionCandidates } from './typeIISWindows'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
-import { DEFAULT_RULES, isFailure, type CloningPart } from './cloningTypes'
+import { ALL_SITES, randomDna, partsOfLength } from './cloningTestSequences'
+import { DEFAULT_RULES, isFailure } from './cloningTypes'
 
-const part = (id: string, seed: number): CloningPart => ({ id, name: id, sequence: randomDna(600, seed, ALL_SITES) })
+const part = partsOfLength(600)
 
 describe('the tail of a Type IIS primer', () => {
   const tailsOf = (enzyme: string) => {

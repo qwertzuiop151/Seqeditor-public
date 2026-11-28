@@ -5,14 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { carriedVariants } from './carryParts'
 import { sameCircle } from './cloningMath'
 import { planCloning, type Chemistry } from './planCloning'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { ALL_SITES, randomDna, part } from './cloningTestSequences'
 import { isFailure, type CloningPart } from './cloningTypes'
 
 const P: CloningPart[] = [
-  { id: 'P0', name: 'P0', sequence: randomDna(34, 1, ALL_SITES) },
-  { id: 'P1', name: 'P1', sequence: randomDna(39, 2, ALL_SITES) },
-  { id: 'P2', name: 'P2', sequence: randomDna(446, 3, ALL_SITES) },
-  { id: 'P3', name: 'P3', sequence: randomDna(51, 4, ALL_SITES) },
+  part('P0', 34, 1),
+  part('P1', 39, 2),
+  part('P2', 446, 3),
+  part('P3', 51, 4),
 ]
 const rot = <T,>(a: T[], k: number): T[] => [...a.slice(k), ...a.slice(0, k)]
 const circleOf = (list: CloningPart[]) => list.map((p) => p.sequence).join('')
@@ -70,10 +70,10 @@ describe('the same circle written from each of its parts', () => {
 
   it('a list that plans in its own order is planned as before (the round-the-origin pass is only for the lists that did not plan)', () => {
     const easy = [
-      { id: 'a', name: 'a', sequence: randomDna(500, 21, ALL_SITES) },
-      { id: 'b', name: 'b', sequence: randomDna(30, 22, ALL_SITES) },
-      { id: 'c', name: 'c', sequence: randomDna(600, 23, ALL_SITES) },
-      { id: 'd', name: 'd', sequence: randomDna(450, 24, ALL_SITES) },
+      part('a', 500, 21),
+      part('b', 30, 22),
+      part('c', 600, 23),
+      part('d', 450, 24),
     ]
     const plan = planCloning(easy, { chemistry: 'gibson' })
     expect(isFailure(plan)).toBe(false)

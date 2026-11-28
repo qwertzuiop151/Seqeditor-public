@@ -4,24 +4,16 @@
 // the subscription the Design part of the PCR window uses, and both kinds of choice through one hook. The real hooks are mounted with react-dom on the DOM stand-in
 // (workspace/headlessDomForComponentTests.ts, imported first); the window itself needs OVE and cannot be mounted in node, so what it must NOT hold any more is pinned in its source.
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { readFileSync } from 'node:fs'
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ASSEMBLY_PARTS_CHANGED_EVENT, addAssemblyPart, clearAssemblyParts, getAssemblyParts, moveAssemblyPart, removeAssemblyPart, renameAssemblyPart, resetAssemblyPartsCache, reverseAssemblyPart, subscribeAssemblyParts } from './assemblyParts'
 import { useJunctionChoices } from './useJunctionChoices'
-
-const dom = shim as { document: { body: { textContent: string } } }
-const shown = () => dom.document.body.textContent
+import { memoryStorage } from '../../enzymes/localStorageMock'
+import { pageText } from '../../workspace/headlessDomNodesForComponentTests'
 
 beforeEach(() => {
-  const store = new Map<string, string>()
-  vi.stubGlobal('localStorage', {
-    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k: string, v: string) => void store.set(k, String(v)),
-    removeItem: (k: string) => void store.delete(k),
-  })
+  vi.stubGlobal('localStorage', memoryStorage())
   resetAssemblyPartsCache()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -39,22 +31,22 @@ describe('the parts list as the window reads it', () => {
 
   it('is the list of its store at every change of it, whoever changes it, and with no copy', async () => {
     const m = await mount(<List />)
-    expect(shown()).toBe('')
+    expect(pageText()).toBe('')
     await settled(() => void add('a'))
-    expect(shown()).toBe('a')
+    expect(pageText()).toBe('a')
     await settled(() => void add('b'))
     await settled(() => void add('c'))
-    expect(shown()).toBe('a | b | c')
+    expect(pageText()).toBe('a | b | c')
     await settled(() => moveAssemblyPart(idOf('c'), -1))
-    expect(shown()).toBe('a | c | b')
+    expect(pageText()).toBe('a | c | b')
     await settled(() => renameAssemblyPart(idOf('a'), 'first'))
-    expect(shown()).toBe('first | c | b')
+    expect(pageText()).toBe('first | c | b')
     await settled(() => reverseAssemblyPart(idOf('b')))
-    expect(shown()).toBe('first | c | b')
+    expect(pageText()).toBe('first | c | b')
     await settled(() => removeAssemblyPart(idOf('c')))
-    expect(shown()).toBe('first | b')
+    expect(pageText()).toBe('first | b')
     await settled(() => clearAssemblyParts())
-    expect(shown()).toBe('')
+    expect(pageText()).toBe('')
     await m.unmount()
   })
 
@@ -62,7 +54,7 @@ describe('the parts list as the window reads it', () => {
     add('x')
     add('y')
     const m = await mount(<List />)
-    expect(shown()).toBe('x | y')
+    expect(pageText()).toBe('x | y')
     await m.unmount()
   })
 

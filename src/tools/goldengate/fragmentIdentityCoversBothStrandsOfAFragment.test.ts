@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { SearchRecord } from '../../search/librarySearch'
 import type { SourceFeature, SourcePart } from './assemble'
 import { groupIdentical, indexFragments, siteFree } from './fragmentIndex'
-import { BSAI, OH, entry, filler } from './syntheticParts'
+import { BSAI, OH, entry, filler, recordOfPart } from './syntheticParts'
 
 const INSERT = 100
 const insert = filler(INSERT, 31)
@@ -17,7 +17,7 @@ const RIGHT_OH = LEFT_OH + 4 + INSERT
 // BsaI cuts 7 and 11 bases from the forward site: the top strand of the fragment is bases 307 to 410, the bottom strand 311 to 414
 const mark = (name: string, start: number, end: number): SourceFeature => ({ name, type: 'misc_feature', start, end, strand: 1, qualifiers: {} })
 const plasmid = (name: string, features: SourceFeature[] = []): SourcePart => entry(name, OH.B, insert, OH.C, 31, BSAI, features)
-const record = (p: SourcePart): SearchRecord => ({ folderIdx: 0, folderName: 'kit', rel: `${p.name}.gb`, displayName: `${p.name}.gb`, comments: [], circular: true, length: p.sequence.length, sequence: p.sequence, features: p.features.map((f) => ({ ...f })), name: p.name })
+const record = (p: SourcePart): SearchRecord => recordOfPart(p, { circular: true })
 const groupsOf = (parts: SourcePart[]) =>
   groupIdentical(siteFree(indexFragments(parts.map(record), BSAI)).filter((f) => f.left === OH.B)).map((g) => g.members.map((m) => m.partName))
 

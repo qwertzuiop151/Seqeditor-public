@@ -9,19 +9,10 @@ import { optimizeSequence } from './pipeline'
 import { builtinTable } from './codonTables'
 import { defaultConstraintSet } from './constraints'
 import { codingReadOfSelection, replacementFor, type CodingRead } from './codingWindow'
+import { mulberry32 } from './rng'
+import { basesFrom } from '../cloning/cloningTestSequences'
 
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 const AMINO = 'ACDEFGHIKLMNPQRSTVWY'
-const randomBases = (n: number, rnd: () => number) => Array.from({ length: n }, () => 'ACGT'[Math.floor(rnd() * 4)]).join('')
 function codingDna(aaCount: number, rnd: () => number): string {
   let dna = AA_TO_CODONS.M[0]
   for (let i = 1; i < aaCount; i++) {
@@ -35,10 +26,10 @@ function codingDna(aaCount: number, rnd: () => number): string {
 const optimize = (input: string) =>
   optimizeSequence({ sequence: input, isProtein: false, table: builtinTable('chloroplast'), strategy: 'max_cai', seed: null, constraints: defaultConstraintSet('chloroplast'), context: 'chloroplast' })
 
-const rnd = mulberry(44)
+const rnd = mulberry32(44)
 const cds = codingDna(122, rnd) // 123 codons with the stop
-const flankL = randomBases(40, rnd)
-const flankR = randomBases(40, rnd)
+const flankL = basesFrom(40, rnd)
+const flankR = basesFrom(40, rnd)
 const START = flankL.length
 const END = START + cds.length - 1
 const protein = translate(cds)
@@ -146,10 +137,10 @@ describe('a CDS with codon_start 2 (a partial CDS)', () => {
 })
 
 describe('a joined CDS (exons)', () => {
-  const rnd2 = mulberry(9)
+  const rnd2 = mulberry32(9)
   const exon1 = codingDna(40, rnd2).slice(0, 120) // 40 codons without the stop
-  const intron33 = 'GT' + randomBases(29, rnd2) + 'AG' // a multiple of three: exon 2 stays in the frame of exon 1
-  const intron31 = 'GT' + randomBases(27, rnd2) + 'AG' // not a multiple of three: the frame of exon 2 is not the frame of the stretch from start to end
+  const intron33 = 'GT' + basesFrom(29, rnd2) + 'AG' // a multiple of three: exon 2 stays in the frame of exon 1
+  const intron31 = 'GT' + basesFrom(27, rnd2) + 'AG' // not a multiple of three: the frame of exon 2 is not the frame of the stretch from start to end
   const exon2 = codingDna(30, rnd2)
   const build = (intronSeq: string) => {
     const construct = flankL + exon1 + intronSeq + exon2 + flankR

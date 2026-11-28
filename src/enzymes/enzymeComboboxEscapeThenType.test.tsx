@@ -4,29 +4,16 @@
 //
 // The real EnzymeCombobox is mounted with react-dom on the DOM stand-in (headlessDomForComponentTests.ts has to be imported first).
 // The stand-in's document has no `oninput`; react-dom then decides at load that the input event is unsupported and never turns typing
-// into onChange. Declaring it before react-dom loads (hoisted above the imports) gives the browser's behaviour.
-import { vi } from 'vitest'
-await vi.hoisted(async () => {
-  // @ts-expect-error -- a plain .mjs script without a declaration file
-  const s = await import('../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs')
-  ;(s.document as { oninput?: null }).oninput = null
-})
+// into onChange. Importing workspace/headlessDomDeclaresTheInputEvent.ts before react-dom loads declares it and gives the browser's behaviour.
+import '../workspace/headlessDomDeclaresTheInputEvent'
 import { mount, settled } from '../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { describe, expect, it } from 'vitest'
 import { useState } from 'react'
 import EnzymeCombobox, { type EnzymeOption } from './EnzymeCombobox'
+import { dom, everyNode, typeIntoField } from '../workspace/headlessDomNodesForComponentTests'
 
-type N = { tagName?: string; childNodes: N[]; attributes?: Record<string, string>; value?: string; textContent: string }
-const dom = shim as { document: { body: N }; fire(t: unknown, type: string, props?: Record<string, unknown>): unknown }
-const all = (n: N, out: N[] = []): N[] => {
-  out.push(n)
-  for (const c of n.childNodes ?? []) all(c, out)
-  return out
-}
-const input = () => all(dom.document.body).find((n) => n.tagName === 'INPUT')!
-const listShown = () => all(dom.document.body).some((n) => n.attributes?.role === 'listbox')
+const input = () => everyNode(dom.document.body).find((n) => n.tagName === 'INPUT')!
+const listShown = () => everyNode(dom.document.body).some((n) => n.attributes?.role === 'listbox')
 
 const OPTIONS: EnzymeOption[] = [
   { name: 'BsaI', site: 'GGTCTC' },
@@ -41,11 +28,8 @@ function Host() {
   return <EnzymeCombobox options={OPTIONS} value={v} onChange={setV} single listId="t-list" ariaLabel="Enzyme" />
 }
 
-async function type(text: string) {
-  const el = input() as N & { type?: string }
-  el.type = 'text' // a browser reports the default type; react-dom routes input events by it
-  el.value = text
-  await settled(() => void dom.fire(el, 'input', {}))
+function type(text: string) {
+  return typeIntoField(input(), text)
 }
 const key = (k: string) => settled(() => void dom.fire(input(), 'keydown', { key: k }))
 

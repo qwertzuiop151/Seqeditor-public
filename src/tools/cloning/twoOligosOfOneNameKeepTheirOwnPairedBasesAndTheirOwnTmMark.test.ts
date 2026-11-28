@@ -11,12 +11,12 @@ import { planCloning } from './planCloning'
 import { planTemplates } from './planTemplates'
 import { applyPrimerNames, primerKey } from './primerNames'
 import { isFailure, type CloningPart, type CloningPlan, type DesignedPrimer } from './cloningTypes'
-import { ALL_SITES, randomDna } from './cloningTestSequences'
+import { part } from './cloningTestSequences'
 
 /** A plan of three parts in one Gibson reaction whose two oligos at the junction P1 | P2 pair a different number of bases with their templates (searched over seeds, so that the set-up is no one design). */
 function junctionOfTwoOligosThatPairDifferently() {
   for (let seed = 1; seed < 200; seed++) {
-    const parts: CloningPart[] = [800, 700, 900].map((len, k) => ({ id: `P${k + 1}`, name: `P${k + 1}`, sequence: randomDna(len, seed * 3 + k, ALL_SITES) }))
+    const parts: CloningPart[] = [800, 700, 900].map((len, k) => part(`P${k + 1}`, len, seed * 3 + k))
     const plan = planCloning(parts, { chemistry: 'gibson', gibson: { stages: 'single' } })
     if (isFailure(plan)) continue
     const templates = planTemplates(plan, parts)

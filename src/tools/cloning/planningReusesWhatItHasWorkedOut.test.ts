@@ -9,8 +9,10 @@ import { DEFAULT_RULES, isFailure, type CloningRules } from './cloningTypes'
 import { annealingWork, chooseAnnealing, forgetAnnealingAnswers, forwardAnnealing, plainTpl, reverseAnnealing, tplSlice, type Tpl } from './primerDesign'
 import { planCloning } from './planCloning'
 import { groupings } from './groupings'
-import { planTypeIIS } from './typeIISPlan'
-import { isClean } from './planPreference'
+import { designChainTube, planTypeIIS } from './typeIISPlan'
+import { analyseEnzymes } from './enzymeRanking'
+import { prepareParts } from './prepareParts'
+import type { CandidateSet } from './typeIISWindows'
 
 beforeEach(forgetAnnealingAnswers)
 
@@ -160,22 +162,31 @@ describe('a search over the groupings of ten AT-rich parts', () => {
 })
 
 describe('the answer of a search over groupings', () => {
-  it('is the answer of the groupings taken one by one, each worked out without the others', () => {
+  it('is the answer of the groupings taken one by one: every arc of every grouping gets the tube it gets worked out alone, however much the search kept from the arcs before it', () => {
     const parts = Array.from({ length: 6 }, (_, i) => ({ id: 'p' + i, name: 'P' + i, sequence: randomDna(450 + 25 * i, 900 + i, ALL_SITES) }))
-    const options = { stages: 'two-step' as const, enzymes: ['BsaI', 'BsmBI', 'BbsI', 'SapI', 'AarI'], candidates: false }
-    const searched = planTypeIIS(parts, options)
-    expect(isFailure(searched)).toBe(false)
-    let first: ReturnType<typeof planTypeIIS> | null = null
-    for (const g of groupings(parts.length)) {
+    const names = ['BsaI', 'BsmBI', 'BbsI', 'SapI', 'AarI']
+    expect(isFailure(planTypeIIS(parts, { stages: 'two-step', enzymes: names, candidates: false }))).toBe(false)
+    const prepared = prepareParts(parts)
+    if ('failed' in prepared) throw new Error(prepared.reason)
+    const analyses = analyseEnzymes(names, prepared)
+    const outer = { left: '', right: '' }
+    const arcsOfEveryGrouping = groupings(parts.length).flatMap((arcs) => arcs.map((arc, ai) => ({ arc, no: ai + 1 }))).filter(({ arc }) => arc.length > 1)
+    const tubeOf = (arc: number[], no: number, kept?: Map<string, CandidateSet>) => designChainTube(prepared, arc, no, analyses, DEFAULT_RULES, `Tube ${no}`, outer, [], undefined, kept)
+    // each arc worked out alone: nothing kept, the annealing parts chosen afresh
+    const alone = arcsOfEveryGrouping.map(({ arc, no }) => {
       forgetAnnealingAnswers()
-      const one = planTypeIIS(parts, { ...options, groups: g })
-      if (!isFailure(one) && isClean(one)) {
-        first = one
-        break
-      }
-    }
-    expect(first).not.toBeNull()
-    expect(searched).toEqual(first)
+      return tubeOf(arc, no)
+    })
+    // the same arcs in the order of the search, with the one set of junction windows (and the annealing parts) that the search keeps for all its groupings
+    forgetAnnealingAnswers()
+    const kept = new Map<string, CandidateSet>()
+    const together = arcsOfEveryGrouping.map(({ arc, no }) => tubeOf(arc, no, kept))
+    // (6 parts have 57 groupings with 90 arcs of two parts or more; a tube was designed for each of them, so that equal tubes are tubes and not twice nothing)
+    expect(arcsOfEveryGrouping.length).toBeGreaterThan(80)
+    expect(alone.filter((t) => t !== null).length).toBeGreaterThan(80)
+    expect(together).toEqual(alone)
+    // (the arcs were designed through the shared windows: they are in it)
+    expect(kept.size).toBeGreaterThan(0)
   })
 })
 

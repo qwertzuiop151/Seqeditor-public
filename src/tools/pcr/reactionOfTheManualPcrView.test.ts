@@ -9,22 +9,8 @@ import { parsePrimers } from './parsePrimers'
 import { addToReaction, MAX_REACTION_PRIMERS, nameTypedPrimers, primerKey, primerLength, reactionOf, whyNotAdded, type ReactionPrimer } from './pcrWorkbench'
 import PcrManualPanel from './PcrView'
 import { rowsToOligos } from '../../io/oligoTable'
+import { dna, rc } from '../cloning/cloningTestSequences'
 
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-const dna = (len: number, seed: number): string => {
-  const r = mulberry(seed)
-  return Array.from({ length: len }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
-}
-const comp = (s: string) => [...s].reverse().map((c) => ({ A: 'T', C: 'G', G: 'C', T: 'A' })[c as 'A'] ?? 'N').join('')
 /** `count` distinct primers of 24 nt. */
 const primers = (from: number, count: number): PcrPrimer[] => Array.from({ length: count }, (_, i) => ({ name: `o${from + i}`, sequence: dna(24, 1000 + from + i) }))
 
@@ -75,7 +61,7 @@ describe('adding primers to a reaction (findings pcr1-08 / pcr2-08)', () => {
 describe('the same primer twice (the extra finding of pcr1-08: pasting the same record twice)', () => {
   const T = dna(3000, 7)
   const fwd = T.slice(100, 125)
-  const rev = comp(T.slice(1000, 1025))
+  const rev = rc(T.slice(1000, 1025))
 
   it('a pasted block that holds one record twice adds it once, and the PCR of the reaction is the PCR of the two primers (2 sites, 1 product)', () => {
     const add = addToReaction([], parsePrimers(`>oF\n${fwd}\n>oR\n${rev}\n>oF\n${fwd}`))
@@ -96,7 +82,7 @@ describe('the reaction as it is listed and simulated (finding pcr2-07, the map p
   const tail = 'GGATCCGGATCC'
   const full = tail + T.slice(1000, 1025) // the oligo as ordered: 12 nt tail + 25 nt annealing part
   const onMap = T.slice(1000, 1025) // what the map holds of it: the binding bases
-  const rev = comp(T.slice(2000, 2025))
+  const rev = rc(T.slice(2000, 2025))
   const table = [{ name: 'oX', sequence: full }]
 
   it('a map primer and the table oligo of the same name are ONE primer once the map primer is completed from the table: 2 sites and the one product, not 3 sites and two', () => {

@@ -4,31 +4,18 @@
 //
 // The real DigestOptionsControls is mounted with react-dom on the DOM stand-in (headlessDomForComponentTests.ts). The stand-in's document
 // has no `oninput`, so react-dom would decide at load that the input event is unsupported; it is declared before react-dom loads.
-import { vi } from 'vitest'
-await vi.hoisted(async () => {
-  // @ts-expect-error -- a plain .mjs script without a declaration file
-  const s = await import('../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs')
-  ;(s.document as { oninput?: null }).oninput = null
-})
+import '../../workspace/headlessDomDeclaresTheInputEvent'
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
-// @ts-expect-error -- a plain .mjs script without a declaration file
-import * as shim from '../../../dev/whole-app-review/stage1/workspace-windows-and-documents/minimal-dom-shim-for-react-dom.mjs'
 import { describe, expect, it } from 'vitest'
 import { useState } from 'react'
 import DigestOptionsControls from './DigestOptionsControls'
 import { DEFAULT_DIGEST_OPTIONS, type DigestOptions } from './digestModel'
+import { dom, everyNode, typeIntoField } from '../../workspace/headlessDomNodesForComponentTests'
 
-type N = { tagName?: string; childNodes: N[]; value?: string; type?: string; textContent: string; parentNode?: N }
-const dom = shim as { document: { body: N }; fire(t: unknown, type: string, props?: Record<string, unknown>): unknown }
-const all = (n: N, out: N[] = []): N[] => {
-  out.push(n)
-  for (const c of n.childNodes ?? []) all(c, out)
-  return out
-}
 /** The input inside the label whose caption is `caption`. */
 const field = (caption: string) => {
-  const label = all(dom.document.body).find((n) => n.tagName === 'LABEL' && n.childNodes[0]?.textContent === caption)!
-  return all(label).find((n) => n.tagName === 'INPUT')!
+  const label = everyNode(dom.document.body).find((n) => n.tagName === 'LABEL' && n.childNodes[0]?.textContent === caption)!
+  return everyNode(label).find((n) => n.tagName === 'INPUT')!
 }
 
 let opts: DigestOptions = DEFAULT_DIGEST_OPTIONS
@@ -37,12 +24,7 @@ function Host() {
   opts = v
   return <DigestOptionsControls value={v} onChange={setV} />
 }
-async function typeInto(caption: string, text: string) {
-  const el = field(caption)
-  el.type = 'number'
-  el.value = text
-  await settled(() => void dom.fire(el, 'input', {}))
-}
+const typeInto = (caption: string, text: string) => typeIntoField(field(caption), text, 'number')
 
 describe('Digest options number fields', () => {
   for (const [caption, key, before] of [

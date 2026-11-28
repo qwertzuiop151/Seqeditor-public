@@ -7,8 +7,9 @@ import { defaultConstraintSet, forbiddenMotifConstraint, MAX_REPAIR_EVALUATIONS,
 import { translate } from './geneticCode'
 import { optimizeSequence } from './pipeline'
 import { builtinTable } from './codonTables'
+import { mulberry32 } from './rng'
 
-const cs = (motifs: string[], maxIterations = 1000): ConstraintSet => ({ gc: null, positional: [repeatConstraint(15), ...(motifs.length ? [forbiddenMotifConstraint(motifs, 'forbidden-site')] : [])], maxIterations })
+const cs =(motifs: string[], maxIterations = 1000): ConstraintSet => ({ gc: null, positional: [repeatConstraint(15), ...(motifs.length ? [forbiddenMotifConstraint(motifs, 'forbidden-site')] : [])], maxIterations })
 
 // nine Met (ATG x 9: a 15-mer repeat no swap can break) then Lys-Ala-Ser spelled AAAGCTTCT, which holds the HindIII site AAGCTT
 const STUCK_FIRST = 'ATG'.repeat(9) + 'AAAGCTTCT' + 'GAAGAAGAAGAAGAAGAAGAA'
@@ -70,17 +71,8 @@ describe('a violation that no swap lowers does not stop the repair', () => {
 
   it('the window\'s default set carries the bound, and a coding sequence with an avoid list stays far below it (12 to 202 evaluations measured at 3,000 bp)', () => {
     expect(defaultConstraintSet('chloroplast').maxEvaluations).toBe(MAX_REPAIR_EVALUATIONS)
-    const rnd = (() => {
-      let a = 7
-      return () => {
-        a = (a + 0x6d2b79f5) >>> 0
-        let t = a
-        t = Math.imul(t ^ (t >>> 15), t | 1)
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-      }
-    })()
-    const aa = 'ACDEFGHIKLMNPQRSTVY'
+    const rnd = mulberry32(7)
+    const aa ='ACDEFGHIKLMNPQRSTVY'
     const protein = 'M' + Array.from({ length: 299 }, () => aa[Math.floor(rnd() * aa.length)]).join('')
     const base = defaultConstraintSet('chloroplast')
     const constraints = { ...base, positional: [...base.positional, forbiddenMotifConstraint(['GAATTC', 'GGATCC', 'AAGCTT', 'CTCGAG'], 'forbidden-site')] }

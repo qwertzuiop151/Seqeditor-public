@@ -3,21 +3,8 @@
 import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { findRegionPrimerPairs, productContainsRegion } from './primersForRegion'
+import { dna } from '../cloning/cloningTestSequences'
 
-function mulberry(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-const dna = (len: number, seed: number): string => {
-  const r = mulberry(seed)
-  return Array.from({ length: len }, () => 'ACGT'[Math.floor(r() * 4)]).join('')
-}
 const opts = { mode: 'full' as const, maxProduct: 100000 }
 const T = dna(3000, 7)
 const fwd = { name: 'oF', sequence: T.slice(100, 122) }
