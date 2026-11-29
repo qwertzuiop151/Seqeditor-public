@@ -22,13 +22,10 @@ const env = vi.hoisted(() => {
   g.IS_REACT_ACT_ENVIRONMENT = true
   return { idb, picks }
 })
-vi.mock('../util/idbStore', () => ({
-  createIdbStore: () => ({
-    get: async (k: string) => env.idb.get(k),
-    set: async (k: string, v: unknown) => void env.idb.set(k, v),
-    delete: async (k: string) => void env.idb.delete(k),
-  }),
-}))
+vi.mock('../util/idbStore', async () => {
+  const { inMemoryIdbStore } = await import('../util/idbStoreInMemoryForTests')
+  return { createIdbStore: () => inMemoryIdbStore(env.idb) }
+})
 
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'

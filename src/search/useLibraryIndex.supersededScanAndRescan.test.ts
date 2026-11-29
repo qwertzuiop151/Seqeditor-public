@@ -33,13 +33,10 @@ const env = vi.hoisted(() => {
   g.IS_REACT_ACT_ENVIRONMENT = true
   return { idb, disk, state }
 })
-vi.mock('../util/idbStore', () => ({
-  createIdbStore: () => ({
-    get: async (k: string) => env.idb.get(k),
-    set: async (k: string, v: unknown) => void env.idb.set(k, v),
-    delete: async (k: string) => void env.idb.delete(k),
-  }),
-}))
+vi.mock('../util/idbStore', async () => {
+  const { inMemoryIdbStore } = await import('../util/idbStoreInMemoryForTests')
+  return { createIdbStore: () => inMemoryIdbStore(env.idb) }
+})
 // openFile.ts pulls in the editor store; the index only uses its parser, which lives in parseSequenceFile.ts
 vi.mock('../io/openFile', async () => ({ parseSequenceFile: (await import('../io/parseSequenceFile')).parseSequenceFile }))
 
@@ -48,6 +45,7 @@ import { createRoot } from 'react-dom/client'
 import { FOLDERS_KEY } from '../io/quickOpen'
 import { useLibraryIndex, type LibraryIndexApi, type LibraryIndexOptions } from './useLibraryIndex'
 import { folderSetKey } from './searchIndexCache'
+import { putStoredIndex, storedIndexRecords } from './storedLibraryIndexForTests'
 
 const folder = (name: string) => ({ kind: 'directory' as const, name, __nativePath: `F:/plasmids/${name}` })
 const genbank = (name: string) =>
@@ -110,7 +108,7 @@ describe('a scan that was overtaken by a change of the folder set (ggB-03)', () 
     env.disk.set('F:/plasmids/SA', filesOf('pSA', 6))
     env.disk.set('F:/plasmids/SB', filesOf('pSB', 2))
     env.idb.set(FOLDERS_KEY, [folder('SA'), folder('SB')])
-    env.idb.set(folderSetKey([folder('SB')]), { records: [{ folderIdx: 0, folderName: 'SB', rel: 'cached-of-SB.gb', displayName: 'cached-of-SB.gb', comments: [], circular: true, length: 4, sequence: 'acgt', features: [] }], failed: [], savedAt: 1 })
+    putStoredIndex(env.idb, folderSetKey([folder('SB')]), { records: [{ folderIdx: 0, folderName: 'SB', rel: 'cached-of-SB.gb', displayName: 'cached-of-SB.gb', comments: [], circular: true, length: 4, sequence: 'acgt', features: [] }], failed: [], savedAt: 1 })
     let release!: () => void
     env.state.hold = new Promise<void>((r) => (release = r))
     const w = await openWindow()
@@ -184,7 +182,7 @@ describe('the index of the last complete scan (gg-08)', () => {
   it('is the stored index where the stored index is what the set was opened with', async () => {
     env.disk.set('F:/plasmids/CS', filesOf('pCS', 2))
     env.idb.set(FOLDERS_KEY, [folder('CS')])
-    env.idb.set(folderSetKey([folder('CS')]), { records: [{ folderIdx: 0, folderName: 'CS', rel: 'stored.gb', displayName: 'stored.gb', comments: [], circular: true, length: 4, sequence: 'acgt', features: [] }], failed: [], savedAt: 1 })
+    putStoredIndex(env.idb, folderSetKey([folder('CS')]), { records: [{ folderIdx: 0, folderName: 'CS', rel: 'stored.gb', displayName: 'stored.gb', comments: [], circular: true, length: 4, sequence: 'acgt', features: [] }], failed: [], savedAt: 1 })
     const w = await openWindow()
     await wait(80)
     expect(w.api.index?.records.map((r) => r.displayName)).toEqual(['stored.gb'])
@@ -198,7 +196,7 @@ describe('a window that reads the stored index again when it opens (ggB-01)', ()
   it('shows the stored index at once, keeps it as the complete one while the files are read, and ends on what the files are now', async () => {
     env.disk.set('F:/plasmids/RA', filesOf('pRA', 3))
     env.idb.set(FOLDERS_KEY, [folder('RA')])
-    env.idb.set(folderSetKey([folder('RA')]), stored('RA'))
+    putStoredIndex(env.idb, folderSetKey([folder('RA')]), stored('RA'))
     let release!: () => void
     env.state.hold = new Promise<void>((r) => (release = r))
     const w = await openWindow({ rescanStoredIndex: true })
@@ -215,15 +213,15 @@ describe('a window that reads the stored index again when it opens (ggB-01)', ()
     expect(w.api.index?.records.map((r) => r.displayName)).toEqual(['pRA1.gb', 'pRA2.gb', 'pRA3.gb'])
     expect(w.api.completeIndex).toBe(w.api.index)
     // and the index that is stored for the next opening is the new one
-    expect((env.idb.get(folderSetKey([folder('RA')])) as { records: { displayName: string }[] }).records.map((r) => r.displayName)).toEqual(['pRA1.gb', 'pRA2.gb', 'pRA3.gb'])
+    expect(storedIndexRecords(env.idb, folderSetKey([folder('RA')]))!.map((r) => r.displayName)).toEqual(['pRA1.gb', 'pRA2.gb', 'pRA3.gb'])
   })
 
   it('reads again after a folder was added to a set that has a stored index', async () => {
     env.disk.set('F:/plasmids/RB', filesOf('pRB', 2))
     env.disk.set('F:/plasmids/RC2', filesOf('pRC2x', 2))
     env.idb.set(FOLDERS_KEY, [folder('RB')])
-    env.idb.set(folderSetKey([folder('RB')]), stored('RB'))
-    env.idb.set(folderSetKey([folder('RB'), folder('RC2')]), stored('RC2'))
+    putStoredIndex(env.idb, folderSetKey([folder('RB')]), stored('RB'))
+    putStoredIndex(env.idb, folderSetKey([folder('RB'), folder('RC2')]), stored('RC2'))
     const w = await openWindow({ rescanStoredIndex: true })
     await wait(100)
     expect(w.api.index?.records.map((r) => r.displayName)).toEqual(['pRB1.gb', 'pRB2.gb'])
@@ -237,7 +235,7 @@ describe('a window that reads the stored index again when it opens (ggB-01)', ()
   it('control: without the option the stored index stands and no file is read', async () => {
     env.disk.set('F:/plasmids/RD', filesOf('pRD', 3))
     env.idb.set(FOLDERS_KEY, [folder('RD')])
-    env.idb.set(folderSetKey([folder('RD')]), stored('RD'))
+    putStoredIndex(env.idb, folderSetKey([folder('RD')]), stored('RD'))
     env.state.hold = new Promise<void>(() => undefined) // a read would never end: it would show as a scan that stays
     const w = await openWindow()
     await wait(80)

@@ -6,17 +6,10 @@ import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mem = vi.hoisted(() => new Map<string, unknown>())
-vi.mock('../util/idbStore', () => ({
-  createIdbStore: () => ({
-    get: async (k: string) => mem.get(k),
-    set: async (k: string, v: unknown) => {
-      mem.set(k, v)
-    },
-    delete: async (k: string) => {
-      mem.delete(k)
-    },
-  }),
-}))
+vi.mock('../util/idbStore', async () => {
+  const { inMemoryIdbStore } = await import('../util/idbStoreInMemoryForTests')
+  return { createIdbStore: () => inMemoryIdbStore(mem) }
+})
 
 import { FOLDERS_KEY, getStoredPlasmidFolders, savePlasmidFolders } from './quickOpen'
 import { GOLDEN_GATE_FOLDERS_KEY } from '../tools/goldengate/goldenGateFolders'

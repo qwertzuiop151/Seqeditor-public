@@ -18,6 +18,7 @@ import { installErrorLog, recordPreviousRunFindings } from './io/errorLog'
 import { installCutsiteCache } from './seqview/cutsiteCacheBridge'
 import { installAppearanceColorBridge } from './editor/appearance'
 import { installRenameOnlyBridge } from './editor/renameOnlyAnnotation'
+import { startLibraryIndexInBackground } from './search/useLibraryIndex'
 import App from './App.tsx'
 
 // FIRST of all the installs: from here on, anything the app throws is written down (issue #101's
@@ -118,3 +119,8 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </Provider>,
 )
+
+// The general folder set is read into the library index in the background, from the first idle moment after the app has painted (29.11.2026:
+// Search library began to read only when it was opened). The window then shows the index instead of waiting for it. See
+// src/search/useLibraryIndex.ts.
+startLibraryIndexInBackground()

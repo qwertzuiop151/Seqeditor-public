@@ -58,10 +58,52 @@ interface SetConsumer {
  * from storage: a folder added in one was not in the other, and the other's next add or remove wrote
  * its older copy over the stored set, so the folder was gone after the restart. Now the consumers of a
  * key are known to one another: a change is shown by all of them, and each is told so it can do its
- * own work with the new set. The entry lives only while a consumer is mounted; the next one reads
+ * own work with the new set. The entry lives only while a consumer is mounted (or follows the set, `followFolderSet`); the next one reads
  * storage again.
  */
 const liveSets = new Map<string, { folders: QuickOpenFolder[] | null; consumers: Set<SetConsumer> }>()
+
+/**
+ * Make `consumer` one of the consumers of the set under `storeKey`: it is shown the set (read from storage by the first consumer, from the others
+ * after that) and, where at least one folder is readable, told it (`changed`), as after every later change. Re-granting after a reload needs a user
+ * gesture, which there is none of here, so a set of which no folder is readable is shown and not told. Returns the leave function.
+ * The one restore of a set, for the hook below and for a consumer that is not a component (`followFolderSet`).
+ */
+function joinSet(storeKey: string, consumer: SetConsumer, onRestored?: () => void): () => void {
+  let live = liveSets.get(storeKey)
+  if (!live) liveSets.set(storeKey, (live = { folders: null, consumers: new Set() }))
+  const set = live
+  set.consumers.add(consumer)
+  let cancelled = false
+  void (async () => {
+    // the set as the consumers already there have it; read from storage only by the first one
+    const read = set.folders ?? (await getStoredPlasmidFolders(storeKey))
+    if (cancelled) return
+    // a change made while storage was being read is newer than what was read
+    const stored = (set.folders ??= read)
+    consumer.show(stored)
+    onRestored?.()
+    if (!stored.length) return
+    const permitted = await Promise.all(stored.map((f) => hasReadPermission(f)))
+    if (cancelled || !permitted.some(Boolean)) return
+    await consumer.changed(set.folders ?? stored)
+  })()
+  return () => {
+    cancelled = true
+    set.consumers.delete(consumer)
+    if (!set.consumers.size && liveSets.get(storeKey) === set) liveSets.delete(storeKey)
+  }
+}
+
+/**
+ * Follow the set under `storeKey` from outside a component: `onChange` is told the restored set (where a folder is readable) and every change made
+ * through any `useFolderSet` of that key, exactly as a mounted consumer is. For work on the set that outlives every window, such as the library index
+ * the app reads at start (search/useLibraryIndex.ts). Returns the function that stops following. Nothing where folders are not supported.
+ */
+export function followFolderSet(onChange: (folders: QuickOpenFolder[]) => void | Promise<void>, storeKey: string = FOLDERS_KEY): () => void {
+  if (!isQuickOpenSupported()) return () => undefined
+  return joinSet(storeKey, { show: () => undefined, changed: onChange })
+}
 
 /**
  * Manage the persisted folder set.
@@ -120,29 +162,7 @@ export function useFolderSet(onChange?: (folders: QuickOpenFolder[]) => void | P
       setRestored(true)
       return
     }
-    let live = liveSets.get(storeKey)
-    if (!live) liveSets.set(storeKey, (live = { folders: null, consumers: new Set() }))
-    const set = live
-    set.consumers.add(self)
-    let cancelled = false
-    void (async () => {
-      // the set as the consumers already there have it; read from storage only by the first one
-      const read = set.folders ?? (await getStoredPlasmidFolders(storeKey))
-      if (cancelled) return
-      // a change made while storage was being read is newer than what was read
-      const stored = (set.folders ??= read)
-      self.show(stored)
-      setRestored(true)
-      if (!stored.length) return
-      const permitted = await Promise.all(stored.map((f) => hasReadPermission(f)))
-      if (cancelled || !permitted.some(Boolean)) return
-      await onChangeRef.current?.(set.folders ?? stored)
-    })()
-    return () => {
-      cancelled = true
-      set.consumers.delete(self)
-      if (!set.consumers.size && liveSets.get(storeKey) === set) liveSets.delete(storeKey)
-    }
+    return joinSet(storeKey, self, () => setRestored(true))
   }, [supported, storeKey, self])
 
   const addFolder = useCallback(async (): Promise<QuickOpenFolder | null> => {

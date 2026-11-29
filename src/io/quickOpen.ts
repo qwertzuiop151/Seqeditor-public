@@ -9,6 +9,7 @@ import { SUPPORTED_EXTS } from './fileTypes'
 import { createIdbStore } from '../util/idbStore'
 import { errorTextOf } from './fileErrorText'
 import { watchDialog } from './dialogWatch'
+import { quickOpenFolderListKey } from './quickOpenFileCache'
 
 // Extensions Quick-open will surface. Derived from the app's supported-formats source (B8)
 // but WITHOUT `.txt`: Quick-open lists a whole folder tree recursively, and `.txt` is far
@@ -477,8 +478,24 @@ export async function readFolderFile(handle: QuickOpenFolder, relPath: string): 
  *  with the reason `unreadable`: its files are missing from the list, so the list is not complete.
  *
  *  A folder that was cut short is reported by NAME: with several folders picked, "incomplete" is
- *  only actionable if you know which one to blame. */
-export async function listAllFolderFiles(folders: QuickOpenFolder[]): Promise<FolderFilesScan> {
+ *  only actionable if you know which one to blame.
+ *
+ *  ONE WALK AT A TIME PER FOLDER LIST (29.11.2026): a second call for the same folders in the same order while a walk of them runs gets that walk. The library
+ *  index, read at the start of the app, walked the folders beside Quick-open's own walk at start; on a whole drive (1.1 million entries) Quick-open then had
+ *  its list after 7.7 to 8.3 s instead of 4.2 s. The walk that is joined began at most one walk earlier. The result is shared: no caller changes it. */
+const walksUnderWay = new Map<string, Promise<FolderFilesScan>>()
+export function listAllFolderFiles(folders: QuickOpenFolder[]): Promise<FolderFilesScan> {
+  const key = quickOpenFolderListKey(folders)
+  const running = walksUnderWay.get(key)
+  if (running) return running
+  const walk = walkAllFolders(folders).finally(() => {
+    if (walksUnderWay.get(key) === walk) walksUnderWay.delete(key)
+  })
+  walksUnderWay.set(key, walk)
+  return walk
+}
+
+async function walkAllFolders(folders: QuickOpenFolder[]): Promise<FolderFilesScan> {
   const out: QuickOpenFile[] = []
   const truncatedFolders: string[] = []
   const unreadableFolders: string[] = []

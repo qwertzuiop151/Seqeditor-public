@@ -13,6 +13,13 @@ export interface IdbStore {
   get<T>(key: string): Promise<T | undefined>
   set(key: string, value: unknown): Promise<void>
   delete(key: string): Promise<void>
+  /**
+   * Several values in ONE transaction (all or nothing), written one after another: a put copies its value on the main thread the moment it is issued, so each
+   * value is copied in a task of its own and a large set of values does not hold the page in one piece. `remove` is deleted in the same transaction.
+   */
+  setMany(entries: ReadonlyArray<readonly [string, unknown]>, remove?: readonly string[]): Promise<void>
+  /** Several values in ONE transaction, read one after another; each is turned back into a value in a task of its own. */
+  getMany<T>(keys: readonly string[]): Promise<(T | undefined)[]>
 }
 
 export function createIdbStore(dbName: string, storeName: string, version = 1): IdbStore {
@@ -56,5 +63,57 @@ export function createIdbStore(dbName: string, storeName: string, version = 1): 
         store.transaction.oncomplete = () => done(undefined)
         store.transaction.onerror = () => fail(store.transaction.error)
       }),
+    // The next request is issued from the success of the one before: that keeps the transaction alive and puts the copying of each value in its own task.
+    // The connection is closed with the transaction (the single-value calls above leave theirs open, as they always have).
+    setMany: (entries, remove = []) =>
+      openDb().then(
+        (db) =>
+          new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(storeName, 'readwrite')
+            const store = tx.objectStore(storeName)
+            let i = 0
+            const next = () => {
+              if (i < entries.length) {
+                const [key, value] = entries[i++]
+                store.put(value, key).onsuccess = next
+              } else for (const key of remove) store.delete(key)
+            }
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            tx.onerror = tx.onabort = () => {
+              db.close()
+              reject(tx.error)
+            }
+            next()
+          }),
+      ),
+    getMany: <T>(keys: readonly string[]) =>
+      openDb().then(
+        (db) =>
+          new Promise<(T | undefined)[]>((resolve, reject) => {
+            const tx = db.transaction(storeName, 'readonly')
+            const store = tx.objectStore(storeName)
+            const out: (T | undefined)[] = []
+            const next = () => {
+              if (out.length >= keys.length) return
+              const r = store.get(keys[out.length])
+              r.onsuccess = () => {
+                out.push(r.result as T | undefined)
+                next()
+              }
+            }
+            tx.oncomplete = () => {
+              db.close()
+              resolve(out)
+            }
+            tx.onerror = tx.onabort = () => {
+              db.close()
+              reject(tx.error)
+            }
+            next()
+          }),
+      ),
   }
 }

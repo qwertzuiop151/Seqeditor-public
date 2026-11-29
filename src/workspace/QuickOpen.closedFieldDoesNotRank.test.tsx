@@ -28,13 +28,10 @@ const env = vi.hoisted(() => {
   ;(globalThis as Record<string, unknown>).localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
   return { idb }
 })
-vi.mock('../util/idbStore', () => ({
-  createIdbStore: () => ({
-    get: async (k: string) => env.idb.get(k),
-    set: async (k: string, v: unknown) => void env.idb.set(k, v),
-    delete: async (k: string) => void env.idb.delete(k),
-  }),
-}))
+vi.mock('../util/idbStore', async () => {
+  const { inMemoryIdbStore } = await import('../util/idbStoreInMemoryForTests')
+  return { createIdbStore: () => inMemoryIdbStore(env.idb) }
+})
 // the real ranker, counted
 vi.mock('../io/quickOpen', async (original) => {
   const actual = await original<typeof import('../io/quickOpen')>()

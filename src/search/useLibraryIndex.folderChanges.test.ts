@@ -37,13 +37,10 @@ const env = vi.hoisted(() => {
   g.IS_REACT_ACT_ENVIRONMENT = true
   return { idb, disk, state }
 })
-vi.mock('../util/idbStore', () => ({
-  createIdbStore: () => ({
-    get: async (k: string) => env.idb.get(k),
-    set: async (k: string, v: unknown) => void env.idb.set(k, v),
-    delete: async (k: string) => void env.idb.delete(k),
-  }),
-}))
+vi.mock('../util/idbStore', async () => {
+  const { inMemoryIdbStore } = await import('../util/idbStoreInMemoryForTests')
+  return { createIdbStore: () => inMemoryIdbStore(env.idb) }
+})
 // openFile.ts pulls in the editor store; the index only uses its parser, which lives in parseSequenceFile.ts
 vi.mock('../io/openFile', async () => ({ parseSequenceFile: (await import('../io/parseSequenceFile')).parseSequenceFile }))
 
@@ -56,6 +53,7 @@ import { listFolder, readFileBytes } from '../../electron/quickOpenFs.cjs'
 import { FOLDERS_KEY } from '../io/quickOpen'
 import { useLibraryIndex, type LibraryIndexApi } from './useLibraryIndex'
 import { folderSetKey } from './searchIndexCache'
+import { putStoredIndex, storedIndexRecords } from './storedLibraryIndexForTests'
 
 const folder = (name: string) => ({ kind: 'directory' as const, name, __nativePath: `F:/plasmids/${name}` })
 const genbank = (name: string) =>
@@ -131,7 +129,7 @@ describe('a folder removed while it is being scanned', () => {
 
   it('one of two, with a stored index for the one that is left: that index stands', async () => {
     env.idb.set(FOLDERS_KEY, [folder('A'), folder('B')])
-    env.idb.set(folderSetKey([folder('B')]), { records: [{ folderIdx: 0, folderName: 'B', rel: 'cached-of-B.gb', displayName: 'cached-of-B.gb', comments: [], circular: true, length: 4, sequence: 'acgt', features: [] }], failed: [], savedAt: 1 })
+    putStoredIndex(env.idb, folderSetKey([folder('B')]), { records: [{ folderIdx: 0, folderName: 'B', rel: 'cached-of-B.gb', displayName: 'cached-of-B.gb', comments: [], circular: true, length: 4, sequence: 'acgt', features: [] }], failed: [], savedAt: 1 })
     const release = holdReads()
     const w = await openSearchWindow()
     await settle()
@@ -176,12 +174,12 @@ describe('a folder that cannot be read', () => {
     const w = await openSearchWindow()
     await settle(150)
     const key = folderSetKey(folders)
-    expect((env.idb.get(key) as { records: unknown[] }).records).toHaveLength(8)
+    expect(storedIndexRecords(env.idb, key)).toHaveLength(8)
 
     rmSync(dirs.Share, { recursive: true }) // the share goes offline
     await act(async () => void (await w.api.rescan()))
     expect(w.api.index?.records).toHaveLength(6)
     expect(w.api.scan).toEqual({ truncated: true, reason: 'unreadable', truncatedFolders: ['Share'], unreadableFolders: ['Share'] })
-    expect((env.idb.get(key) as { records: unknown[] }).records).toHaveLength(8)
+    expect(storedIndexRecords(env.idb, key)).toHaveLength(8)
   })
 })

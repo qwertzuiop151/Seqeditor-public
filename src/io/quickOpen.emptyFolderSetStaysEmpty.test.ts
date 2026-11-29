@@ -5,13 +5,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const idb = vi.hoisted(() => new Map<string, unknown>())
-vi.mock('../util/idbStore', () => ({
-  createIdbStore: () => ({
-    get: async (k: string) => idb.get(k),
-    set: async (k: string, v: unknown) => void idb.set(k, v),
-    delete: async (k: string) => void idb.delete(k),
-  }),
-}))
+vi.mock('../util/idbStore', async () => {
+  const { inMemoryIdbStore } = await import('../util/idbStoreInMemoryForTests')
+  return { createIdbStore: () => inMemoryIdbStore(idb) }
+})
 
 import { getStoredPlasmidFolders, savePlasmidFolders } from './quickOpen'
 
