@@ -20,8 +20,7 @@ import { OLD_PLAN_OPACITY, PLANNING_NOTE_TEXT, PLANNING_SHOWN_AFTER_MS, useShown
 import { useRememberedPrimerNames } from '../pcr/useRememberedPrimerNames'
 import { applyPrimerNames, defaultPrimerNames, withPrimerName } from './primerNames'
 import { isFailure, type CloningPart } from './cloningTypes'
-import { findExistingOligos } from './existingOligos'
-import { pinsByIndex, planIsOfThisList } from './cloningViewModel'
+import { pinsByIndex, planInputOf, planIsOfThisList } from './cloningViewModel'
 import { useJunctionChoices } from './useJunctionChoices'
 import EnzymeChoice, { useEnzymeChoice, useOfferedEnzymes } from './EnzymeChoice'
 import { candidateNames, enzymesOf } from './enzymeChoiceModel'
@@ -61,16 +60,8 @@ export default function CloningView({ api }: { api: ToolResultApi }) {
   const primerNames = useRememberedPrimerNames()
   const renamePrimer = (sequence: string, name: string) => void withPrimerName(primerNames, sequence, name)
 
-  // The parts as the planners read them: each with the construct it was cut out of (its PCR template) and, where the oligo tables hold
-  // an oligo that anneals at one of its ends, that oligo (used as the outer primer where the part ends a reaction).
-  const planInput = useMemo<CloningPart[]>(() => {
-    const oligos = tables.merged.oligos
-    return parts.map((p) => {
-      const base: CloningPart = { id: p.id, name: p.name, sequence: p.sequence, template: p.template }
-      const ends = oligos.length ? findExistingOligos(base, oligos) : {}
-      return { ...base, fixedForward: ends.forward?.sequence, fixedForwardName: ends.forward?.name, fixedReverse: ends.reverse?.sequence, fixedReverseName: ends.reverse?.name }
-    })
-  }, [parts, tables.merged.oligos])
+  // The parts as the planners read them: each with the construct it was cut out of (its PCR template) and the oligos of the tables at its ends (cloningViewModel.ts planInputOf)
+  const planInput = useMemo<CloningPart[]>(() => planInputOf(parts, tables.merged.oligos), [parts, tables.merged.oligos])
 
   // What the planners are asked is only data, made here; the planning itself is NOT: it runs off the render path (useCloningPlan, in a worker), because for ten or
   // more AT-rich parts it takes seconds and used to freeze the whole app after every change. A job is made anew only when something it is made of changes.

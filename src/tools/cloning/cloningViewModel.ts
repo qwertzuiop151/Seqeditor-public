@@ -1,9 +1,11 @@
 // What the Custom cloning window reads off a plan, as plain functions (so they are tested without mounting anything): which junction sits
 // after which part of the user's list, which parts the plan carries in a primer and by whom, the Tm gap inside a PCR's primer pair, and what
 // a PCR runs on. The window is a view of these; none of it is decided in the component.
-import type { CloningPlan, DesignedPrimer, Junction } from './cloningTypes'
+import type { CloningPart, CloningPlan, DesignedPrimer, Junction } from './cloningTypes'
 import { enzymeGeometry } from './enzymeGeometry'
 import type { AssemblyPart } from './assemblyParts'
+import { findExistingOligos } from './existingOligos'
+import type { Oligo } from '../../io/oligoMatch'
 import { revComp } from '../../util/dna'
 import type { PlanTemplate } from './planTemplates'
 import { primersOfAmplicon } from './ampliconPrimers'
@@ -27,6 +29,29 @@ export function carriedBy(plan: CloningPlan | null): Map<string, string> {
     for (const m of span.members ?? []) if (m.carried) out.set(m.id, host.name)
   }
   return out
+}
+
+/**
+ * The parts as the planners read them: each with the construct it was cut out of (its PCR template) and the oligos of the tables at its ends (existingOligos.ts): the oligo that anneals there
+ * (`fixedForward` / `fixedReverse`, the outer primer of a chain in Type IIS) and the one that is exactly the part's first or last bases (`plainForward` / `plainReverse`, the primer of an end
+ * that carries no overlap in Gibson). The oligo tables are read where the window is, the planners get plain data.
+ */
+export function planInputOf(parts: readonly AssemblyPart[], oligos: readonly Oligo[]): CloningPart[] {
+  return parts.map((p) => {
+    const base: CloningPart = { id: p.id, name: p.name, sequence: p.sequence, template: p.template }
+    const ends = oligos.length ? findExistingOligos(base, oligos) : {}
+    return {
+      ...base,
+      fixedForward: ends.forward?.sequence,
+      fixedForwardName: ends.forward?.name,
+      fixedReverse: ends.reverse?.sequence,
+      fixedReverseName: ends.reverse?.name,
+      plainForward: ends.plainForward?.sequence,
+      plainForwardName: ends.plainForward?.name,
+      plainReverse: ends.plainReverse?.sequence,
+      plainReverseName: ends.plainReverse?.name,
+    }
+  })
 }
 
 /** The overhangs the user chose, keyed by the id of the part the junction follows, as the planners read them: keyed by that part's index in the list. */

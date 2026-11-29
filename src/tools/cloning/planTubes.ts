@@ -22,7 +22,7 @@ export interface PreparedParts {
    * `sequence` is the whole molecule (short parts its primers carry included); `lo` and `hi` bound the bases that are on the template
    * (the part itself): carried bases lie before `lo` and from `hi` on. `template.start` is where the part's first template base is.
    */
-  parts: { id: string; name: string; sequence: string; lo: number; hi: number; template?: PartTemplate; fixedForward?: string; fixedReverse?: string; fixedForwardName?: string; fixedReverseName?: string }[]
+  parts: { id: string; name: string; sequence: string; lo: number; hi: number; template?: PartTemplate; fixedForward?: string; fixedReverse?: string; fixedForwardName?: string; fixedReverseName?: string; plainForward?: string; plainReverse?: string; plainForwardName?: string; plainReverseName?: string }[]
   spans: CloningPlan['parts']
   target: string
 }

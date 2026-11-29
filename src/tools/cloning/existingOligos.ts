@@ -6,8 +6,12 @@ import type { CloningPart } from './cloningTypes'
 import { OLIGO_REACH, positionInPart } from './primerDesign'
 
 interface ExistingEnds {
+  /** The outer primer of a chain at the part's first / last base: its footprint may start before the part or lie past it, and its 5' bases may be a tail (Type IIS, see the doc of `findExistingOligos`). */
   forward?: Oligo
   reverse?: Oligo
+  /** The oligo that IS the plain primer of the part's first / last base: its whole sequence is the part's own bases, no tail, nothing before or past the part (Gibson, see the doc). */
+  plainForward?: Oligo
+  plainReverse?: Oligo
 }
 
 /** An oligo counts when its 3' end (at least this many nt) matches the part's template. */
@@ -17,8 +21,14 @@ export const MIN_EXISTING_ANCHOR = 18
  * For a part: the table oligo that anneals at its first base (forward) and the one at its last base (reverse). Only an oligo that
  * binds the part's template exactly once qualifies (an oligo with a second site would make a second product), and the longest
  * match wins.
+ *
+ * Two readings of "at the end", both from the same matches. `forward` / `reverse` is the OUTER PRIMER of a chain: the footprint may begin before the part's first base (or lie just past
+ * the last one) and the oligo may carry a 5' tail, because a reaction that makes a chain keeps those bases in its product (Type IIS). `plainForward` / `plainReverse` is the PLAIN PRIMER of
+ * the end: the whole oligo (18 bases or more) is the part's first bases (the reverse complement of its last ones), so a PCR with it makes exactly the part, which is what an end needs where
+ * the other primer of its junction carries the overlap (Gibson). The two are not the same oligo: of the oligos next to one end the outer-primer rule takes the one nearest to the part's
+ * edge, and one that lies just past the part beats the exact one (found 29.11.2026 with a lab's oligo list: an oligo three bases past the last base of a part beat the oligo that ends exactly there).
  */
-export function findExistingOligos(part: CloningPart, oligos: Oligo[]): ExistingEnds {
+export function findExistingOligos(part: CloningPart, oligos: readonly Oligo[]): ExistingEnds {
   if (!oligos.length) return {}
   const t = part.template ?? { sequence: part.sequence, circular: false, start: 0 }
   const seq = t.sequence.toUpperCase()
@@ -36,15 +46,23 @@ export function findExistingOligos(part: CloningPart, oligos: Oligo[]): Existing
   }
   const forward: { h: OligoHit; dist: number }[] = []
   const reverse: { h: OligoHit; dist: number }[] = []
+  const plainForward: { h: OligoHit; dist: number }[] = []
+  const plainReverse: { h: OligoHit; dist: number }[] = []
   for (const h of hits) {
     if (perOligo.get(h.name) !== 1) continue
     const start = rel(h.start)
+    // the whole oligo lies on the template (no 5' tail of its own) and is long enough to prime a PCR by itself
+    const whole = h.matchLen === h.oligoLen && h.oligoLen >= MIN_EXISTING_ANCHOR
     if (h.strand === 1) {
       // the footprint begins at or before the part's first base and the 3' end is not far upstream of it
       if (start <= 0 && start + h.matchLen - 1 >= -OLIGO_REACH) forward.push({ h, dist: Math.abs(start + h.matchLen) })
-    } else if (start + h.matchLen - 1 >= len - 1 && start <= len + OLIGO_REACH) {
-      reverse.push({ h, dist: Math.abs(start - len) })
+      // the plain primer: the oligo starts AT the first base and ends inside the part, so the first bases of its product are the part's
+      if (whole && start === 0 && h.matchLen <= len) plainForward.push({ h, dist: h.matchLen })
+    } else {
+      if (start + h.matchLen - 1 >= len - 1 && start <= len + OLIGO_REACH) reverse.push({ h, dist: Math.abs(start - len) })
+      // the plain primer: the oligo's 5' end pairs with the last base, and it does not reach back past the part's first base
+      if (whole && start >= 0 && start + h.matchLen === len) plainReverse.push({ h, dist: h.matchLen })
     }
   }
-  return { forward: pick(forward), reverse: pick(reverse) }
+  return { forward: pick(forward), reverse: pick(reverse), plainForward: pick(plainForward), plainReverse: pick(plainReverse) }
 }

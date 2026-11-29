@@ -20,6 +20,7 @@ import { revComp } from '../../util/dna'
 import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure } from './cloningTypes'
 import { circSlice, mod } from '../../util/circular'
 import { gcCount, indicesOf } from '../../util/dna'
+import { primerTm } from '../../seqview/primerTm'
 
 export interface GibsonOptions {
   rules?: Partial<CloningRules>
@@ -44,8 +45,13 @@ export const linearPool = (seq: string, startsAt = 0, circleLength = 0): Pool =>
     near: (o: string, m: number) => nearCopies(seq, false, o, m).map((c) => (circleLength ? { ...c, position: (c.position + startsAt) % circleLength } : c)),
   })
 
-/** The shortest valid overlap for one junction, both carriers, or why none. */
-export function chooseOverlap(target: string, left: GMolecule, right: GMolecule, pool: Pool, rules: CloningRules): OverlapChoice | string {
+/**
+ * The shortest valid overlap for one junction, both carriers, or why none. One primer of a junction carries the overlap, the other is plain. `reuse` says where an existing oligo is at hand
+ * for a plain primer: `left` the reverse primer of the left molecule (plain when the carrier is the left one, whose last bases ride on the forward primer of the right molecule), `right` the
+ * forward primer of the right molecule (plain when the carrier is the right one). Of two overlaps of the same length the one that leaves such an oligo plain wins: a plan reuses what the lab
+ * has. Then the right carrier.
+ */
+export function chooseOverlap(target: string, left: GMolecule, right: GMolecule, pool: Pool, rules: CloningRules, reuse?: { left?: boolean; right?: boolean }): OverlapChoice | string {
   const n = target.length
   const J = right.start % n
   const found: OverlapChoice[] = []
@@ -85,8 +91,10 @@ export function chooseOverlap(target: string, left: GMolecule, right: GMolecule,
     else why.push(`${carrier === 'left' ? 'last bases of ' + left.name : 'first bases of ' + right.name}: ${sawGc ? 'no unique overlap up to ' + max + ' nt' : 'fewer than ' + rules.minOverlapGc + ' G/C up to ' + max + ' nt'}`)
   }
   if (!found.length) return `no overlap at ${left.name} | ${right.name} (${why.join('; ')})`
-  // shortest first; on a tie the right carrier (the tail rides on the reverse primer of the left molecule)
-  found.sort((a, b) => a.length - b.length || (a.carrier === 'right' ? -1 : 1))
+  // shortest first; on a tie the carrier that leaves an existing oligo as the plain primer (the right carrier leaves the forward primer of the right molecule plain, the left carrier the reverse
+  // primer of the left one), then the right carrier (the tail rides on the reverse primer of the left molecule)
+  const leavesExisting = (c: OverlapChoice) => ((c.carrier === 'right' ? reuse?.right : reuse?.left) ? 1 : 0)
+  found.sort((a, b) => a.length - b.length || leavesExisting(b) - leavesExisting(a) || (a.carrier === 'right' ? -1 : 1))
   return found[0]
 }
 
@@ -102,28 +110,80 @@ const primerOf = (tail: string, a: { annealing: string; annealingGc: number; cla
   ...(carried ? { carried } : {}),
 })
 
+/** The existing oligos that are the plain primer of the two ends of a molecule (CloningPart.plainForward / plainReverse), with the names they carry in the oligo tables. */
+export interface PlainOligos {
+  forward?: { sequence: string; name?: string }
+  reverse?: { sequence: string; name?: string }
+}
+
+/** The existing plain primers of part `i` of the prepared parts. */
+export function plainOligosOfPart(prepared: PreparedParts, i: number): PlainOligos {
+  const p = prepared.parts[i]
+  return {
+    forward: p.plainForward ? { sequence: p.plainForward, name: p.plainForwardName } : undefined,
+    reverse: p.plainReverse ? { sequence: p.plainReverse, name: p.plainReverseName } : undefined,
+  }
+}
+
+/**
+ * The existing plain primers of a molecule's two ends: a part's own, and of an arc those of its first part (forward) and of its last part (reverse), because the arc's PCR is made by
+ * the outer primers of those two parts. The parts of a molecule are found by where it starts and ends in the construct.
+ */
+export function plainOligosOfMolecule(prepared: PreparedParts, m: GMolecule): PlainOligos {
+  const n = prepared.target.length
+  const first = prepared.spans.findIndex((s) => s.start === m.start)
+  const last = prepared.spans.findIndex((s) => (s.start + s.length) % n === (m.start + m.length) % n)
+  return { forward: first >= 0 ? plainOligosOfPart(prepared, first).forward : undefined, reverse: last >= 0 ? plainOligosOfPart(prepared, last).reverse : undefined }
+}
+
+/** An existing oligo as the plain primer of an end: all of it anneals (it has no tail), and it is measured (G/C, Tm), not judged by the rules of a new primer. */
+const existingPrimer = (o: { sequence: string; name?: string }): GPrimer => ({
+  sequence: o.sequence,
+  tail: '',
+  annealing: o.sequence,
+  annealingGc: gcCount(o.sequence),
+  clampGc: gcCount(o.sequence.slice(-5)),
+  tm: primerTm(o.sequence),
+  existing: true,
+  existingName: o.name,
+})
+
 /**
  * The primer pair of one molecule from its tails (an overlap another primer would carry, or '' for a plain end). `carry` is what the
  * molecule's primers carry besides: the short parts in front of and behind its template part, which stand between the overlap and the
- * annealing part (5' to 3' on the forward primer: overlap, carried bases, annealing part; the reverse primer mirrors it).
+ * annealing part (5' to 3' on the forward primer: overlap, carried bases, annealing part; the reverse primer mirrors it). `plain` are the
+ * existing oligos that are the plain primers of the molecule's ends: one is the primer of an end that carries nothing (no overlap, no carried
+ * part) instead of a new one, since the PCR with it makes exactly the part there.
  */
-export function gibsonPrimers(name: string, template: string | Tpl, tailLeft: string, tailRight: string, rules: CloningRules, reasons: string[], carry?: { left: string; right: string }): { forward: GPrimer; reverse: GPrimer } | null {
+export function gibsonPrimers(name: string, template: string | Tpl, tailLeft: string, tailRight: string, rules: CloningRules, reasons: string[], carry?: { left: string; right: string }, plain?: PlainOligos): { forward: GPrimer; reverse: GPrimer } | null {
   const t = asTpl(template)
   const lo = t.lo ?? 0
   const hi = t.hi ?? t.length
   const carryLeft = carry?.left ?? ''
   const carryRight = carry?.right ?? ''
-  const f = forwardAnnealing(t, lo, tailLeft.length + carryLeft.length, rules)
-  const r = reverseAnnealing(t, hi, tailRight.length + carryRight.length, rules)
-  if (!f.ok) {
-    reasons.push(`${name}, forward primer: ${f.reason}`)
-    return null
+  const existingForward = !tailLeft && !carryLeft ? plain?.forward : undefined
+  const existingReverse = !tailRight && !carryRight ? plain?.reverse : undefined
+  let forward: GPrimer
+  if (existingForward) forward = existingPrimer(existingForward)
+  else {
+    const f = forwardAnnealing(t, lo, tailLeft.length + carryLeft.length, rules)
+    if (!f.ok) {
+      reasons.push(`${name}, forward primer: ${f.reason}`)
+      return null
+    }
+    forward = primerOf(tailLeft + carryLeft, f.choice, carryLeft.length)
   }
-  if (!r.ok) {
-    reasons.push(`${name}, reverse primer: ${r.reason}`)
-    return null
+  let reverse: GPrimer
+  if (existingReverse) reverse = existingPrimer(existingReverse)
+  else {
+    const r = reverseAnnealing(t, hi, tailRight.length + carryRight.length, rules)
+    if (!r.ok) {
+      reasons.push(`${name}, reverse primer: ${r.reason}`)
+      return null
+    }
+    reverse = primerOf(tailRight + revComp(carryRight), r.choice, carryRight.length)
   }
-  return { forward: primerOf(tailLeft + carryLeft, f.choice, carryLeft.length), reverse: primerOf(tailRight + revComp(carryRight), r.choice, carryRight.length) }
+  return { forward, reverse }
 }
 
 export function designGibsonTube(
@@ -138,12 +198,17 @@ export function designGibsonTube(
   rules: CloningRules,
   outputId: string | null,
   reasons: string[],
+  /** The arcs among the molecules (an earlier reaction made them) are made by Gibson tubes, whose outer primers are the plain primers of their outer parts; false where Type IIS reactions make them (the hybrid plan). */
+  arcsAreGibson = true,
 ): GibsonTube | null {
   const g = molecules.length
   const count = closed ? g : g - 1
   const junctions: OverlapChoice[] = []
+  // the existing oligos at the ends of the molecules (an arc's are those of its outer parts): where an overlap can go, the one that leaves one of them plain is preferred
+  const isPartMolecule = (m: GMolecule) => prepared.parts.some((p) => p.id === m.id)
+  const plain = molecules.map((m) => (isPartMolecule(m) || arcsAreGibson ? plainOligosOfMolecule(prepared, m) : {}))
   for (let i = 0; i < count; i++) {
-    const res = chooseOverlap(prepared.target, molecules[i], molecules[(i + 1) % g], pool, rules)
+    const res = chooseOverlap(prepared.target, molecules[i], molecules[(i + 1) % g], pool, rules, { left: !!plain[i].reverse, right: !!plain[(i + 1) % g].forward })
     if (typeof res === 'string') {
       reasons.push(res)
       return null
@@ -164,7 +229,8 @@ export function designGibsonTube(
     const jr = closed || i < g - 1 ? junctions[i % count] : null
     const tailF = jl ? (jl.carrier === 'left' ? jl.sequence : '') : (outer[i]?.left ?? '')
     const tailR = jr ? (jr.carrier === 'right' ? revComp(jr.sequence) : '') : (outer[i]?.right ?? '')
-    const pair = gibsonPrimers(molecules[i].name, templates[i], tailF, tailR, rules, reasons, carryOf(prepared, molecules[i].id))
+    // only a part is amplified here with the oligos of its own ends; an arc is made by an earlier reaction, whose outer primers are those of its first and last part
+    const pair = gibsonPrimers(molecules[i].name, templates[i], tailF, tailR, rules, reasons, carryOf(prepared, molecules[i].id), isPartMolecule(molecules[i]) ? plain[i] : undefined)
     if (!pair) return null
     primers.push(pair)
   }
@@ -218,7 +284,7 @@ export function planGibson(input: CloningPart[], options: GibsonOptions = {}): C
       for (const [ai, arc] of arcs.entries()) {
         if (arc.length === 1) {
           // a single part is amplified by the final reaction's own primers, which carry the overlaps
-          const pair = gibsonPrimers(spans[arc[0]].name, partTpl(prepared, arc[0]), outer[ai].left, outer[ai].right, rules, reasons, carryOf(prepared, spans[arc[0]].id))
+          const pair = gibsonPrimers(spans[arc[0]].name, partTpl(prepared, arc[0]), outer[ai].left, outer[ai].right, rules, reasons, carryOf(prepared, spans[arc[0]].id), plainOligosOfPart(prepared, arc[0]))
           if (!pair) {
             ok = false
             break

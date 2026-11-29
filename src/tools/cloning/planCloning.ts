@@ -9,7 +9,7 @@ import { planTypeIIS, type TypeIISOptions } from './typeIISPlan'
 import { prepareParts } from './prepareParts'
 import { enzymeGeometry } from './enzymeGeometry'
 import { MAX_CARRIED, carriedVariants, carriesAtAnEnd, primerObstacles, tooShortToAmplify, unprimableButCarriable, type CarriedVariant } from './carryParts'
-import { comparePlans, isClean } from './planPreference'
+import { betterPlan, comparePlans, isClean } from './planPreference'
 import { cleanBases } from '../../util/dna'
 import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure } from './cloningTypes'
 
@@ -24,11 +24,30 @@ export interface PlanOptions {
 
 const rulesOf = (o: PlanOptions): CloningRules => ({ ...DEFAULT_RULES, ...((o.chemistry === 'gibson' ? o.gibson?.rules : o.chemistry === 'hybrid' ? o.hybrid?.rules : o.typeIIS?.rules) ?? {}) })
 
-/** Run one chemistry on parts as the planners read them (carried parts already folded in). `budgetMs` caps its search for groupings. */
-function dispatch(parts: CloningPart[], options: PlanOptions, overhangs: Record<number, string> | undefined, budgetMs: number | undefined, junctionEnzymes?: Record<number, string>): CloningPlan | PlanFailure {
+function dispatchOnce(parts: CloningPart[], options: PlanOptions, overhangs: Record<number, string> | undefined, budgetMs: number | undefined, junctionEnzymes?: Record<number, string>): CloningPlan | PlanFailure {
   if (options.chemistry === 'gibson') return planGibson(parts, { ...options.gibson, timeBudgetMs: budgetMs ?? options.gibson?.timeBudgetMs })
   if (options.chemistry === 'hybrid') return planHybrid(parts, { ...options.hybrid, overhangs, timeBudgetMs: budgetMs ?? options.hybrid?.timeBudgetMs })
   return planTypeIIS(parts, { ...options.typeIIS, overhangs, junctionEnzymes, timeBudgetMs: budgetMs ?? options.typeIIS?.timeBudgetMs })
+}
+
+/** The oligos of the lab's tables that are the plain primer of an end of a part (CloningPart.plainForward / plainReverse), by their bases. */
+const plainOligoBases = (parts: CloningPart[]): Set<string> => new Set(parts.flatMap((p) => [p.plainForward, p.plainReverse]).filter((o): o is string => !!o).map((o) => cleanBases(o)))
+const withoutPlainOligos = (parts: CloningPart[]): CloningPart[] => parts.map((p) => ({ ...p, plainForward: undefined, plainReverse: undefined, plainForwardName: undefined, plainReverseName: undefined }))
+
+/**
+ * Run one chemistry on parts as the planners read them (carried parts already folded in). `budgetMs` caps its search for groupings.
+ *
+ * An oligo of the lab's tables that is the plain primer of an end is taken by the Gibson planners wherever that end carries no overlap. That is a preference, never a reason for a worse
+ * plan: where the plan that uses such an oligo is not clean (the simulation finds a second PCR product, two primers that cross), the parts are planned once more with new primers only and
+ * the better of the two plans is the answer.
+ */
+function dispatch(parts: CloningPart[], options: PlanOptions, overhangs: Record<number, string> | undefined, budgetMs: number | undefined, junctionEnzymes?: Record<number, string>): CloningPlan | PlanFailure {
+  const result = dispatchOnce(parts, options, overhangs, budgetMs, junctionEnzymes)
+  if (options.chemistry === 'typeIIS' || 'failed' in result || isClean(result)) return result
+  const plain = plainOligoBases(parts)
+  if (!result.primers.some((p) => p.existing && plain.has(p.sequence.toUpperCase()))) return result
+  const bare = dispatchOnce(withoutPlainOligos(parts), options, overhangs, budgetMs, junctionEnzymes)
+  return 'failed' in bare ? result : betterPlan(result, bare)
 }
 
 /** The same enzyme: one name, or two names of one cut (SapI and LguI cut alike, so a junction pinned to either is cut by that enzyme). */

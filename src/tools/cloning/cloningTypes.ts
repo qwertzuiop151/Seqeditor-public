@@ -45,6 +45,16 @@ export interface CloningPart {
   /** The names those oligos carry in the oligo tables; the plan keeps them instead of numbering them "Primer N". */
   fixedForwardName?: string
   fixedReverseName?: string
+  /**
+   * Existing oligos that ARE the plain primer of an end of the part: `plainForward` is the part's own first bases and nothing else, `plainReverse` the reverse complement of
+   * its last bases and nothing else (existingOligos.ts), so a PCR with them makes exactly the part. Gibson takes one wherever the primer of that end carries no overlap (the other
+   * primer of the junction carries it), whatever the part's neighbours are; Type IIS reads `fixedForward` / `fixedReverse` above. Ignored on a side that carries short parts.
+   */
+  plainForward?: string
+  plainReverse?: string
+  /** The names those oligos carry in the oligo tables (kept in the plan like `fixedForwardName`). */
+  plainForwardName?: string
+  plainReverseName?: string
 }
 
 /** Where a part lies in the intended construct (the parts, joined in order into a circle). */

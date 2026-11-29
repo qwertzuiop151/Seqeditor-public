@@ -33,7 +33,10 @@ export function prepareParts(input: CloningPart[]): PreparedParts | PlanFailure 
     // an existing oligo is used as it is, so it cannot carry bases it was not made with: a side that carries short parts gets a new primer
     const fixedForward = p.fixedForward && !left ? cleanBases(p.fixedForward) : undefined
     const fixedReverse = p.fixedReverse && !right ? cleanBases(p.fixedReverse) : undefined
-    if ((fixedForward && !isPureAcgt(fixedForward)) || (fixedReverse && !isPureAcgt(fixedReverse))) return { failed: true, reason: `an oligo given for ${p.name} contains bases other than A, C, G and T`, details: [] }
+    // the same for the plain primers of an end (Gibson): the oligo is the part's own bases, so a side that carries short parts needs a primer that carries them
+    const plainForward = p.plainForward && !left ? cleanBases(p.plainForward) : undefined
+    const plainReverse = p.plainReverse && !right ? cleanBases(p.plainReverse) : undefined
+    if ([fixedForward, fixedReverse, plainForward, plainReverse].some((o) => o && !isPureAcgt(o))) return { failed: true, reason: `an oligo given for ${p.name} contains bases other than A, C, G and T`, details: [] }
     const full = left + seq + right
     const name = carriedLeft.length || carriedRight.length ? [...carriedLeft, { name: p.name }, ...carriedRight].map((c) => c.name).join(' + ') : p.name
     const members: NonNullable<PartSpan['members']> = []
@@ -48,7 +51,7 @@ export function prepareParts(input: CloningPart[]): PreparedParts | PlanFailure 
       members.push({ id: c.id, name: c.name, start: cursor, length: c.sequence.length, carried: true })
       cursor += c.sequence.length
     }
-    parts.push({ id: p.id, name, sequence: full, lo: left.length, hi: left.length + seq.length, template, fixedForward, fixedReverse, fixedForwardName: p.fixedForwardName, fixedReverseName: p.fixedReverseName })
+    parts.push({ id: p.id, name, sequence: full, lo: left.length, hi: left.length + seq.length, template, fixedForward, fixedReverse, fixedForwardName: p.fixedForwardName, fixedReverseName: p.fixedReverseName, plainForward, plainReverse, plainForwardName: p.plainForwardName, plainReverseName: p.plainReverseName })
     spans.push({ index: i, id: p.id, name, start: at, length: full.length, members })
     at += full.length
   }

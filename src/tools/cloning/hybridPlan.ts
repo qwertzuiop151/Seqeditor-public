@@ -5,7 +5,7 @@
 //
 // The outer tail of an arc's tube is native sequence of the neighbouring arc; if it carries a recognition site of that tube's enzyme
 // the primer is rejected (the amplicon would be cut at its end), and the next enzyme or the next grouping is tried.
-import { circularPool, designGibsonTube, gibsonPrimers, outerTailsOf } from './gibsonPlan'
+import { circularPool, designGibsonTube, gibsonPrimers, outerTailsOf, plainOligosOfPart } from './gibsonPlan'
 import { buildPlanFromTubes, type GMolecule, type PlannedTube } from './planTubes'
 import type { Tpl } from './primerDesign'
 import type { CandidateSet } from './typeIISWindows'
@@ -61,7 +61,8 @@ export function planHybrid(input: CloningPart[], options: HybridOptions = {}): C
     const arcMolecules: GMolecule[] = arcs.map((arc, ai) => arcMolecule(spans, arc, ai + 1))
     const arcSeqs = arcs.map((arc) => arc.map((i) => parts[i].sequence).join(''))
     const arcTemplates: (string | Tpl)[] = arcs.map((arc, ai) => (arc.length === 1 ? partTpl(prepared, arc[0]) : arcSeqs[ai]))
-    const finalTube = designGibsonTube(prepared, 2, 'Tube Z', arcMolecules, arcTemplates, true, circularPool(target), [], rules, null, reasons)
+    // the arcs of two or more parts are made by Type IIS reactions here, whose outer primers are designed there: only a single part takes the plain primers of its own ends
+    const finalTube = designGibsonTube(prepared, 2, 'Tube Z', arcMolecules, arcTemplates, true, circularPool(target), [], rules, null, reasons, false)
     if (!finalTube) continue
     const outer = outerTailsOf(finalTube)
     const tubes: PlannedTube[] = []
@@ -69,7 +70,7 @@ export function planHybrid(input: CloningPart[], options: HybridOptions = {}): C
     let no = 0
     for (const [ai, arc] of arcs.entries()) {
       if (arc.length === 1) {
-        const pair = gibsonPrimers(spans[arc[0]].name, partTpl(prepared, arc[0]), outer[ai].left, outer[ai].right, rules, reasons, carryOf(prepared, spans[arc[0]].id))
+        const pair = gibsonPrimers(spans[arc[0]].name, partTpl(prepared, arc[0]), outer[ai].left, outer[ai].right, rules, reasons, carryOf(prepared, spans[arc[0]].id), plainOligosOfPart(prepared, arc[0]))
         if (!pair) {
           ok = false
           break
