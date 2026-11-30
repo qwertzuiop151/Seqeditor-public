@@ -12,5 +12,6 @@ export interface FolderScan {
   stats: { dirs: number; ms: number }
 }
 
-export function listFolder(dir: string, exts?: readonly string[], opts?: { full?: boolean }): Promise<FolderScan>
+/** `onProgress` (UI prototype c): called at most every 250 ms with the count so far and the files found since the last call. */
+export function listFolder(dir: string, exts?: readonly string[], onProgress?: (p: { found: number; dirs: number; files: string[] }) => void): Promise<FolderScan>
 export function readFileBytes(dir: string, name: string): Promise<{ name: string; data: ArrayBuffer; path?: string }>

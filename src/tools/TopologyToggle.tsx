@@ -11,6 +11,9 @@
 //
 // So the rule set for the digest applies to every such tool: ALWAYS start circular, and let
 // linear be an explicit choice, never a silent default inherited from the file.
+//
+// R61 (UI prototype 28.11.2026): the chosen topology is pressed, not blue; blue is the one next step of a module.
+import { segmentButtonClass } from '../ui/segmentButton'
 
 export default function TopologyToggle({
   circular,
@@ -29,7 +32,7 @@ export default function TopologyToggle({
       <span style={{ opacity: 0.6, fontSize: 12 }}>Topology:</span>
       <button
         type="button"
-        className={`bp3-button bp3-small${circular ? ' bp3-intent-primary' : ''}`}
+        className={segmentButtonClass(circular)}
         title={circularHint}
         onClick={() => onChange(true)}
       >
@@ -37,7 +40,7 @@ export default function TopologyToggle({
       </button>
       <button
         type="button"
-        className={`bp3-button bp3-small${!circular ? ' bp3-intent-primary' : ''}`}
+        className={segmentButtonClass(!circular)}
         title={linearHint}
         onClick={() => onChange(false)}
       >

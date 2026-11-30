@@ -9,10 +9,11 @@ export const customCloningTool: ToolDef = {
   resultKind: 'custom-cloning',
   needs: { target: 'sequences collected from the maps', gate: 'none' },
   appliesTo: (docKind) => docKind === 'sequence',
-  keywords: ['gibson', 'type IIS', 'golden gate', 'assembly', 'oligos', 'primers', 'overlap', 'overhang', 'build construct', 'clone', 'design'],
+  keywords: ['gibson', 'type IIS', 'golden gate', 'assembly', 'oligos', 'primers', 'order primers', 'order oligos', 'oligo table', 'oligo list', 'excel', 'overlap', 'overhang', 'build construct', 'clone', 'insert', 'fusion', 'design'],
   needsDoc: false,
   singleton: true,
   preferredSize: { width: 1440, height: 900 },
   run: async (): Promise<ToolResult | null> => ({ title: 'Custom cloning', payload: {} }),
-  renderResult: (_payload, api) => <CloningView api={api} />,
+  // the payload is `{}` for a window that starts empty and holds the document of the file a window is opened from (cloningDocument.ts)
+  renderResult: (payload, api) => <CloningView api={api} payload={payload} />,
 }

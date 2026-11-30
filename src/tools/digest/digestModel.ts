@@ -89,6 +89,33 @@ export const DEFAULT_DIGEST_OPTIONS: DigestOptions = {
   preferShort: false,
 }
 
+/**
+ * Settings that exclude every digest by themselves, named in the words of their fields (UI prototype F8, 28.11.2026: "No digest meets
+ * these settings." with Min. bands 30 and Max. bands 8 named nothing, and the contradiction was accepted silently).
+ */
+export function digestSettingsConflicts(o: DigestOptions): string[] {
+  const out: string[] = []
+  if (o.minFrags > o.maxFrags) out.push('Min. bands exceeds Max. bands.')
+  if (o.maxFrag > 0 && o.minFrag >= o.maxFrag) out.push('Min. band size equals or exceeds Max. band size.')
+  return out
+}
+
+/** Whether the settings are the defaults (then "Restore defaults" has nothing to restore). */
+export function isDefaultDigestOptions(o: DigestOptions): boolean {
+  const d = DEFAULT_DIGEST_OPTIONS
+  return (
+    o.minFrag === d.minFrag &&
+    o.maxFrag === d.maxFrag &&
+    o.minFrags === d.minFrags &&
+    o.maxFrags === d.maxFrags &&
+    o.minDiff === d.minDiff &&
+    o.comboSize[0] === d.comboSize[0] &&
+    o.comboSize[1] === d.comboSize[1] &&
+    o.topN === d.topN &&
+    o.preferShort === d.preferShort
+  )
+}
+
 export interface DigestCombo {
   enzymes: string[]
   fragments: number[] // sorted ascending (bp)

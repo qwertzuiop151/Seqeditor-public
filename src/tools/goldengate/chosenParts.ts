@@ -9,6 +9,8 @@ export interface ChosenPart {
   folder: string
   /** The file's path in that folder. */
   rel: string
+  /** Set where the part is NOT written into the product as a feature named after its plasmid (the annotation of the plasmid stands for it). Absent = written. */
+  unmarked?: boolean
 }
 
 /** The chosen part an id stands for, where `folders` are the identities of the folders of the set the id was made for (in its order); null when the id names no folder of it. */
@@ -28,10 +30,37 @@ export function idsOfChosen(chosen: readonly ChosenPart[], folders: readonly str
 
 const same = (a: ChosenPart, b: ChosenPart) => a.folder === b.folder && a.rel === b.rel
 
-/** The list with the part of this id added (once). */
-export function withChosen(list: readonly ChosenPart[], id: string, folders: readonly string[]): ChosenPart[] {
+/** The ids of the chosen parts whose plasmid is not written as a feature of its own, as the records of a set with these folders carry them. */
+export function unmarkedIdsOfChosen(chosen: readonly ChosenPart[], folders: readonly string[]): Set<string> {
+  return new Set(idsOfChosen(chosen.filter((c) => c.unmarked), folders))
+}
+
+/** The list with the switch of the part of this id set (an id that names no chosen part leaves the list as it is). */
+export function withMarkingOf(list: readonly ChosenPart[], id: string, folders: readonly string[], unmarked: boolean): ChosenPart[] {
   const part = chosenOfId(id, folders)
-  return part && !list.some((c) => same(c, part)) ? [...list, part] : [...list]
+  if (!part) return [...list]
+  return list.map((c) => {
+    if (!same(c, part)) return c
+    const { unmarked: _was, ...rest } = c
+    return unmarked ? { ...rest, unmarked: true } : rest
+  })
+}
+
+/** The list with the part of this id added (once); `unmarked`: the setting of the list says its parts are not written as features of their own ("Annotate parts" off), and a part added now follows it. */
+export function withChosen(list: readonly ChosenPart[], id: string, folders: readonly string[], unmarked = false): ChosenPart[] {
+  const part = chosenOfId(id, folders)
+  return part && !list.some((c) => same(c, part)) ? [...list, unmarked ? { ...part, unmarked: true } : part] : [...list]
+}
+
+/** The switch of each chosen part, in the order they were chosen (true = not written as a feature named after its plasmid): what the state of the button "Annotate parts" is made from. */
+export const unmarkedFlagsOfChosen = (chosen: readonly ChosenPart[]): boolean[] => chosen.map((c) => !!c.unmarked)
+
+/** The list with every part switched the same way (the button "Annotate parts": `unmarked` true = none of them is written as a feature named after its plasmid). */
+export function withAllMarkingOf(list: readonly ChosenPart[], unmarked: boolean): ChosenPart[] {
+  return list.map((c) => {
+    const { unmarked: _was, ...rest } = c
+    return unmarked ? { ...rest, unmarked: true } : rest
+  })
 }
 
 /** The list without the part of this id. */

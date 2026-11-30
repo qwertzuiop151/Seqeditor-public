@@ -29,7 +29,7 @@ import {
   resolveAvoidToken,
   type AvoidMotif,
 } from '../codon/avoidMotifs'
-import { toolRoot, toolHeader, toolBody, toolTable, toolTh, toolTd, toolMuted } from '../toolWindowStyles'
+import { TOOL_BODY_PADDING, toolRoot, toolHeader, toolBody, toolStickyBar, toolStickyFooter, toolTable, toolTh, toolTd, toolMuted } from '../toolWindowStyles'
 import type { ToolResultApi } from '../toolTypes'
 import { formatBp, formatNumber } from '../../util/formatNumber'
 import { gcFractionOfLength } from '../../util/dna'
@@ -53,7 +53,7 @@ import {
   silentRows,
   type SilentRow,
 } from './silentWindowDerivations'
-import { CHROME_BORDER, CHROME_INPUT_BG, CHROME_TEXT } from '../../ui/chromeColors'
+import { CHROME_BG, CHROME_BORDER, CHROME_INPUT_BG, CHROME_TEXT } from '../../ui/chromeColors'
 // issue #118 — the live excerpt of the sequence, the REAL OVE Sequence View, the
 // same component the "Enzymes cutting here" dialog embeds. React.lazy because a static import would
 // drag the OVE store graph — and `@teselagen/ove/ove.css` — into this tool's module graph, which the
@@ -61,6 +61,9 @@ import { CHROME_BORDER, CHROME_INPUT_BG, CHROME_TEXT } from '../../ui/chromeColo
 const SelectionSequenceView = lazy(() => import('../../enzymes/SelectionSequenceView'))
 
 import { adjustGc, type CodingRegion, type SilentGoal, type SilentProposal } from './silentMutation'
+import { stepButton } from '../../ui/nextStep'
+import type { SilentSiteSeed } from './cutSiteQuickPath'
+import { nextFieldClass } from '../../ui/nextStepField'
 export interface SilentPayload {
   /** The WHOLE construct — the coding region is cut out of it per frame, on the right strand. */
   sequence: string
@@ -71,6 +74,8 @@ export interface SilentPayload {
   frames: CodingFrame[]
   docTitle: string
   editorName: string
+  /** The window was started from the right-click menu of a cut site (cutSiteQuickPath.ts): this enzyme is the site to remove, chosen already, and the selection is that site. */
+  siteSeed?: SilentSiteSeed
 }
 
 /** What the window says, and what the disabled Apply buttons give as their reason, once a change went into the construct. */
@@ -103,8 +108,16 @@ export default function SilentMutationsView({
 }) {
   const [goal, setGoal] = useState<SilentGoal>('remove')
   // Its own persisted list — see SILENT_MOTIFS_KEY for why it is not shared with the other two.
-  const [motifs, setMotifs] = useState<AvoidMotif[]>(() => loadAvoidMotifs(undefined, SILENT_MOTIFS_KEY))
+  // A start from the right-click menu of a cut site has that site's enzyme as the one site to remove, in place of the remembered list: the user asked for THIS site. It is not written to what is remembered;
+  // only a change the user makes in the window is (`remember`).
+  const [motifs, setMotifs] = useState<AvoidMotif[]>(() => {
+    const seeded = payload.siteSeed ? resolveAvoidToken(payload.siteSeed.enzyme, getAllEnzymeDefs(getCustomEnzymes())) : null
+    return seeded ? [seeded] : loadAvoidMotifs(undefined, SILENT_MOTIFS_KEY)
+  })
   const [applied, setApplied] = useState(false)
+  // The sequence view is the SECONDARY element of the window (a big view steps back until the step is done): it is collapsed by default and opens only when the user presses its
+  // button (29.11.2026). `null` = as the window decides (collapsed); a goal switch hands the decision back to the window.
+  const [viewChoice, setViewChoice] = useState<boolean | null>(null)
 
   // WHICH FRAME. From the annotation, never from the selection (#81). The picker exists because an
   // annotation can be wrong or partial — but the DEFAULT is what the file says, and what is in force
@@ -129,6 +142,8 @@ export default function SilentMutationsView({
   // Does the selection leave codons of the coding region out of the search?
   const narrowsTheSearch = selectionNarrowsTheSearch(window, coding.length)
   const [gcTarget, setGcTarget] = useState(() => Math.round(gcFractionOfLength(coding) * 100))
+  // The target starts at the GC content the region has now, rounded, which can already give a plan of one change: until the user has chosen a target that plan is no choice of his, and Apply is not the next step.
+  const [gcTouched, setGcTouched] = useState(false)
 
   const posOf = (indexInFrame: number) => toConstructPosition(frame, payload.seqLen, indexInFrame)
 
@@ -254,6 +269,7 @@ export default function SilentMutationsView({
     if (next === goal) return
     setGoal(next)
     setMotifs([])
+    setViewChoice(null)
     saveAvoidMotifs([], undefined, SILENT_MOTIFS_KEY)
   }
   // WHAT IS REMEMBERED IS THE LIST OF THE GOAL THE WINDOW OPENS ON, "Remove a site". A list picked under "Introduce a site" is for this session only: it was saved all the same
@@ -334,6 +350,13 @@ export default function SilentMutationsView({
   const previewMarks = useMemo(() => previewMarksOf(rows, goal, frame, payload.seqLen), [rows, goal, frame, payload.seqLen])
 
   const needsMotif = goal !== 'gc'
+  // WHAT THE NEXT STEP IS, one element at a time. While no proposal exists to apply it is a FIELD: the sites to remove or introduce, or the target GC (until one is chosen); the field carries the
+  // emphasis of the next step (ui/nextStepField.tsx). Once proposals exist it is the change to apply: the blue Apply, or, where nothing is ticked, the choice of a change (the sentence above the table).
+  const pickerIsNext = needsMotif && rows.length === 0 && !applied
+  const targetIsNext = goal === 'gc' && !applied && (!gcTouched || rows.length === 0)
+  const changeIsNext = goal !== 'gc' && rows.length > 0 && selectedProposals.length === 0 && !applied
+  // the sequence view is collapsed by default and opens only when the user asks for it with its own button (29.11.2026)
+  const viewOpen = viewChoice ?? false
   // What the sequence view below shows, in counts: the range, the proposals, and the sites marked on it.
   const mapSummary = mapCaptionOf({
     selection: payload.selection,
@@ -370,7 +393,9 @@ export default function SilentMutationsView({
       <div style={toolBody}>
         {/* THE FRAME, stated before anything else. It comes from the annotation — the selection only
             says where to look — and a wrong frame is the one error that would otherwise pass every
-            check this tool makes (#81). */}
+            check this tool makes (#81). The settings of the window (the frame, the sites or the target GC) stay at the top while a long list of proposals scrolls under them (30.11.2026,
+            a project rule); the frame box is translucent, so the opaque surface stands behind it. */}
+        <div style={{ ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING), display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ ...frameBox, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div>
             <strong>Reading frame:</strong> {describeFrame(frame)}
@@ -439,27 +464,35 @@ export default function SilentMutationsView({
                 : 'Enzymes whose site can be created without changing the protein, or a DNA motif.'
             }
             inline
-            trailing={<span style={toolMuted}>{mapSummary}</span>}
+            isNext={pickerIsNext}
           />
         )}
+        {/* The instruction stands next to its field, at normal contrast (UI prototype P10, a project rule): it was a muted line at the bottom of the window, below the Sequence View, far from the field it is about. */}
+        {needsMotif && motifs.length === 0 && <div style={{ fontSize: 13 }}>Select an enzyme or enter a motif.</div>}
 
         {goal === 'gc' && (
           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>Target GC</span>
-            <input
-              type="number"
-              min={0}
-              max={100}
-              value={gcTarget}
-              onChange={(e) => setGcTarget(Number(e.target.value))}
-              style={numberInput}
-            />
+            <span className={nextFieldClass(targetIsNext)}>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={gcTarget}
+                onChange={(e) => {
+                  setGcTarget(Number(e.target.value))
+                  setGcTouched(true)
+                }}
+                style={numberInput}
+              />
+            </span>
             <span style={toolMuted}>
               % (now {(gcFractionOfLength(coding) * 100).toFixed(1)} %
               {gcPlan ? ` → ${(gcPlan.gcAfter * 100).toFixed(1)} %` : ''})
             </span>
           </label>
         )}
+        </div>
 
         {/* The condition that was checked: the codons that may change are those of the SELECTION, the target is measured on the whole coding region. When the selection narrows the search the
             message says so ("in the selection"): it was blamed on synonymous substitution alone, although the same target is reached when the whole region may change (review finding cs1-12). */}
@@ -467,27 +500,6 @@ export default function SilentMutationsView({
           <div style={warn}>
             {gcTarget} % GC is not reachable by synonymous substitution{narrowsTheSearch ? ' in the selection' : ''}; closest: {(gcPlan.gcAfter * 100).toFixed(1)} %.
           </div>
-        )}
-
-        {/* issue #118 — the searched stretch itself, live, with the sites drawn on it. The absolute
-            range is in the line above; the view holds the region only. */}
-        <div>
-          {/* the counts stand at the end of the sites row when there is one, else here above the view */}
-          {!needsMotif && <div style={{ ...toolMuted, marginBottom: 4 }}>{mapSummary}</div>}
-          <Suspense fallback={<div style={toolMuted}>Loading sequence view…</div>}>
-            <SelectionSequenceView
-              sourceEditorName={payload.editorName}
-              selection={payload.selection}
-              enzymeNames={mapEnzymeNames}
-              height="fit"
-              marks={previewMarks}
-              onCutsiteClick={addEnzymeFromMap}
-            />
-          </Suspense>
-        </div>
-
-        {needsMotif && motifs.length === 0 && (
-          <div style={toolMuted}>Select an enzyme or enter a motif.</div>
         )}
 
         {needsMotif && motifs.length > 0 && rows.length === 0 && goal !== 'remove' && (
@@ -498,6 +510,8 @@ export default function SilentMutationsView({
 
         {rows.length > 0 && (
           <>
+            {/* the change to choose is the next step where nothing is ticked: its sentence stands above the table, at the size of the window's own text (it stood beside the disabled Apply, muted, below the table) */}
+            {changeIsNext && <div style={{ fontSize: 13 }}>{goal === 'remove' ? 'Select one change per site.' : 'Select a change.'}</div>}
             <div style={toolMuted}>
               {formatNumber(rows.length)} proposal{rows.length === 1 ? '' : 's'}, ordered by number of base changes. {stillSilent ? 'Protein unchanged.' : 'WARNING: the protein would change.'}
             </div>
@@ -568,11 +582,13 @@ export default function SilentMutationsView({
                 ))}
               </tbody>
             </table>
+            {/* the apply row stays at the bottom edge while a long list of proposals scrolls (30.11.2026, a project rule) */}
             {goal !== 'gc' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, ...toolStickyFooter(CHROME_BG, TOOL_BODY_PADDING) }}>
+                {/* blue only while it can act: a change is ticked, the protein is unchanged, nothing was applied yet (UI prototype R61); before that the next step is the tick, which the line beside it says */}
                 <button
                   type="button"
-                  className="bp3-button bp3-intent-primary"
+                  className={stepButton(selectedProposals.length > 0 && stillSilent && !applied, false)}
                   onClick={() =>
                     applyAll(
                       selectedProposals,
@@ -590,20 +606,14 @@ export default function SilentMutationsView({
                   {selectedBaseCount === 1 ? '' : 's'} at {formatNumber(selectedSiteCount)} site
                   {selectedSiteCount === 1 ? '' : 's'}
                 </button>
-                <span style={toolMuted}>
-                  {selectedProposals.length === 0
-                    ? goal === 'remove'
-                      ? 'Select one change per site.'
-                      : 'Select a change.'
-                    : 'One undo step.'}
-                </span>
+                {selectedProposals.length > 0 && <span style={toolMuted}>One undo step.</span>}
               </div>
             )}
             {goal === 'gc' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, ...toolStickyFooter(CHROME_BG, TOOL_BODY_PADDING) }}>
                 <button
                   type="button"
-                  className="bp3-button bp3-intent-primary"
+                  className={stepButton(rows.length > 0 && stillSilent && !applied && gcTouched, false)}
                   onClick={() => applyAll(rows.map((r) => r.proposal), 'the GC adjustment')}
                   disabled={!rows.length || !stillSilent || applied}
                   title={applied ? STALE_AFTER_APPLY : undefined}
@@ -621,6 +631,36 @@ export default function SilentMutationsView({
         )}
 
         {applied && <div style={toolMuted}>{STALE_AFTER_APPLY}</div>}
+
+        {/* issue #118 — the searched stretch itself, live, with the sites drawn on it. The absolute range is in the line beside the toggle; the view holds the region only. It stands LAST and opens
+            by itself only once there is something to show: before, its 75 enzymes were the first thing in the window, 60 % of its height, under a field nobody was led to. */}
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: viewOpen ? 6 : 0 }}>
+            <button
+              type="button"
+              className="bp3-button bp3-small"
+              aria-expanded={viewOpen}
+              title={viewOpen ? 'Hide the sequence view' : 'Show the selected stretch with the sites marked'}
+              onClick={() => setViewChoice(!viewOpen)}
+            >
+              <span className={`bp3-icon bp3-icon-chevron-${viewOpen ? 'down' : 'right'}`} />
+              <span>Sequence view</span>
+            </button>
+            <span style={toolMuted}>{mapSummary}</span>
+          </div>
+          {viewOpen && (
+            <Suspense fallback={<div style={toolMuted}>Loading sequence view…</div>}>
+              <SelectionSequenceView
+                sourceEditorName={payload.editorName}
+                selection={payload.selection}
+                enzymeNames={mapEnzymeNames}
+                height="fit"
+                marks={previewMarks}
+                onCutsiteClick={addEnzymeFromMap}
+              />
+            </Suspense>
+          )}
+        </div>
       </div>
     </div>
   )

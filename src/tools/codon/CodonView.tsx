@@ -17,9 +17,13 @@ import { DEFAULT_TOP_CAI, type StrategyName } from './strategies'
 import { REPEAT_UNIT } from './analysis'
 import { MAX_OPTIMIZE_BASES } from './maxOptimizeBases'
 import { constructPositionOf, readingFrameLine, replacementFor, type CodingWindow } from './codingWindow'
+import { optimizedConstructOf, type SourceAnnotations } from './optimizedConstruct'
+import { genbankTextOfRebuilt } from '../../io/exportSequence'
 import { formatBp, formatNumber } from '../../util/formatNumber'
 import { useDebouncedValue } from '../../util/useDebouncedValue'
-import { toolRoot, toolHeader, toolBody } from '../toolWindowStyles'
+import { CHROME_BG } from '../../ui/chromeColors'
+import { TOOL_BODY_PADDING, toolRoot, toolHeader, toolBody, toolStickyFooter } from '../toolWindowStyles'
+import { stepButton } from '../../ui/nextStep'
 
 export interface CodonPayload {
   /** What the optimizer reads: the coding-strand bases of the whole codons of the CDS the selection covers, or the selection itself when no CDS annotation overlaps it. */
@@ -31,6 +35,8 @@ export interface CodonPayload {
   seqLen?: number
   /** The reading frame the selection was read through (strand, codon_start, exons of the CDS annotation); absent: the selection, plus strand, frame 0. See codingWindow.ts. */
   coding?: CodingWindow
+  /** The annotations of the construct when the window opened (the editor's own objects): "Open as new construct" carries those that lie in the bases it holds (optimizedConstruct.ts). */
+  annotations?: SourceAnnotations
 }
 
 export default function CodonView({ payload, api }: { payload: CodonPayload; api: ToolResultApi }) {
@@ -121,8 +127,24 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
   const r = result.r
   const canReplace = !!payload.selection && r.optimizedDna.length === payload.inputSequence.length
 
-  const openAsNew = () =>
-    api.openFile(`${payload.docTitle}_optimized.fasta`, `>${payload.docTitle}_optimized\n${r.optimizedDna}\n`)
+  // The new construct is a GenBank record: the optimized bases with the annotations of the construct they were read from, at their new places (a FASTA has no place for them; optimizedConstruct.ts).
+  const openAsNew = () => {
+    const title = payload.docTitle.replace(/\.(gb|gbk|gp|fasta|fa|txt|sbd)$/i, '')
+    const built = optimizedConstructOf({
+      name: `${title}_optimized`,
+      optimizedDna: r.optimizedDna,
+      inputSequence: payload.inputSequence,
+      selection: payload.selection,
+      seqLen: payload.seqLen,
+      coding: payload.coding,
+      annotations: payload.annotations,
+    })
+    api.openFile(`${built.name}.gb`, genbankTextOfRebuilt({ name: built.name, sequence: built.sequence, circular: built.circular, features: built.features }))
+    // a primer annotation that was not carried is said, not dropped in silence
+    if (built.droppedPrimers.length) {
+      window.toastr?.info(`${built.droppedPrimers.length} primer annotation${built.droppedPrimers.length === 1 ? '' : 's'} not carried (${built.droppedPrimers.join(', ')}): only a part of the primer lies in the new construct, or a base it covers was changed.`, 'Codon optimization')
+    }
+  }
 
   // The confirmation lives in replaceRange (Workspace), not here: only that layer knows whether the
   // substitution invalidates primer annotations, and its old wording here ("features preserved") was
@@ -270,9 +292,11 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
           <div style={seqBox}>{r.optimizedDna}</div>
         </div>
 
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="bp3-button bp3-intent-primary" onClick={openAsNew}>Open as new construct</button>
-          <button type="button" className="bp3-button" onClick={doReplace} disabled={!canReplace} title={canReplace ? 'Replace the selection in the construct' : 'Select a region in the construct'}>
+        {/* the action row stays at the bottom edge while a long result scrolls (30.11.2026, a project rule) */}
+        <div style={{ display: 'flex', gap: 8, ...toolStickyFooter(CHROME_BG, TOOL_BODY_PADDING) }}>
+          {/* The result is on screen at once, so the next required step is to take it out: the non-destructive way is the blue (UI prototype R61); replacing the selection is the other way and stays ordinary. */}
+          <button type="button" className={stepButton(true, false)} onClick={openAsNew}>Open as new construct</button>
+          <button type="button" className={stepButton(false, false)} onClick={doReplace} disabled={!canReplace} title={canReplace ? 'Replace the selection in the construct' : 'Select a region in the construct'}>
             Replace selection
           </button>
         </div>

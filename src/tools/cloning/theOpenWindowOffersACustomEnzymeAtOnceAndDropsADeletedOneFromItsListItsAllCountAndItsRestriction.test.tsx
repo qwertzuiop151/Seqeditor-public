@@ -20,7 +20,8 @@ interface ComboProps {
 }
 const chooser = vi.hoisted(() => ({ props: null as unknown }))
 vi.mock('../../io/useOligoTables', () => {
-  const tables = { merged: { oligos: [] } }
+  // the shape of the real hook's result where no list is loaded: `tables` is always there (the window asks which list is chosen)
+  const tables = { tables: [], merged: { oligos: [] } }
   return { useOligoTables: () => tables }
 })
 vi.mock('./PlanResult', () => ({ default: () => null }))

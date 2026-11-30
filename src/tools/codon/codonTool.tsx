@@ -17,7 +17,7 @@ export const codonTool: ToolDef = {
   resultKind: 'codon',
   needs: { target: 'a selected coding region', gate: 'selection' },
   appliesTo: (docKind) => docKind === 'sequence',
-  keywords: ['codon optimization', 'CAI', 'synonymous', 'expression', 'avoid sites', 'protein'],
+  keywords: ['codon optimization', 'optimize', 'optimise', 'CAI', 'synonymous', 'expression', 'codon usage', 'avoid sites', 'protein'],
   run: async (ctx: ToolContext): Promise<ToolResult | null> => {
     const sel = ctx.selection
     // `selectedBases` and NOT `slice(start, end + 1)` (fixed 2026-07-26): clicking a
@@ -84,6 +84,8 @@ export const codonTool: ToolDef = {
       selection: sel,
       seqLen: ctx.sequence.length,
       ...(read ? { coding: read.coding } : {}),
+      // the annotations of the construct as they are now, for "Open as new construct" (the new construct carries those that lie in the bases it holds)
+      ...(sd ? { annotations: { features: sd.features, primers: (sd as { primers?: unknown }).primers } } : {}),
     }
     return { title: `Codon: ${ctx.docTitle}`, payload }
   },

@@ -1,0 +1,63 @@
+// The refusal of an end of a part names the condition that was actually checked. In the first pass the G/C rules are stops and the refusal names the ones a candidate misses. In the second pass
+// (allowRuleMisses) they are labels: a candidate that misses them is taken, so the refusal that is left names only what is still in the way, a 3' end that is not unique, an overlap that is not unique. A repeat of
+// 200 bp (AAT again and again) has no unique 3' end at all, so no setting of the G/C rules gives it a primer; the message used to say "fewer than 10 G/C" there and read as a rule that can be lowered (30.11.2026).
+import { describe, expect, it } from 'vitest'
+import { chooseAnnealing, plainTpl, tplSlice } from './primerDesign'
+import { chooseOverlap, circularPool } from './gibsonPlan'
+import { planCloning } from './planCloning'
+import { part } from './cloningTestSequences'
+import { DEFAULT_RULES, isFailure, type CloningPart } from './cloningTypes'
+
+const REPEAT_200 = 'AAT'.repeat(70).slice(0, 200)
+const NOT_UNIQUE = 'its 3\u2032 end is not unique on the template'
+
+describe('the annealing part of an end that no unique 3\u2032 end exists for', () => {
+  const read = (n: number) => tplSlice(plainTpl(REPEAT_200), 0, n)
+
+  it('names the G/C rules in the first pass, where they are stops', () => {
+    const strict = chooseAnnealing(plainTpl(REPEAT_200), read, 0, DEFAULT_RULES)
+    expect(strict.ok).toBe(false)
+    expect(strict.ok ? '' : strict.reason).toBe('no annealing part of 20 to 120 nt passes (fewer than 10 G/C; fewer than 3 G/C in the last five nt)')
+  })
+
+  it('names only the 3\u2032 end in the second pass, where a miss of the G/C rules is a label and takes nothing away', () => {
+    const soft = chooseAnnealing(plainTpl(REPEAT_200), read, 0, { ...DEFAULT_RULES, allowRuleMisses: true })
+    expect(soft.ok).toBe(false)
+    expect(soft.ok ? '' : soft.reason).toBe(`no annealing part of 20 to 120 nt passes (${NOT_UNIQUE})`)
+  })
+})
+
+describe('the plan of a list with a repeat among its parts', () => {
+  const list = (leader: CloningPart): CloningPart[] => [part('A', 600, 1), leader, part('B', 600, 3), part('C', 600, 4)]
+  const reasonOf = (leader: CloningPart): string => {
+    const plan = planCloning(list(leader), { chemistry: 'typeIIS', typeIIS: { stages: 'single' } })
+    if (!isFailure(plan)) throw new Error('expected no plan')
+    return plan.reason
+  }
+
+  it('says that no 3\u2032 end is unique, and nothing of G/C, for a part made by overlap extension', () => {
+    const reason = reasonOf({ id: 'X', name: 'leader', sequence: REPEAT_200, madeBy: 'overlap' })
+    expect(reason).toBe(`leader (200 bp) is made by overlap extension and needs an outer primer at each end: no annealing part passes at its start (${NOT_UNIQUE}) or at its end (${NOT_UNIQUE})`)
+    expect(reason).not.toContain('G/C')
+  })
+
+  it('says it for a part that no way was chosen for, before the sentence that it is too long to be carried', () => {
+    const reason = reasonOf({ id: 'X', name: 'leader', sequence: REPEAT_200 })
+    expect(reason).toMatch(/^leader \(200 bp\): no annealing part passes at its start \(its 3\u2032 end is not unique on the template\) or at its end \(its 3\u2032 end is not unique on the template\); too long to be carried/)
+    expect(reason).not.toContain('G/C')
+  })
+})
+
+describe('the overlap of a junction that no unique overlap exists for', () => {
+  const target = 'AAT'.repeat(200)
+  const left = { id: 'l', name: 'l', start: 0, length: 300 }
+  const right = { id: 'r', name: 'r', start: 300, length: 300 }
+  const pool = circularPool(target)
+
+  it('names the G/C rule in the first pass and only the missing unique overlap in the second', () => {
+    expect(chooseOverlap(target, left, right, pool, DEFAULT_RULES)).toBe('no overlap at l | r (last bases of l: fewer than 10 G/C up to 60 nt; first bases of r: fewer than 10 G/C up to 60 nt)')
+    expect(chooseOverlap(target, left, right, pool, { ...DEFAULT_RULES, allowRuleMisses: true })).toBe(
+      'no overlap at l | r (last bases of l: no unique overlap up to 60 nt; first bases of r: no unique overlap up to 60 nt)',
+    )
+  })
+})

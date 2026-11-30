@@ -17,7 +17,8 @@ import {
   RANDOM_AVOID_MOTIFS_KEY,
   type AvoidMotif,
 } from '../codon/avoidMotifs'
-import { toolRoot, toolHeader, toolBody, toolMuted } from '../toolWindowStyles'
+import { CHROME_BG } from '../../ui/chromeColors'
+import { TOOL_BODY_PADDING, toolRoot, toolHeader, toolBody, toolMuted, toolStickyBar } from '../toolWindowStyles'
 import type { ToolResultApi } from '../toolTypes'
 import { formatBp } from '../../util/formatNumber'
 import {
@@ -118,9 +119,11 @@ export default function RandomSequenceView({ api }: { payload: RandomSequencePay
         >
           Open as new sequence
         </button>
+        {/* R61 (UI prototype 28.11.2026): ONE blue, the next step, "Open as new sequence"; Copy is the other way out and keeps the
+            normal look (before, both were blue). */}
         <button
           type="button"
-          className="bp3-button bp3-small bp3-intent-primary bp3-icon-clipboard"
+          className="bp3-button bp3-small bp3-icon-clipboard"
           onClick={() => {
             void navigator.clipboard
               ?.writeText(result.sequence)
@@ -138,7 +141,8 @@ export default function RandomSequenceView({ api }: { payload: RandomSequencePay
       </div>
 
       <div style={{ ...toolBody, gap: 12 }}>
-        <div style={controls}>
+        {/* the settings stay at the top while a long sequence scrolls under them (30.11.2026, a project rule) */}
+        <div style={{ ...controls, ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING) }}>
           <label style={field}>
             <span style={lbl}>Length (bp)</span>
             <NumberInput

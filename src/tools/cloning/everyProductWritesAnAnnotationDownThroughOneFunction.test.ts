@@ -234,11 +234,14 @@ describe('the steps of carrying an annotation into a product are written once', 
   })
 
   it('the exons of a joined annotation are read in one place, joinedSegmentsOf, and clipped to a stretch in one place, joinedAnnotationPieces: the library index, the parts cut from a source, the Golden Gate fragments', () => {
-    expect(callsOf('joinedSegmentsOf')).toEqual(['search/librarySearch.ts: toFeature', 'tools/cloning/partAnnotations.ts: annotationsInRange', 'tools/goldengate/assemble.ts: clipToExtent'])
+    expect(callsOf('joinedSegmentsOf')).toEqual(['search/librarySearch.ts: toFeature', 'tools/cloning/partAnnotations.ts: annotationsInRange', 'tools/codon/optimizedConstruct.ts: optimizedConstructOf', 'tools/goldengate/assemble.ts: clipToExtent'])
     expect(callsOf('joinedAnnotationPieces')).toEqual(['tools/cloning/partAnnotations.ts: annotationsInRange', 'tools/goldengate/assemble.ts: clipToExtent'])
   })
 
-  it('the three products make their features with productFeatureOf', () => {
-    expect(callsOf('productFeatureOf')).toEqual(['tools/cloning/assemblyMap.ts: assemblyMapOfPlan', 'tools/cloning/cloningProduct.ts: productOfPlan', 'tools/goldengate/assemble.ts: productOf'])
+  // revised 29.11.2026 (issue #219): the map a Designer export writes is a fourth document that carries the annotations of its blocks' sources into it
+  // revised again 29.11.2026 (issue #219): the view under the blocks of a Designer window draws the annotations of a part with the same function, so that a cut one carries the same sign there as in the files
+  // revised 30.11.2026: the new construct of the Codon window (optimizedConstruct.ts) carries the annotations of the construct it was read from, with the same function
+  it('the three products, the map of a Designer export, the view under its blocks and the new construct of the Codon window make their features with productFeatureOf', () => {
+    expect(callsOf('productFeatureOf')).toEqual(['designer/blockSequenceData.ts: blockSequenceData', 'designer/designFile.ts: designToSkeletonSequence', 'tools/cloning/assemblyMap.ts: featuresOfAmplicon', 'tools/cloning/cloningProduct.ts: productOfPlan', 'tools/codon/optimizedConstruct.ts: optimizedConstructOf', 'tools/goldengate/assemble.ts: productOf'])
   })
 })

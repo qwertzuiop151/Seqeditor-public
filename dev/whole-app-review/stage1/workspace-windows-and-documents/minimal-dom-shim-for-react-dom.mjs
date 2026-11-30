@@ -89,6 +89,8 @@ class Element extends Node {
     this.clientWidth = 0
     this.clientHeight = 0
   }
+  // a <select> lists its <option>s (react-dom reads `node.options` when it mounts one: the Designer's edit row has two)
+  get options() { return this.tagName === 'SELECT' ? this.childNodes.filter((c) => c.tagName === 'OPTION') : undefined }
   setAttribute(k, v) { this.attributes[k] = String(v) }
   getAttribute(k) { return k in this.attributes ? this.attributes[k] : null }
   removeAttribute(k) { delete this.attributes[k] }

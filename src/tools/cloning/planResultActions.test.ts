@@ -10,10 +10,12 @@ const src = readFileSync(join(__dirname, 'PlanResult.tsx'), 'utf8').replace(/\r\
 const chooser = readFileSync(join(__dirname, 'OligoListChooser.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
 describe('the actions of the Oligos section', () => {
-  it('Copy and Add to oligo tables are primary (blue) buttons, not minimal ones', () => {
-    expect(src).toMatch(/const primaryButton = 'bp3-button bp3-small bp3-intent-primary'/)
-    expect(src).toMatch(/className=\{primaryButton\} onClick=\{\(\) => void copyOligos\(\)\}/)
-    expect(src).toMatch(/className=\{primaryButton\} onClick=\{addToTables\}/)
+  // REVISED in the UI prototype R61: Copy and Add to oligo tables were blue at once (U15, 03.11.2026: unseen as minimal text buttons); they are ordinary buttons of the same size and place
+  // now, and the blue is on the ONE next required step (oligoStepBlue), so Add to oligo tables is blue at its step and Copy never (it is optional). Neither is a minimal button again.
+  it('Copy and Add to oligo tables are buttons of the section (not minimal ones); the blue is on the next step only', () => {
+    expect(src).not.toMatch(/const primaryButton = /)
+    expect(src).toMatch(/className=\{stepButton\(false\)\} onClick=\{\(\) => void copyOligos\(\)\}/)
+    expect(src).toMatch(/className=\{stepButton\(blue\.add\)\} onClick=\{addToTables\}/)
     expect(src).not.toMatch(/className=\{iconButton\} onClick=\{\(\) => void copyOligos\(\)\}/)
     expect(src).not.toMatch(/className=\{iconButton\} onClick=\{addToTables\}/)
   })
@@ -33,20 +35,25 @@ describe('the actions of the Oligos section', () => {
   it('starts folded: it is open only where its store says "1", and it holds no copy of that in state', () => {
     expect(src).toMatch(/useSyncExternalStore\(oligosOpenStore\.subscribe, oligosOpenStore\.read\) === '1'/)
     expect(src).toMatch(/oligosOpenStore\.write\(oligosOpen \? '0' : '1'\)/)
-    expect(src).not.toMatch(/useState/)
+    // the one state of the window is which PCR checks are open (appended below the PCRs table since 30.11.2026); the open flag of this section is none
+    expect(src).not.toMatch(/useState[^\n]*oligosOpen/)
+    expect(src.match(/useState</g)).toHaveLength(1)
+    expect(src).toMatch(/const \[checks, setChecks\] = useState<number\[\]>\(\[\]\)/)
   })
 
   it('the list is chosen with pills, not a native select, and Custom cloning uses the shared chooser', () => {
-    expect(chooser).toMatch(/role="radiogroup" aria-label="Oligo list"/)
+    expect(chooser).toMatch(/role="radiogroup" aria-label="Oligo table"/)
     expect(chooser).not.toMatch(/<select/)
-    expect(src).toMatch(/<OligoListChooser tables=\{tables\} fileLists=\{fileLists\} chosen=\{chosen\} chooseList=\{chooseList\} standalone \/>/)
+    // `step` (UI prototype P5): the chooser says beside the pills what is missing before the oligos can be numbered and added
+    // a tile chosen in the window is told to the window (a window opened from a file names its oligos by the chosen list only from then on), and then written to the store the pills read
+    expect(src).toMatch(/<OligoListChooser tables=\{tables\} fileLists=\{fileLists\} chosen=\{chosen\} chooseList=\{\(tileName\) => \{\s*onChooseList\?\.\(\)\s*chooseList\(tileName\)\s*\}\} standalone step=\{step\} line=\{stepLine\} \/>/)
     expect(src).not.toMatch(/<select|role="radiogroup"/) // the pills exist once
   })
 
-  it('the chosen pill is blue and carries no tick in its name (03.11.2026: the tick sits in the name; make it blue instead)', () => {
-    expect(chooser).toMatch(/\$\{on \? ' bp3-intent-primary' : ''\}/)
+  it('the chosen pill is the pressed segment button (UI prototype R61, a project rule: blue is the one next step, not the chosen option) and carries no tick in its name', () => {
+    expect(chooser).toContain('className={segmentButtonClass(on)}')
+    expect(chooser).not.toMatch(/bp3-intent-primary/)
     expect(chooser).not.toMatch(/bp3-icon-tick/)
-    expect(chooser).not.toMatch(/bp3-active/)
   })
 
   // 20.11.2026: the lists are managed through ONE button in every window (OligoListsButton, its menu the shared OligoTablePicker); the chooser shows it beside the pills
@@ -57,11 +64,11 @@ describe('the actions of the Oligos section', () => {
     const button = readFileSync(join(__dirname, '../../workspace/OligoListsButton.tsx'), 'utf8')
     expect(button).toMatch(/<OligoTablePicker api=\{api\} \/>/) // the menu IS the shared picker, not a copy
     const picker = readFileSync(join(__dirname, '../../workspace/OligoTablePicker.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(picker.match(/\n\s+Add folder…\n\s+<\/button>/g)?.length).toBe(1) // the button exists once
+    expect(picker.match(/<DataLinkButton what="folder"/g)?.length).toBe(1) // the button exists once (a data-link button since the UI prototype G1)
   })
 
-  it('Number oligos is a primary button too, and the oligos go to the list that was chosen', () => {
-    expect(src).toMatch(/className=\{primaryButton\} onClick=\{numberOligos\}/)
+  it('Number oligos is blue at its step, and the oligos go to the list that was chosen', () => {
+    expect(src).toMatch(/className=\{stepButton\(blue\.number\)\} onClick=\{numberOligos\}/)
     // what the buttons do moved to oligoListActions.ts on 12.11.2026 (tested there by running it: oligoListActions.test.ts); the view hands the CHOSEN list to both
     expect(src).toMatch(/numberNewOligos\(\{ chosen: chosen!, refreshFiles: tables\.refreshFiles, newOligos, rename: onRenamePrimer \}\)/)
     // (the name-clash check reads the names the oligos are WRITTEN under, `newOligos`: the call no longer hands over the plan's own list of oligos, package 6 cui1-05)
@@ -82,11 +89,13 @@ describe('the actions of the Oligos section', () => {
   describe('the Design part of the PCR window (issue #208)', () => {
     const design = readFileSync(join(__dirname, '../pcr/RegionDesignView.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
-    it('Number oligos, Copy and Add to oligo tables are blue buttons next to the title, with the labels of Custom cloning', () => {
-      expect(design).toMatch(/const primaryButton = 'bp3-button bp3-small bp3-intent-primary'/)
-      expect(design).toMatch(/className=\{primaryButton\} onClick=\{numberOligos\}/)
-      expect(design).toMatch(/className=\{primaryButton\} onClick=\{\(\) => void copyOligos\(\)\}/)
-      expect(design).toMatch(/className=\{primaryButton\} onClick=\{addToTables\}/)
+    // REVISED in the UI prototype R61: the three buttons were blue at once (U15); only the ONE next required step is blue now and the blue moves with the step (oligoStepBlue):
+    // Number oligos, then Add to oligo tables; Copy is optional and keeps the ordinary look. They stand where they stood, next to the title, with the labels of Custom cloning.
+    it('Number oligos, Copy and Add to oligo tables stand next to the title, with the labels of Custom cloning; the blue is on the next step only', () => {
+      expect(design).not.toMatch(/const primaryButton = /)
+      expect(design).toMatch(/className=\{stepButton\(blue\.number\)\} onClick=\{numberOligos\}/)
+      expect(design).toMatch(/className=\{stepButton\(false\)\} onClick=\{\(\) => void copyOligos\(\)\}/)
+      expect(design).toMatch(/className=\{stepButton\(blue\.add\)\} onClick=\{addToTables\}/)
       for (const label of ['Number oligos', 'Copy', 'Add to oligo tables']) expect(design).toMatch(new RegExp(`\\n\\s+${label}\\n\\s+</button>`))
       const from = design.indexOf('Primers for the selection')
       const to = design.indexOf('Add to oligo tables\n', from)
@@ -115,9 +124,11 @@ describe('the Open product button of the Golden Gate window', () => {
   const golden = readFileSync(join(__dirname, '../goldengate/GoldenGateView.tsx'), 'utf8').replace(/\r\n/g, '\n')
   const button = /<button\b([^>]*)>\s*Open product\s*<\/button>/.exec(golden)
 
-  it('is a primary (blue) button, not a minimal one', () => {
+  // REVISED in the UI prototype R61: the button was blue always (a faded blue while the ring is open); it is blue while it can act (the ring is closed, the end of the path through the
+  // window) and the ordinary look otherwise, never a minimal one.
+  it('is blue while it can act and ordinary otherwise (stepButton), not a minimal one', () => {
     expect(button).not.toBeNull()
-    expect(button![1]).toMatch(/className="bp3-button bp3-small bp3-intent-primary"/)
+    expect(button![1]).toMatch(/className=\{stepButton\(productOk\)\}/)
     expect(button![1]).not.toMatch(/bp3-minimal/)
     expect(golden.match(/Open product\s*<\/button>/g)).toHaveLength(1) // the one button
   })

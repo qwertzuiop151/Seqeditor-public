@@ -12,12 +12,13 @@
 // same moment, the folders are read once, and the top bar's focus registration survives the start
 // screen unmounting (two independent instances would have broken all three).
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react'
-import { listAllFolderFiles, readFolderFile, matchFolderFiles, remapFolderFiles, leaf, type QuickOpenFolder, type QuickOpenFile } from '../io/quickOpen'
+import { folderScanProgressText, listAllFolderFiles, readFolderFile, matchFolderFiles, remapFolderFiles, leaf, type QuickOpenFolder, type QuickOpenFile } from '../io/quickOpen'
 import { loadCachedFiles, saveCachedFiles, quickOpenFolderListKey } from '../io/quickOpenFileCache'
 import { useFolderSet, folderKey } from '../io/useFolderSet'
-import { useRecentConstructs, recentKey, recentRank } from '../io/recentConstructs'
+import { useRecentConstructs, recentKey, recentRank, recentItems } from '../io/recentConstructs'
 import { useOutsideClose } from './useOutsideClose'
-import { FolderChips, ScanNotice, type ScanNoticeState } from './FolderBar'
+import { FolderChips, FolderScanStatus, ScanNotice, type ScanNoticeState } from './FolderBar'
+import { NextFieldGo, nextFieldClass } from '../ui/nextStepField'
 import { registerQuickOpenFocus } from './quickOpenFocus'
 import { fetchNcbiRecord, parseAccession } from '../io/ncbiFetch'
 import { fileErrorText } from '../io/fileErrorText'
@@ -30,11 +31,20 @@ interface QuickOpenApi {
   ready: boolean
   scan: ScanNoticeState | null
   rescanning: boolean
+  /** A walk is running: the sequence files found so far (UI prototype c; null when no walk runs). The window says so where the user looks. */
+  scanning: { found: number } | null
   /** Ranked matches for a query; with nothing typed, the recently opened constructs lead (#95). */
   matchesFor: (query: string) => QuickOpenFile[]
   /** How many of the (untyped) matches are the recently-opened run — 0 while a query is typed. */
   recentShown: (matches: QuickOpenFile[], query: string) => number
+  /** The recently opened constructs that are still in the folders, most recent first (at most 8). Made once per change of the
+   *  files, the folders or the recent list, never by the ranker: the start screen shows them with its field closed (UI prototype F3). */
+  recentFiles: QuickOpenFile[]
   addFolder: () => Promise<void>
+  /** Add the folder of a known path without a dialog (UI prototype e: the offer after a single file was opened). */
+  addFolderPath: (path: string) => Promise<void>
+  /** The stored folder set has been read (before that an empty set means "not known yet", not "none"). */
+  restored: boolean
   removeFolder: (idx: number) => Promise<void>
   grantAndList: () => Promise<void>
   rescan: () => Promise<void>
@@ -54,6 +64,8 @@ interface Listing {
 }
 const NO_LISTING: Listing = { files: [], of: [] }
 const NO_MATCHES: QuickOpenFile[] = []
+/** How many recently opened constructs the start screen lists under its field (UI prototype F3; the review proposed "up to 8"). */
+const START_SCREEN_RECENT = 8
 
 export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, opts?: { sourceKey?: string }) => void; children: ReactNode }) {
   const [listing, setListing] = useState<Listing>(NO_LISTING)
@@ -72,7 +84,12 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
   // True once a real folder walk has published its result, so the instant cache (issue #190) is only
   // served BEFORE the walk lands and can never replace fresher files with the stored ones.
   const walkedRef = useRef(false)
+  // A stored list of an earlier session is on screen (issue #190): a first walk then does not show its partial list over it.
+  const cachedShownRef = useRef(false)
   const [rescanning, setRescanning] = useState(false)
+  // UI prototype c (a folder scan that showed nothing read as a broken app): how far the
+  // running walk is, said on the start screen's chip and field, in the Digest picker; and on a first walk the files already found are offered.
+  const [scanning, setScanning] = useState<{ found: number } | null>(null)
   // ONLY THE LATEST WALK PUBLISHES (whole-app review 22.11.2026). Walks overlap: the one at start or on a stale list can take the 8 s limit on
   // a share, and a folder removed meanwhile starts another, which is done first. The older one then put its list back, with the folder
   // indices of a set that no longer existed: the removed folder's constructs were offered again, and the others opened from the wrong folder
@@ -90,8 +107,21 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
     }
     const key = quickOpenFolderListKey(fs)
     setRescanning(true)
+    setScanning({ found: 0 })
+    // A FIRST walk of this set (nothing listed for it yet, no stored list shown): what is found is offered at once, so a name can be typed
+    // while the rest is still read. A rescan of a set already listed keeps the old list until the walk is done (it never shrinks on screen).
+    let partial: QuickOpenFile[] | null = null
     try {
-      const res = await listAllFolderFiles(fs)
+      const res = await listAllFolderFiles(fs, (p) => {
+        if (seq !== walkSeqRef.current) return
+        setScanning({ found: p.found })
+        if (walkedRef.current && listedAtRef.current) return
+        partial = partial ? partial.concat(p.files) : p.files
+        if (!cachedShownRef.current) {
+          setListing({ files: partial, of: fs })
+          setReady(true)
+        }
+      })
       if (seq !== walkSeqRef.current) return res.files // a later walk is under way or done: this list is of a set that may no longer exist
       walkedRef.current = true
       setListing({ files: res.files, of: fs })
@@ -103,7 +133,10 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
       void saveCachedFiles(key, res.files, { truncated: res.truncated, reason: res.reason, truncatedFolders: res.truncatedFolders, unreadableFolders: res.unreadableFolders }, Date.now())
       return res.files
     } finally {
-      if (seq === walkSeqRef.current) setRescanning(false)
+      if (seq === walkSeqRef.current) {
+        setRescanning(false)
+        setScanning(null)
+      }
     }
   }
 
@@ -119,6 +152,7 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
       const cached = await loadCachedFiles(key)
       if (cached && seq === walkSeqRef.current) {
         if (!walkedRef.current) {
+          cachedShownRef.current = true
           setListing({ files: cached.files, of: next })
           setScan(cached.scan)
           setReady(true)
@@ -153,6 +187,12 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
     const folder = folders[f.folderIdx]
     return folder ? recentKey(folderKey(folder), f.rel) : ''
   }
+  const recentFiles = useMemo(
+    () => (ready ? recentItems(files, recents.recent, keyOfFile, START_SCREEN_RECENT) : NO_MATCHES),
+    // keyOfFile reads only `folders`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ready, files, recents.recent, folders],
+  )
 
   const api: QuickOpenApi = {
     supported: folderSet.supported,
@@ -161,6 +201,7 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
     ready,
     scan,
     rescanning,
+    scanning,
     matchesFor: (query) => {
       if (!ready) return NO_MATCHES
       let held = ranked.current
@@ -176,12 +217,17 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
     // Where the recently-opened run ends. They sort to the front, so this is a count, not a scan for
     // stragglers — and it is 0 both when nothing was opened yet and while a query is being typed.
     recentShown: (matches, query) => (query.trim() === '' ? matches.filter((m) => recents.recent.includes(keyOfFile(m))).length : 0),
+    recentFiles,
     // Add a folder to the set (FB-25). The native/web picker navigates anywhere, so any folder
     // — the institute share, a personal DNA-maps folder, an arbitrary subfolder — can be added.
     // The picker guard, de-duplication, persistence and re-listing all live in useFolderSet.
     addFolder: async () => {
       await folderSet.addFolder()
     },
+    addFolderPath: async (path) => {
+      await folderSet.addFolderPath(path)
+    },
+    restored: folderSet.restored,
     removeFolder: (idx) => folderSet.removeFolder(idx),
     // Re-grant permission on any not-yet-permitted folders (needs a user gesture) and re-list.
     grantAndList: () => folderSet.grantAll(),
@@ -257,9 +303,12 @@ export interface QuickOpenProps {
   variant?: 'bar' | 'hero'
   /** Lets the start screen put the caret here (a tile queued a tool and now asks for a construct). */
   inputRef?: MutableRefObject<HTMLInputElement | null>
+  /** The bar field is the next step (UI prototype 5): no construct is open while another window is in front. The start screen's field
+   *  decides this itself (a folder is chosen). */
+  nextStep?: boolean
 }
 
-export default function QuickOpen({ variant = 'bar', inputRef: externalRef }: QuickOpenProps) {
+export default function QuickOpen({ variant = 'bar', inputRef: externalRef, nextStep = false }: QuickOpenProps) {
   const api = useContext(QuickOpenContext)
   const rootRef = useRef<HTMLDivElement>(null)
   const ownRef = useRef<HTMLInputElement>(null)
@@ -290,6 +339,20 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef }: Qu
   }, [hero, supported, inputRef])
 
   useOutsideClose(rootRef, showList, () => setShowList(false))
+
+  // SEARCH FIRST (the user on the prototype, 28.11.2026; project rules): with a folder chosen, the big field is the start screen's
+  // next step, so it takes the caret on load. Quietly: a focus from here does not open the list, which would cover the folder row and
+  // the recently opened constructs; a click or the first typed letter opens it as before.
+  const heroReady = hero && !!api?.ready
+  const quietFocus = useRef(false)
+  useEffect(() => {
+    if (!heroReady) return
+    const el = inputRef.current
+    if (!el || document.activeElement === el) return
+    quietFocus.current = true
+    el.focus()
+    quietFocus.current = false
+  }, [heroReady, inputRef])
 
   if (!api || !api.supported) return null
   const { folders, ready, files, scan, rescanning } = api
@@ -372,18 +435,29 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef }: Qu
     : 'Choose the plasmid folder'
   // The FIRST START is its own state: with no folder yet, the field's one job is to get one. The big
   // field says so in words a newcomer can act on; the bar field keeps its short form.
-  const placeholder = ready ? (hero ? 'Construct name, e.g. pDC044' : 'Open construct…') : hero ? 'Choose the plasmid folder…' : 'Choose folder…'
+  // N2 (UI prototype 28.11.2026): the bar field is THE way to open a second construct, and at 150 px with "Open construct…" it read like a
+  // status field. Now it carries the search glyph of the start-screen field, is wider and says what is typed into it.
+  // UI prototype 5: typing is the next step here: the start screen's field with a folder (also while it is read), the bar field when the
+  // caller says so; the strong look goes as soon as something is typed.
+  const isNext = query === '' && (hero ? folders.length > 0 && (ready || !!api.scanning) : nextStep && ready)
+  // UI prototype c: while the folder is read, the field says so (and already finds what was read); the start screen's chip row says it too.
+  const placeholder = api.scanning
+    ? folderScanProgressText(api.scanning.found)
+    : ready ? (hero ? 'Construct name, e.g. pUC19' : 'Open a construct by name…') : hero ? 'Choose the plasmid folder…' : 'Choose folder…'
 
   return (
     <div ref={rootRef} className={hero ? 'app-quickopen app-quickopen--hero' : 'app-quickopen'} style={{ position: 'relative', display: hero ? 'block' : 'inline-block' }}>
       {/* No separate "add folder" button in the top bar (user 2026-07-23): clicking the field
           already opens the picker on first use, and the dropdown carries the "+ Folder" control —
           a third entry point only cost top-bar space. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        {hero && <span className="app-quickopen__heroicon" aria-hidden="true">⌕</span>}
+      {/* UI prototype 5: THE input field that is the next step (src/ui/nextStepField.tsx), on the start screen once a folder is chosen and in
+          the bar when no construct is open; strong until something is typed, with the attached verb "Open". */}
+      <div style={{ display: 'flex', alignItems: hero ? 'stretch' : 'center', gap: hero ? 0 : 4 }} className={hero ? nextFieldClass(isNext) : `bp3-input-group bp3-small ${nextFieldClass(isNext)}`}>
+        {hero && <span className="app-quickopen__heroicon app-next-field__glyph" aria-hidden="true">⌕</span>}
+        {!hero && <span className="bp3-icon bp3-icon-search app-next-field__glyph" aria-hidden="true" />}
         <input
           ref={inputRef}
-          className={hero ? 'app-quickopen__heroinput' : 'bp3-input bp3-small'}
+          className={`${hero ? (ready ? 'app-quickopen__heroinput app-quickopen__heroinput--search-first' : 'app-quickopen__heroinput') : 'bp3-input bp3-small'} app-next-field__input`}
           style={hero ? undefined : inputStyle}
           placeholder={placeholder}
           value={query}
@@ -395,10 +469,11 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef }: Qu
             setShowList(true)
           }}
           onFocus={() => {
+            if (quietFocus.current) return
             if (ready) {
               setShowList(true)
               api.refreshIfStale() // issue #49: opening the list re-reads folders that went stale
-            } else if (folders.length > 0) void grantAndList()
+            } else if (folders.length > 0 && !rescanning) void grantAndList() // not a second walk while the first one still runs
           }}
           onClick={() => {
             if (!ready && folders.length === 0) {
@@ -416,7 +491,54 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef }: Qu
           }}
           onKeyDown={onKeyDown}
         />
+        {(hero ? folders.length > 0 : isNext) && (
+          <NextFieldGo
+            label="Open"
+            isNext={isNext}
+            title={query.trim() ? 'Open the highlighted construct (Enter)' : 'List the constructs in the folder'}
+            onClick={() => {
+              if (query.trim() && optionCount > 0) openOption(Math.min(highlight, optionCount - 1))
+              else {
+                inputRef.current?.focus()
+                if (ready) setShowList(true)
+              }
+            }}
+          />
+        )}
       </div>
+      {/* UI prototype F3 (28.11.2026): the returning user's two answers WITHOUT a click into the field. Which folder is read and
+          which constructs were opened last appeared only in the open list (and the folder name only in a tooltip). The same
+          chips as in the list, and the recent constructs as buttons that open them; the open list still lays itself over this. */}
+      {hero && folders.length > 0 && (
+        <div className="app-quickopen__rest">
+          <div className="app-quickopen__recent">
+            <span className="app-quickopen__recenthead">{folders.length === 1 ? 'Folder' : 'Folders'}</span>
+            <FolderChips folders={folders} onRemove={(i) => void removeFolder(i)} onAdd={() => void addFolder()} style={restChipsStyle}>
+              <button type="button" className="bp3-button bp3-minimal bp3-small" style={{ fontSize: 11 }} disabled={rescanning} title="Rescan the folders for added, renamed or moved files" onClick={() => void rescan()}>
+                ⟳ Rescan
+              </button>
+              <FolderScanStatus scanning={api.scanning} count={ready ? files.length : null} />
+            </FolderChips>
+          </div>
+          <ScanNotice scan={scan} />
+          {api.recentFiles.length > 0 && (
+            <div className="app-quickopen__recent" aria-label="Recently opened">
+              <span className="app-quickopen__recenthead">Recently opened</span>
+              {api.recentFiles.map((m) => (
+                <button
+                  key={idOfFile(m.folderIdx, m.rel)}
+                  type="button"
+                  className="bp3-button bp3-small bp3-icon-document"
+                  title={multi ? `${m.folderName}/${m.rel}` : m.rel}
+                  onClick={() => void openMatch(m)}
+                >
+                  {leaf(m.rel)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {/* Open whenever showList is set — NOT gated on folder count, so removing the last pill
           keeps the menu open (folder bar with "+ Folder" stays), instead of collapsing it. */}
       {showList && (
@@ -437,9 +559,10 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef }: Qu
                   void rescan()
                 }}
               >
-                {rescanning ? '⟳ Rescanning…' : '⟳ Rescan'}
+                ⟳ Rescan
               </button>
             )}
+            <FolderScanStatus scanning={api.scanning} count={null} />
           </FolderChips>
           {/* 1b: a scan cut short by the time/size cap says so here, with the way out. */}
           <ScanNotice scan={scan} />
@@ -516,7 +639,8 @@ export function useQuickOpenState(): { supported: boolean; hasFolder: boolean; r
   }
 }
 
-const inputStyle: CSSProperties = { width: 150, fontSize: 13 }
+const inputStyle: CSSProperties = { width: 250, fontSize: 13 }
+const restChipsStyle: CSSProperties = { padding: 0, borderBottom: 'none' }
 const dropdownStyle: CSSProperties = { position: 'absolute', top: '100%', left: 0, marginTop: 2, minWidth: 220, maxHeight: 320, overflowY: 'auto', zIndex: 100000 }
 const heroDropdownStyle: CSSProperties = { ...dropdownStyle, right: 0, marginTop: 4, maxHeight: 380 }
 const rowStyle: CSSProperties = { padding: '4px 10px', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap', borderRadius: 3, display: 'flex', justifyContent: 'space-between', gap: 12 }

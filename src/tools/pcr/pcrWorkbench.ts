@@ -6,7 +6,7 @@
 // The same shape as the Digest window (digest/digestWorkbench.ts).
 //
 // No React here, so the rules are tested without mounting anything.
-import { uniquePrimerNames, type Amplicon, type PcrPrimer } from './inSilicoPcr'
+import { uniquePrimerNames, type Amplicon, type Mismatch, type PcrPrimer, type PcrResult } from './inSilicoPcr'
 import { withOligoTail } from './mapPrimerTail'
 import type { ParsedPrimer } from './parsePrimers'
 import { pairPrimers, type RegionPair, type RegionPrimerOptions } from './primersForRegion'
@@ -27,12 +27,32 @@ export { MATCH_K_MIN } from './inSilicoPcr' // the floor is the engine's too (a 
 export const MATCH_K_MAX = 20
 
 /**
+ * The setting "Mismatches (max)": the most mismatches a binding site may have to be listed besides the exact sites. 0 lists the exact sites only, as the window did before; 5 is
+ * the limit of the search (the Primer-BLAST default of what it still detects, mismatchedBindingSites.ts). It opens on 2, the one or two bases that do not pair, which is the case the
+ * search is for: measured on 122 real constructs with 2017 real oligos (dev/pcr-mismatch/), 5 % of the oligo-construct pairs have a site with up to 2 mismatches and 58 % one with up to
+ * 5, which on a 364 kb genome is a median of 4 sites per primer at 2 and 57 at 5 (some 4,000 products for a pair), a list in which the sites worth a look are lost.
+ */
+export const MISMATCH_MIN = 0
+export const MISMATCH_DEFAULT = 2
+/** The exact 3' match (nt) a PCR opens on: the PCR window and the PCR check that Custom cloning appends to its plan (one definition, so the two say the same about the same pair). */
+export const MATCH_DEFAULT = 12
+export { MAX_MISMATCHES as MISMATCH_MAX } from './mismatchedBindingSites'
+
+/**
  * The options of the search for suggested pairs. The header's exact 3' match drives the LIST as well as the PCR check of each pair: the list used to ask for a hidden
  * 3' anchor of 15 nt (the matcher's default) while the check followed the header, so a pair was listed that its own check did not find at k = 17..20, and an oligo that
  * anneals with 12..14 nt, which the check at k = 12 finds, was never listed (review findings pcr1-09 / pcr2-01).
  */
 export function pairSearchOptions(k: number, mode: MatchMode, maxProduct: number): RegionPrimerOptions {
   return { mode, minAnchor: k, maxProduct }
+}
+
+/**
+ * What the Suggested view says when no pair of oligos fits (a window answers "what do I do now" in every state): the two settings of the search that widen it, by the names
+ * the header gives them (the match setting only while it is the narrow one), as a statement of fact; the view that makes new primers is the button beside it. Pure.
+ */
+export function noPairAdvice(mode: MatchMode): string {
+  return mode === 'full' ? 'A larger “Product up to” value, or “Match” set to “Full length + 3′-anchored”, widens the search.' : 'A larger “Product up to” value widens the search.'
 }
 
 /**
@@ -187,6 +207,46 @@ export function productsDrawn<T extends { length: number }>(amplicons: readonly 
 /** The line under the heading of the products when not all of them are drawn, else null. */
 export function productsDrawnNote(drawn: number, total: number): string | null {
   return drawn < total ? `The ${formatNumber(drawn)} shortest of ${formatNumber(total)} products are drawn.` : null
+}
+
+/**
+ * How many mismatches a site has and where, as the result prints it: "1 mismatch at base 7 from the 3′ end", "2 mismatches at bases 3 and 9 from the 3′ end", "3 mismatches at bases 2, 5 and 9 from the 3′ end".
+ * Base 1 is the 3′-terminal base of the primer. A fact of the site; whether it matters depends on the enzyme and the conditions, which the window does not know (mismatchedBindingSites.ts).
+ */
+export function mismatchPlaces(mismatches: readonly Pick<Mismatch, 'fromEnd'>[]): string {
+  const n = mismatches.length
+  const bases = mismatches.map((m) => m.fromEnd)
+  const list = n < 2 ? bases.join('') : `${bases.slice(0, -1).join(', ')} and ${bases[n - 1]}`
+  return `${n} ${n === 1 ? 'mismatch' : 'mismatches'} at ${n === 1 ? 'base' : 'bases'} ${list} from the 3′ end`
+}
+
+/** Which base of the primer faces which base of the template at each mismatch of a site, one line each (the tooltip of `mismatchPlaces`). */
+export function mismatchBases(mismatches: readonly Mismatch[]): string {
+  return mismatches.map((m) => `Base ${m.fromEnd} from the 3′ end: primer ${m.primerBase}, template ${m.templateBase}`).join('\n')
+}
+
+/** What a product with mismatches says of each of its primers that binds with mismatches: the primer and its mismatches, one entry per such primer (a pair of two exact sites has none). */
+export function productMismatchLines(a: Pick<Amplicon, 'fwdPrimer' | 'revPrimer' | 'fwdSite' | 'revSite'>): { text: string; title: string }[] {
+  const out: { text: string; title: string }[] = []
+  for (const [primer, site] of [[a.fwdPrimer, a.fwdSite], [a.revPrimer, a.revSite]] as const) {
+    if (site.mismatches) out.push({ text: `${primer}: ${mismatchPlaces(site.mismatches)}`, title: mismatchBases(site.mismatches) })
+  }
+  return out
+}
+
+/**
+ * The lines under the amber "Not analysed" ones for what the search with mismatches left out because of its limits: primers whose sites with mismatches are too many to list, and products
+ * of too many pairs of sites. The limits themselves are not printed (they are settings of the code, not of the user).
+ */
+export function mismatchNotListedLines(result: Pick<PcrResult, 'mismatchSitesNotListed' | 'mismatchPairsNotListed'>): string[] {
+  const lines: string[] = []
+  const left = result.mismatchSitesNotListed
+  if (left.length) {
+    const names = left.slice(0, 8).map((x) => `${x.primer} (${formatNumber(x.sites)})`)
+    lines.push(`Not listed (too many sites with mismatches): ${names.join(', ')}${left.length > 8 ? ', …' : ''}`)
+  }
+  if (result.mismatchPairsNotListed > 0) lines.push(`Products with mismatches not listed (too many pairs of sites: ${formatNumber(result.mismatchPairsNotListed)})`)
+  return lines
 }
 
 /**

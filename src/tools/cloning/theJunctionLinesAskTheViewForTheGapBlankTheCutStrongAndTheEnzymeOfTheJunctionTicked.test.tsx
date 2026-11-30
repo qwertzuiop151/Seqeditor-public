@@ -35,7 +35,7 @@ const parts = (names: string[]): CloningPart[] => names.map((name, i) => ({ id: 
 /** The views the junction lines of a plan hand to the embedded view, in the order of the junctions. */
 async function viewsOf(plan: CloningPlan, input: CloningPart[]): Promise<ViewProps[]> {
   views.clear()
-  const m = await mount(<JunctionLines plan={plan} binding={bindingLengths(plan, planTemplates(plan, input))} onRenamePrimer={() => undefined} />)
+  const m = await mount(<JunctionLines plan={plan} binding={bindingLengths(plan, planTemplates(plan, input))} listNames={new Map()} onRenamePrimer={() => undefined} />)
   await settled(async () => {
     for (let i = 0; i < 10 && views.size < plan.junctions.length; i++) await new Promise((r) => setTimeout(r, 0))
   })

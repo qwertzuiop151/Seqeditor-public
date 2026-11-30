@@ -39,6 +39,11 @@ export const pcrTool: ToolDef = {
     'new primers',
     'primer design',
     'number oligos',
+    'oligo list',
+    'excel',
+    'order primers',
+    'melting temperature',
+    'primer list',
   ],
   run: async (ctx: ToolContext): Promise<ToolResult | null> => {
     if (!ctx.sequence) {

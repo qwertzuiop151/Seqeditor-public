@@ -18,6 +18,7 @@ import {
   getStoredPlasmidFolders,
   savePlasmidFolders,
   pickPlasmidFolder,
+  nativeFolderRef,
   ensureReadPermission,
   hasReadPermission,
   type QuickOpenFolder,
@@ -39,6 +40,8 @@ export interface FolderSetApi {
   restored: boolean
   /** Open the OS picker and append the chosen folder. No-op on cancel or a duplicate. */
   addFolder: () => Promise<QuickOpenFolder | null>
+  /** Add a folder whose absolute path is known, without a dialog (UI prototype e: "Add <folder> as plasmid folder" after a single file was opened). */
+  addFolderPath: (path: string) => Promise<QuickOpenFolder | null>
   removeFolder: (idx: number) => Promise<void>
   /** Re-request read permission on every folder (needs a user gesture — call from a click). */
   grantAll: () => Promise<void>
@@ -184,6 +187,25 @@ export function useFolderSet(onChange?: (folders: QuickOpenFolder[]) => void | P
     }
   }, [commit, storeKey])
 
+  const addFolderPath = useCallback(
+    async (path: string): Promise<QuickOpenFolder | null> => {
+      if (busyRef.current) return null
+      busyRef.current = true
+      try {
+        const h = nativeFolderRef(path)
+        if (foldersRef.current.some((f) => folderKey(f) === folderKey(h))) return h
+        await commit([...foldersRef.current, h])
+        return h
+      } catch (err) {
+        window.toastr?.error(errorTextOf(err), 'Could not add folder')
+        return null
+      } finally {
+        busyRef.current = false
+      }
+    },
+    [commit],
+  )
+
   const removeFolder = useCallback(
     async (idx: number) => {
       await commit(foldersRef.current.filter((_, i) => i !== idx))
@@ -203,5 +225,5 @@ export function useFolderSet(onChange?: (folders: QuickOpenFolder[]) => void | P
     }
   }, [])
 
-  return { supported, folders, restored, addFolder, removeFolder, grantAll }
+  return { supported, folders, restored, addFolder, addFolderPath, removeFolder, grantAll }
 }

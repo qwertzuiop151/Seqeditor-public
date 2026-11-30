@@ -36,8 +36,10 @@ export interface ModuleInfo {
   what: string
   /** Set larger on the start screen — the three a lab reaches for most (2026-10-09). */
   prime?: boolean
-  /** Listed on the start screen. Off for what every sequence editor has (BLAST, GC profile, the
-   *  view controls) — a list that mixes the ordinary in with the rest reads as a feature catalogue. */
+  /** Listed on the start screen. Off only where the module cannot start right after a construct is opened: BLAST and Enzymes
+   *  cutting here act on a selected region (queued from the start screen they would start on nothing). Enzymes, GC profile and
+   *  Local structure were off as "what every sequence editor has" until UI prototype F7 (28.11.2026): a first-time user did not
+   *  find them, and cut sites are the first thing looked for. */
   tile?: boolean
   /** Released, not finished: the Tools menu, the start screen and the module's own window carry "Work in progress" (2026-10-29). */
   wip?: boolean
@@ -55,6 +57,20 @@ export const MODULE_INFO: Record<string, ModuleInfo> = {
     prime: true,
     tile: true,
     what: 'Searches an oligo table and finds all primers binding to the sequence.',
+  },
+  // UI prototype F1 (28.11.2026): the daily search inside a construct, until then reachable only by Ctrl+F.
+  find: {
+    group: 'find',
+    what: 'Finds a DNA sequence, a feature name or a note in the active construct (Ctrl+F).',
+  },
+  // UI prototype N6 (28.11.2026): not modules, but looked for in the module search.
+  'open-construct': {
+    group: 'find',
+    what: 'Opens a construct from the plasmid folder by name, or any sequence file.',
+  },
+  'display-options': {
+    group: 'view',
+    what: 'Shows or hides annotation tracks, translations and ORFs, and sets the letter size.',
   },
   'enzymes-here': {
     group: 'find',
@@ -125,15 +141,18 @@ export const MODULE_INFO: Record<string, ModuleInfo> = {
   },
   'tool:gc-profile': {
     group: 'view',
+    tile: true,
     what: 'Plots GC content along the construct, aligned with its features.',
   },
   // issue #217 (2026-11-25): local secondary structure, the minimum free energy of a sliding window (ViennaRNA's model).
   'tool:local-structure': {
     group: 'view',
+    tile: true,
     what: 'Plots the folding free energy of a sliding window along the construct, aligned with its features.',
   },
   enzymes: {
     group: 'view',
+    tile: true,
     what: 'Selects the restriction enzymes whose cut sites the maps show.',
   },
 }

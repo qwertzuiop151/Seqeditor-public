@@ -22,6 +22,6 @@ describe('adding a part from the golden gate window', () => {
 
   it('every way of adding a part goes through that one function', () => {
     expect(src).not.toMatch(/setSelected\(\(s\) => \[\.\.\.s/)
-    expect(src.match(/setSelected\(/g)!.length).toBe(3) // add, remove, clear
+    expect(src.match(/setSelected\(/g)!.length).toBe(5) // add, remove, clear, the switch "Annotate part" of a chosen part, and the button "Annotate parts" of all of them (revised 29.11.2026)
   })
 })

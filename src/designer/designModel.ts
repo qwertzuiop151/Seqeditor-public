@@ -6,7 +6,8 @@
 // thin view that calls these. `reorderBox` drives the drag-reorder UI shipped in FB-23
 // (DesignEditor.tsx:193).
 
-import { DESIGN_VERSION, type Design, type DesignBox } from './designTypes'
+import { DESIGN_VERSION, type BlockPart, type Design, type DesignBox } from './designTypes'
+import { blockSequenceTooltip } from './blockPart'
 import { clamp } from '../util/num'
 import { makeIdFactory } from '../util/id'
 
@@ -19,7 +20,7 @@ export const DEFAULT_BOX_LENGTH = 120
 // component) so it is shared and a future zoom just varies this number.
 export const DEFAULT_PX_PER_UNIT = 1.5
 
-// By-index fallback fill palette (used when a box has no explicit `color`). Muted,
+// The block palette: a new block takes one of these when it is created (colorForNewBlock). Muted,
 // readable-on-dark hues; distinct enough to tell adjacent boxes apart.
 export const PALETTE = [
   '#7FB2E5', // blue
@@ -36,17 +37,59 @@ export function colorForIndex(index: number): string {
   return PALETTE[((index % PALETTE.length) + PALETTE.length) % PALETTE.length]
 }
 
+/**
+ * The colour a block gets WHEN IT IS CREATED at insertion index `index` (0..n, before the insert). It is stored on the block,
+ * so moving or inserting blocks never recolours it: a block without a stored colour used to take the palette colour of its
+ * POSITION, and inserting a block before "Prrn promoter" turned it from blue to amber (Designer review 29.11.2026, B3).
+ * The pick: the palette colour least used in the design that differs from both neighbours; ties go by palette order.
+ */
+export function colorForNewBlock(design: Design, index: number): string {
+  const shown = design.boxes.map((b, i) => (b.color ?? colorForIndex(i)).toLowerCase())
+  const neighbours = new Set([shown[index - 1], shown[index]].filter((c): c is string => c !== undefined))
+  let best: string = PALETTE[0]
+  let bestUses = Infinity
+  for (const c of PALETTE) {
+    if (neighbours.has(c.toLowerCase())) continue
+    const uses = shown.filter((s) => s === c.toLowerCase()).length
+    if (uses < bestUses) {
+      best = c
+      bestUses = uses
+    }
+  }
+  return best
+}
+
 // Monotonic id source. Ids only need to be unique within a session (they are opaque
 // keys, not persisted-order); a counter keeps them stable and collision-free without
 // pulling in Date.now()/Math.random().
 export const newBoxId = makeIdFactory('box')
+
+/**
+ * The default name of the n-th block (1-based): "Block 1", "Block 2", ... It matches the word of every control that acts on it
+ * ("Add block", "Delete block"); the default used to be "New element" (Designer review 29.11.2026, finding 9). Also the name a block
+ * read from a file without one gets, and the label an unnamed block is exported with.
+ */
+export function blockName(n: number): string {
+  return `Block ${n}`
+}
+
+/** The name the first block of a new design is created with. */
+export const NEW_BLOCK_NAME = blockName(1)
+
+/** The name for a block added to `design`: "Block <count + 1>", or the next number no block of the design uses yet. */
+export function nextBlockName(design: Design): string {
+  const used = new Set(design.boxes.map((b) => b.name))
+  let n = design.boxes.length + 1
+  while (used.has(blockName(n))) n++
+  return blockName(n)
+}
 
 // Build a box with sensible defaults; `overrides` win (including an explicit id, e.g.
 // when loading a saved design).
 export function makeBox(overrides: Partial<DesignBox> = {}): DesignBox {
   return {
     id: newBoxId(),
-    name: 'New element',
+    name: NEW_BLOCK_NAME,
     length: DEFAULT_BOX_LENGTH,
     direction: 'none',
     ...overrides,
@@ -54,9 +97,53 @@ export function makeBox(overrides: Partial<DesignBox> = {}): DesignBox {
 }
 
 // A brand-new design starts with exactly ONE named box (per the user requirement).
-export function createEmptyDesign(title = 'Untitled design'): Design {
-  return { designVersion: DESIGN_VERSION, title, boxes: [makeBox()] }
+/** The title a design has until it is named; it names nothing (Custom cloning does not take it over as the name of a product). */
+export const UNTITLED_DESIGN = 'Untitled design'
+
+/** `annotateBlocks`: the setting "Annotate blocks" the design starts with (on where nothing is said; see rememberedAnnotateBlocks.ts for the one the app remembers). */
+export function createEmptyDesign(title = UNTITLED_DESIGN, annotateBlocks = true): Design {
+  return { designVersion: DESIGN_VERSION, title, boxes: [makeBox({ color: PALETTE[0] })], ...(annotateBlocks ? {} : { annotateBlocks: false }) }
 }
+
+/**
+ * True while the design is still as a new design starts (its one block untouched) or has no block at all. In that state the
+ * next step is to add blocks, so "Add block" is the window's blue button; once a block is named, typed, resized,
+ * coloured or added, the blue moves on (Designer review 29.11.2026, findings 1 and 5).
+ */
+export function isFreshDesign(design: Design): boolean {
+  if (design.boxes.length === 0) return true
+  if (design.boxes.length > 1) return false
+  const b = design.boxes[0]
+  return (
+    b.name === NEW_BLOCK_NAME &&
+    b.length === DEFAULT_BOX_LENGTH &&
+    (b.direction ?? 'none') === 'none' &&
+    !b.type &&
+    !b.note &&
+    !b.part &&
+    (b.color ?? PALETTE[0]).toLowerCase() === PALETTE[0].toLowerCase()
+  )
+}
+
+/**
+ * The tooltip of a block on the track: its name, then how it is handled. Moving, renaming and resizing had no cue but the cursor
+ * (Designer review 29.11.2026, finding 4). The undo keys stand here too (finding 2): there are no Undo and Redo buttons, the
+ * user's decisions of 15.07.2026 (FB-21: not inside the Designer window) and 19.11.2026 (Undo and Redo left the top bar), so the
+ * keys are named where the pointer already is. The note follows the name (finding 12): it is exported as /note and was otherwise
+ * shown nowhere on the track.
+ */
+export const UNDO_KEYS_HINT = 'Ctrl+Z: undo; Ctrl+Y: redo.'
+/** The tooltip line of a block that waits for a sequence from another window (issue #219). */
+export const WAITING_TOOLTIP = 'Waiting for a sequence from another window. Escape cancels.'
+export function blockTooltip(box: DesignBox, waiting = false): string {
+  const note = box.note?.trim()
+  // the real length stands only here: the width of a block stays relative (issue #219, whether it is shown is open)
+  const sequence = box.part ? [blockSequenceTooltip(box.part)] : []
+  return [box.name, ...(note ? [note] : []), ...sequence, ...(waiting ? [WAITING_TOOLTIP] : []), 'Drag to move; double-click to rename.', UNDO_KEYS_HINT].join('\n')
+}
+
+/** The tooltip of a block's right-edge strip. */
+export const RESIZE_TOOLTIP = 'Drag to change the length'
 
 // Round + floor a length to a valid box length.
 export function clampLength(length: number): number {
@@ -114,10 +201,13 @@ function mapBox(design: Design, id: string, fn: (b: DesignBox) => DesignBox): De
 }
 
 // Insert `box` at `index` (clamped to 0..length, so both ends and between any pair
-// are valid). Defaults to a fresh box when none is supplied.
-export function insertBox(design: Design, index: number, box: DesignBox = makeBox()): Design {
+// are valid). Defaults to a fresh box when none is supplied. A block arrives with its own colour
+// (colorForNewBlock) unless it brings one.
+export function insertBox(design: Design, index: number, box?: DesignBox): Design {
   const i = clamp(index, 0, design.boxes.length)
-  return { ...design, boxes: [...design.boxes.slice(0, i), box, ...design.boxes.slice(i)] }
+  const base = box ?? makeBox({ name: nextBlockName(design) })
+  const added = base.color ? base : { ...base, color: colorForNewBlock(design, i) }
+  return { ...design, boxes: [...design.boxes.slice(0, i), added, ...design.boxes.slice(i)] }
 }
 
 export function removeBox(design: Design, id: string): Design {
@@ -128,7 +218,19 @@ export function resizeBox(design: Design, id: string, length: number): Design {
   return mapBox(design, id, (b) => ({ ...b, length: clampLength(length) }))
 }
 
+/**
+ * The name a block takes from a name field, or null when the field holds no name (empty or only spaces): then the block keeps
+ * the name it had. One rule for both name fields; the in-block rename always refused an empty name, the edit row left a
+ * nameless block that exported as "Box 2" (Designer review 29.11.2026, B5).
+ */
+export function committableName(value: string): string | null {
+  return value.trim() ? value : null
+}
+
 export function renameBox(design: Design, id: string, name: string): Design {
+  // The name it already has is no rename: Enter on a block that starts in rename mode keeps the default, and must
+  // not leave an undo step that changes nothing.
+  if (design.boxes.find((b) => b.id === id)?.name === name) return design
   return mapBox(design, id, (b) => ({ ...b, name }))
 }
 
@@ -136,6 +238,39 @@ export function renameBox(design: Design, id: string, name: string): Design {
 // changed even if the patch tries to.
 export function updateBox(design: Design, id: string, patch: Partial<DesignBox>): Design {
   return mapBox(design, id, (b) => ({ ...b, ...patch, id: b.id }))
+}
+
+/**
+ * The block holds `part` as its sequence (a sequence it held before is replaced). The block keeps its own name, width, colour and orientation. A block that held no sequence takes the setting of the design
+ * ("Annotate blocks" off: it is not written as a feature named after it); a block that held one keeps its own switch.
+ */
+export function fillBox(design: Design, id: string, part: BlockPart): Design {
+  return mapBox(design, id, (b) => ({ ...b, part, ...(!b.part && design.annotateBlocks === false ? { unmarked: true } : {}) }))
+}
+
+/**
+ * The button "Annotate blocks": every block that holds a sequence is written as a feature named after it (`on`) or not, and so is every block filled later. The same design back where nothing would change
+ * (no edit to record). A block without a sequence carries no switch (it is a placeholder: its feature is written as it always was).
+ */
+export function setAnnotateAllBlocks(design: Design, on: boolean): Design {
+  const boxes = design.boxes.map((b) => {
+    if (!b.part || !!b.unmarked === !on) return b
+    const { unmarked: _was, ...rest } = b
+    return on ? rest : { ...rest, unmarked: true }
+  })
+  const unchanged = boxes.every((b, i) => b === design.boxes[i]) && (design.annotateBlocks !== false) === on
+  if (unchanged) return design
+  const { annotateBlocks: _setting, ...rest } = design
+  return { ...rest, boxes, ...(on ? {} : { annotateBlocks: false }) }
+}
+
+/** The switch of every block that holds a sequence, in design order (true = not written as a feature named after it): what the state of the button "Annotate blocks" is made from. */
+export const unmarkedFlagsOfBlocks = (design: Design): boolean[] => design.boxes.filter((b) => b.part).map((b) => !!b.unmarked)
+
+/** The block holds no sequence any more. A block that held none is the same design back (no edit to record). */
+export function clearBoxPart(design: Design, id: string): Design {
+  if (!design.boxes.find((b) => b.id === id)?.part) return design
+  return mapBox(design, id, ({ part: _part, unmarked: _unmarked, ...rest }) => rest)
 }
 
 // Move the box at `fromIndex` to `toIndex` (splice semantics: remove first, then

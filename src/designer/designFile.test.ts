@@ -10,7 +10,7 @@ import {
   saveDesignWindow,
   N_PER_UNIT,
 } from './designFile'
-import { insertBox, makeBox, removeBox, renameBox } from './designModel'
+import { colorForIndex, insertBox, makeBox, removeBox, renameBox } from './designModel'
 import type { Design } from './designTypes'
 
 function demo(): Design {
@@ -27,11 +27,16 @@ function demo(): Design {
 describe('.seqdesign round-trip', () => {
   // The ids are keys of the session and are NOT taken from the file (see the next test); everything
   // else survives the round trip unchanged.
-  it('survives designToJson → jsonToDesign unchanged, apart from the block ids', () => {
+  // Revised 29.11.2026 (Designer review B3): a block stored WITHOUT a colour comes back with the colour it was shown in, the palette
+  // colour of its position, as its own; a stored colour comes back as it was.
+  it('survives designToJson → jsonToDesign unchanged, apart from the block ids and the colour of a block saved without one', () => {
     const d = demo()
     const back = jsonToDesign(designToJson(d))
     const withoutIds = (x: Design) => ({ ...x, boxes: x.boxes.map(({ id: _id, ...rest }) => rest) })
-    expect(withoutIds(back)).toEqual(withoutIds(d))
+    const expected = withoutIds(d)
+    expected.boxes[1] = { ...expected.boxes[1], color: colorForIndex(1) }
+    expect(withoutIds(back)).toEqual(expected)
+    expect(back.boxes[0].color).toBe('#7FB2E5')
   })
 
   // Whole-app review 22.11.2026: a file from an earlier session holds box-1, box-2, box-3; ids were
@@ -71,7 +76,7 @@ describe('jsonToDesign validation', () => {
     expect(d.boxes).toHaveLength(2)
     expect(d.boxes[0].id).toMatch(/^box-\d+$/)
     expect(d.boxes[0].length).toBeGreaterThan(0)
-    expect(d.boxes[1].name).toBe('Box 2')
+    expect(d.boxes[1].name).toBe('Block 2') // revised 29.11.2026 (Designer review, finding 9): was 'Box 2'
   })
   it('drops an invalid direction', () => {
     const d = jsonToDesign(JSON.stringify({ designVersion: 1, boxes: [{ id: 'a', name: 'a', length: 50, direction: 'sideways' }] }))

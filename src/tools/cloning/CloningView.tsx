@@ -1,4 +1,4 @@
-// The Custom cloning window. Left: the parts collected from the maps (right-click a selection or a feature: Add to assembly), in the order
+// The Custom cloning window. Left: the parts collected from the maps (right-click a selection or a feature: Add to Custom cloning), in the order
 // they sit in the finished circle, each with the junction the plan chose after it. Right: the plan for the chosen chemistry, Type IIS,
 // Gibson or both: whether the simulation gives the construct, the steps, the oligos to order, the PCRs. The plan is recomputed whenever the
 // parts or the options change; nothing here is a verdict about the bench, it is what the simulation says about the sequence.
@@ -7,26 +7,35 @@
 // in them and used as they are; the oligos of a plan are put back into them), the PCR check (each PCR of the plan opens there with its
 // primers and template), the virtual gel, the matcher of the Annotate primers route (the product carries the plan's oligos as primers),
 // and the enzyme naming with the kit number.
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useOligoTables } from '../../io/useOligoTables'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
 import { toolBody, toolHeader, toolMuted, toolNote, toolRoot } from '../toolWindowStyles'
 import type { ToolResultApi } from '../toolTypes'
-import { getAssemblyParts, subscribeAssemblyParts } from './assemblyParts'
+import { getAnnotateParts, getAssemblyName, getAssemblyParts, setAssemblyPartMadeBy, subscribeAssemblyParts } from './assemblyParts'
+import { cloningDocumentOfPayload, cloningEmptyReason, cloningSnapshotOf, oligoNamesOfPlan, savedPlanOf, serializeCloningDocument, type CloningSteps } from './cloningDocument'
+import { useRestoredPlan, useSavedChoices } from './useSavedChoices'
+import { useToolDocument } from '../../workspace/useToolDocument'
 import type { Chemistry } from './planCloning'
 import type { CloningPlanJob, PlanOutcome } from './cloningPlanJob'
 import { useCloningPlan } from './useCloningPlan'
 import { OLD_PLAN_OPACITY, PLANNING_NOTE_TEXT, PLANNING_SHOWN_AFTER_MS, useShownAfterDelay } from './planningDisplay'
 import { useRememberedPrimerNames } from '../pcr/useRememberedPrimerNames'
-import { applyPrimerNames, defaultPrimerNames, withPrimerName } from './primerNames'
+import { applyPrimerNames, defaultPrimerNames, listNamesByBases } from './primerNames'
+import { useChosenOligoList } from './OligoListChooser'
 import { isFailure, type CloningPart } from './cloningTypes'
-import { pinsByIndex, planInputOf, planIsOfThisList } from './cloningViewModel'
+import { effectiveRules, useRuleOverrides, withRuleOverrides } from './cloningRuleSettings'
+import CloningSettings from './CloningSettings'
+import { pinsByIndex, planInputOf, planIsOfThisList, samePartsApartFromTheirMarking, withTheMarkingOf } from './cloningViewModel'
 import { useJunctionChoices } from './useJunctionChoices'
 import EnzymeChoice, { useEnzymeChoice, useOfferedEnzymes } from './EnzymeChoice'
 import { candidateNames, enzymesOf } from './enzymeChoiceModel'
 import PartsColumn from './PartsColumn'
 import PlanResult from './PlanResult'
 import WipBadge from '../../ui/WipBadge'
+import { segmentButtonClass } from '../../ui/segmentButton'
+import { stepButton } from '../../ui/nextStep'
+import { OnePartSoFar } from './PartsEmptyState'
 
 /** How many of the planners' detail lines a failure shows before the rest is behind "Show all". */
 const FAILURE_DETAILS_SHOWN = 4
@@ -37,65 +46,130 @@ const METHODS: { id: Chemistry; label: string }[] = [
   { id: 'hybrid', label: 'Type IIS + Gibson' },
 ]
 
-export default function CloningView({ api }: { api: ToolResultApi }) {
+export default function CloningView({ api, payload }: { api: ToolResultApi; payload?: unknown }) {
+  // A window opened from a file (.seqcloning, cloningDocument.ts) starts from what the file holds; its parts were put into the list before it opened. A window opened empty has no document.
+  const saved = useMemo(() => cloningDocumentOfPayload(payload), [payload])
   // the list lives in assemblyParts.ts (every map adds to it): the window reads it there, with no copy of its own
   const parts = useSyncExternalStore(subscribeAssemblyParts, getAssemblyParts)
+  // The switch "Annotate part" changes what the finished construct writes and nothing the planners are asked, so it must not plan again: the planners keep the list as it was until
+  // something else about the parts changes. The product is given the switches as they are now (productParts below).
+  const listPlannedFor = useRef(parts)
+  if (!samePartsApartFromTheirMarking(listPlannedFor.current, parts)) listPlannedFor.current = parts
+  const planParts = listPlannedFor.current
   const tables = useOligoTables(true)
-  const [chemistry, setChemistry] = useState<Chemistry>('typeIIS')
-  const [stages, setStages] = useState<'auto' | 'single' | 'two-step' | 'one-pot'>('auto')
+  const [chemistry, setChemistry] = useState<Chemistry>(saved?.method ?? 'typeIIS')
+  const [stages, setStages] = useState<CloningSteps>(saved?.steps ?? 'auto')
   // the enzymes the planners can use, read again whenever the enzyme set of the app changes (an enzyme made or taken away in the enzyme manager while the window is open)
   const offeredEnzymes = useOfferedEnzymes()
   const candidates = useMemo(() => candidateNames(offeredEnzymes), [offeredEnzymes])
   // null = every candidate (nothing restricted), a list = the plan may use only these (issue #191); remembered in a store of its own, which the window reads through the hook
-  const [enzymeChoice, setEnzymeChoice] = useEnzymeChoice(offeredEnzymes)
+  const [storedChoice, setStoredChoice] = useEnzymeChoice(offeredEnzymes)
+  // the names the user gave the oligos live in one store (primerNames.ts), read through the subscription that the Design part of the PCR window uses: a name given there shows here
+  const storedNames = useRememberedPrimerNames()
+  // The list the user works in GIVES the names of the oligos it holds, by their bases (primerNames.ts): choosing another list re-labels the plan at once, and what is remembered is not touched.
+  const { chosen: chosenList } = useChosenOligoList(tables)
+  const chosenListNames = useMemo(() => listNamesByBases(chosenList?.parse.oligos), [chosenList])
+  // A window opened from a file keeps the restriction and the names it was saved with, and writes nothing into the stores by opening: the names this PC remembers and the oligo list this PC has chosen rename nothing in
+  // it until the user chooses an oligo list in the window (`chooseListHere`); a choice or a name given in the window is remembered as ever (useSavedChoices.ts, cloningDocument.ts namesOfWindow)
+  const { enzymeChoice, setEnzymeChoice, primerNames, listNames, renamePrimer, chooseListHere, namesGiven, listChosenHere } = useSavedChoices(saved, {
+    enzymeChoice: storedChoice,
+    setEnzymeChoice: setStoredChoice,
+    names: storedNames,
+    listNames: chosenListNames,
+  })
   const enzymes = enzymesOf(enzymeChoice, candidates)
-  const [productName, setProductName] = useState('')
+  // The name the list carries (the design it was handed over from) is the default name of the product. A name typed in the field belongs to the list name it was typed under: the next hand-over, or a
+  // Clear, takes it away (it does not hide the name of the next list), set while rendering and not by an effect, so that no render shows the old one. A window opened from a file starts with the name
+  // typed in the window it was saved from, under the list name the file brought back (cloning list restore).
+  const listName = useSyncExternalStore(subscribeAssemblyParts, getAssemblyName)
+  const [typedName, setTypedName] = useState(() => ({ forList: listName, name: saved?.list.productName ?? '' }))
+  if (typedName.forList !== listName) setTypedName({ forList: listName, name: '' })
+  const productName = typedName.forList === listName ? typedName.name : ''
+  const setProductName = (name: string) => setTypedName({ forList: listName, name })
+  // the setting of the whole list "Annotate parts", read from its store (the button beside Open product sets it); the default of a part added later
+  const annotateParts = useSyncExternalStore(subscribeAssemblyParts, getAnnotateParts)
   // The overhang chosen for a junction, and in one pot the enzyme fixed for it: a choice belongs to the junction it was made for, the pair of neighbouring parts (useJunctionChoices.ts)
-  const overhangChoices = useJunctionChoices(parts)
-  const enzymeChoices = useJunctionChoices(parts)
+  const overhangChoices = useJunctionChoices(parts, saved?.overhangs)
+  const enzymeChoices = useJunctionChoices(parts, saved?.junctionEnzymes)
   const pins = overhangChoices.byPart
   const enzymePins = enzymeChoices.byPart
   const [showAllDetails, setShowAllDetails] = useState(false)
-  // the names the user gave the oligos live in one store (primerNames.ts), read through the subscription that the Design part of the PCR window uses: a name given there shows here
-  const primerNames = useRememberedPrimerNames()
-  const renamePrimer = (sequence: string, name: string) => void withPrimerName(primerNames, sequence, name)
 
-  // The parts as the planners read them: each with the construct it was cut out of (its PCR template) and the oligos of the tables at its ends (cloningViewModel.ts planInputOf)
-  const planInput = useMemo<CloningPart[]>(() => planInputOf(parts, tables.merged.oligos), [parts, tables.merged.oligos])
+  // The parts as the planners read them: each with the construct it was cut out of (its PCR template) and the oligos of the tables at its ends (cloningViewModel.ts planInputOf);
+  // read from the list as it was planned for, so that turning the marking of a part on or off plans nothing again.
+  const planInput = useMemo<CloningPart[]>(() => planInputOf(planParts, tables.merged.oligos), [planParts, tables.merged.oligos])
 
   // What the planners are asked is only data, made here; the planning itself is NOT: it runs off the render path (useCloningPlan, in a worker), because for ten or
   // more AT-rich parts it takes seconds and used to freeze the whole app after every change. A job is made anew only when something it is made of changes.
   const noEnzyme = chemistry !== 'gibson' && !enzymes.length
+  // The limits and rules the planners work with are the settings of the person (cloningRuleSettings.ts, the panel behind the button Settings): they go into every plan the window asks for, and a change of them plans anew
+  const ruleOverrides = useRuleOverrides()
+  const rules = useMemo(() => effectiveRules(ruleOverrides), [ruleOverrides])
   const job = useMemo<CloningPlanJob | null>(() => {
-    if (parts.length < 2 || noEnzyme) return null
-    const overhangs = pinsByIndex(parts, pins)
+    if (planParts.length < 2 || noEnzyme) return null
+    const overhangs = pinsByIndex(planParts, pins)
     const onePot = chemistry === 'typeIIS' && stages === 'one-pot'
     return {
       parts: planInput,
-      options: {
-        chemistry,
-        typeIIS: { stages, enzymes, candidates: enzymeChoice === null, overhangs, junctionEnzymes: onePot ? pinsByIndex(parts, enzymePins) : undefined },
-        gibson: { stages: stages === 'one-pot' ? 'auto' : stages },
-        hybrid: { enzymes, overhangs },
-      },
+      options: withRuleOverrides(
+        {
+          chemistry,
+          typeIIS: { stages, enzymes, candidates: enzymeChoice === null, overhangs, junctionEnzymes: onePot ? pinsByIndex(planParts, enzymePins) : undefined },
+          gibson: { stages: stages === 'one-pot' ? 'auto' : stages },
+          hybrid: { enzymes, overhangs },
+        },
+        ruleOverrides,
+      ),
     }
-  }, [planInput, parts, chemistry, stages, enzymes, enzymeChoice, pins, enzymePins, noEnzyme])
+  }, [planInput, planParts, chemistry, stages, enzymes, enzymeChoice, pins, enzymePins, noEnzyme, ruleOverrides])
+  // The plan a saved window came back with is the plan on screen as long as the window is asked what it was asked when the file was saved (cloningDocument.ts): the oligo tables and the enzyme library of
+  // this PC may be others, and nothing is planned anew against them. Changing a part, the method, the steps, the enzymes or a choice makes the plan anew, as it always does.
+  // (the parts as they were planned for: turning the marking of a part on or off asks the planners nothing new, so it does not end a restored plan either)
+  const restored = useRestoredPlan(saved, { parts: planParts, method: chemistry, steps: stages, enzymeChoice, pins, enzymePins, rules: ruleOverrides })
   // The plan on screen is the newest one that is done, with the parts and the input it was made from (until the plan of `job` lands, the one before it stays).
-  const { plan: newest, planned, pending } = useCloningPlan(job, parts)
+  const { plan: newest, planned, pending } = useCloningPlan(job, planParts, restored)
+  // the parts the plan was made for, with the switches of the parts list as they are now: the product that "Open product" writes follows the switch, the plan does not
+  const productParts = useMemo(() => withTheMarkingOf(planned?.meta ?? planParts, parts), [planned?.meta, planParts, parts])
   // The plan of `job` still not there after the time a typical plan takes: the plan from before dimmed and a line above it (choice C, 25.11.2026; planningDisplay.ts).
   const planning = useShownAfterDelay(pending, PLANNING_SHOWN_AFTER_MS)
-  const plan: PlanOutcome | null = parts.length < 2 ? null : noEnzyme ? { failed: true, reason: 'no enzyme is chosen: choose at least one Type IIS enzyme', details: [] } : newest
+  const plan: PlanOutcome | null = parts.length < 2 ? null : noEnzyme && !restored?.answers ? { failed: true, reason: 'no enzyme is chosen: choose at least one Type IIS enzyme', details: [] } : newest
   const basePlan = plan && !isFailure(plan) ? plan : null
   // The oligos have names of their own where the user gave them: the plan is renamed ONCE and every view below reads the renamed plan.
-  const okPlan = useMemo(() => (basePlan ? applyPrimerNames(basePlan, primerNames) : null), [basePlan, primerNames])
+  const okPlan = useMemo(() => (basePlan ? applyPrimerNames(basePlan, primerNames, listNames) : null), [basePlan, primerNames, listNames])
   const defaultNames = useMemo(() => (basePlan ? defaultPrimerNames(basePlan) : new Map<string, string>()), [basePlan])
+
+  // What the Workspace saves, opens again and guards (workspace/toolDocuments.ts): this window as a document, read as it is on screen. A plan that is still on its way is waited for before the file is written
+  // (`waiting`), so that the file never holds the plan of the parts as they were before the last change.
+  const waitingForPlan = pending && !restored?.answers
+  useToolDocument(
+    payload,
+    {
+      serialize: () =>
+        serializeCloningDocument({
+          parts,
+          method: chemistry,
+          steps: stages,
+          enzymes: enzymeChoice,
+          overhangs: overhangChoices.byJunction,
+          junctionEnzymes: enzymeChoices.byJunction,
+          list: { name: listName, annotateParts, productName },
+          oligoNames: oligoNamesOfPlan(newest, primerNames, listNames),
+          plan: waitingForPlan ? null : savedPlanOf(planned, parts),
+        }),
+      snapshot: () =>
+        cloningSnapshotOf({ parts, method: chemistry, steps: stages, enzymes: enzymeChoice, overhangs: overhangChoices.byJunction, junctionEnzymes: enzymeChoices.byJunction, list: { name: listName, annotateParts, productName }, oligoNamesGiven: namesGiven, listChosenHere }),
+      emptyReason: () => cloningEmptyReason(parts),
+      suggestedBaseName: () => productName.trim() || null,
+    },
+    waitingForPlan,
+  )
 
   return (
     <div style={toolRoot}>
       <div style={{ ...toolHeader, flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
         <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Cloning method">
           {METHODS.map((m) => (
-            <button key={m.id} type="button" role="radio" aria-checked={chemistry === m.id} className={`bp3-button bp3-small${chemistry === m.id ? ' bp3-intent-primary' : ''}`} onClick={() => setChemistry(m.id)}>
+            <button key={m.id} type="button" role="radio" aria-checked={chemistry === m.id} className={segmentButtonClass(chemistry === m.id)} onClick={() => setChemistry(m.id)}>
               {m.label}
             </button>
           ))}
@@ -128,20 +202,31 @@ export default function CloningView({ api }: { api: ToolResultApi }) {
           </div>
         )}
         <span style={{ flex: 1 }} />
+        <CloningSettings />
         <WipBadge module="tool:custom-cloning" />
       </div>
 
       <div style={{ ...toolBody, display: 'grid', gridTemplateColumns: 'minmax(340px, 400px) minmax(0, 1fr)', gap: 20, overflow: 'hidden' }}>
         {/* the junctions are told apart by the place of the part they follow: a plan that is still on screen from before a part was added, removed or moved is not shown there */}
-        <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} />
+        <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0, overflow: 'auto', paddingRight: 4 }}>
           {/* a plan that is still on its way after the time a typical plan takes: a muted line above and the plan from before dimmed (planningDisplay.ts) */}
           {planning && <div style={{ ...toolMuted, flex: 'none' }}>{PLANNING_NOTE_TEXT}</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 'none', opacity: planning ? OLD_PLAN_OPACITY : undefined }}>
-            {parts.length === 1 && <div style={toolMuted}>At least two parts close into a circle.</div>}
+            {parts.length === 1 && <OnePartSoFar />}
             {plan && isFailure(plan) && (
               <div style={{ ...toolNote, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div>No plan: {plan.reason}</div>
+                {/* a part that stops the plan can be made another way: the next step, at the place where the failure is told */}
+                {plan.fixes?.length ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {plan.fixes.map((fix) => (
+                      <button key={`${fix.partId}-${fix.madeBy}`} type="button" className={stepButton(true)} onClick={() => setAssemblyPartMadeBy(fix.partId, fix.madeBy)}>
+                        {fix.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 {(showAllDetails ? plan.details : plan.details.slice(0, FAILURE_DETAILS_SHOWN)).map((d, i) => (
                   <div key={i} style={{ ...toolMuted, fontSize: 12 }}>
                     {d}
@@ -156,7 +241,7 @@ export default function CloningView({ api }: { api: ToolResultApi }) {
                 )}
               </div>
             )}
-            {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={planned?.meta ?? parts} api={api} tables={tables} productName={productName} setProductName={setProductName} defaultNames={defaultNames} onRenamePrimer={renamePrimer} />}
+            {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={productParts} api={api} tables={tables} productName={productName} listName={listName} setProductName={setProductName} defaultNames={defaultNames} listNames={listNames} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} />}
           </div>
         </div>
       </div>

@@ -128,14 +128,17 @@ describe('the PCR module', () => {
     expect(frame).toMatch(/tables=\{oligos\}/)
   })
 
-  it('Suggested and Design are offered only with a region and say why not; Design is the third choice, after Manual', () => {
+  // REVISED in the UI prototype P3 (28.11.2026, a project rule): Suggested and Design used to be offered only with a region (greyed, the reason in a tooltip). They are open to choose at any time now;
+  // without a region the body says what to do and carries the button that takes the selection of the construct (the assertions are inverted, not dropped).
+  it('Suggested and Design are always open to choose, and without a region the body takes the selection; Design is the third choice, after Manual', () => {
     const frame = read('./PcrWorkbenchView.tsx')
-    expect(frame.match(/disabled=\{!region\}/g)?.length).toBe(2)
+    expect(frame.match(/disabled=\{!region\}/g)).toBeNull()
     // \r?\n: a Windows checkout has CRLF line ends (core.autocrlf), the cloud one LF
     expect(frame).toMatch(/\n\s+Suggested\r?\n[\s\S]*\n\s+Manual\r?\n[\s\S]*\n\s+Design\r?\n/)
+    expect(frame).toMatch(/\(source === 'design' \|\| source === 'suggested'\) && !region \?/)
     expect(frame).toMatch(/source === 'design' && region \?/)
     expect(frame).toMatch(/aria-checked=\{source === 'design'\}/)
-    expect(frame).toMatch(/No region was selected when PCR was started/)
+    expect(frame).not.toMatch(/No region was selected when PCR was started/)
     expect(frame).toMatch(/source === 'suggested' && region \?/)
   })
 

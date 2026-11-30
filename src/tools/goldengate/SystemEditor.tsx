@@ -1,7 +1,8 @@
 // The settings editor of the Golden Gate window: the name, the enzyme, the overhangs and the placeholder genes of ONE overhang system (a shipped one edited, or a new one), in a strip under the
 // window's header. It keeps its own draft; the window saves, duplicates or deletes through the callbacks and decides what happens to the choice of the system afterwards.
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { CHROME_MUTED } from '../../ui/chromeColors'
+import { startRename } from '../../ui/startRename'
 import EnzymeCombobox from '../../enzymes/EnzymeCombobox'
 import { toolMuted } from '../toolWindowStyles'
 import { useEnzymeDefs } from '../../enzymes/useEnzymeUniverse'
@@ -35,6 +36,20 @@ export default function SystemEditor({
   onDelete: () => void
 }) {
   const [name, setName] = useState(draft.name)
+  // A system that has just been made, a new one or the copy of one, is not stored yet (`existing` is false): its editor starts in rename mode, the name field holds the focus with the proposed
+  // name selected and typing replaces it. The settings of a stored system open with the caret in the name field and nothing selected. The focus is taken before the text is selected (ui/startRename.ts).
+  const nameField = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!existing) startRename(nameField.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the start of the editor: the editor is keyed on the system, a new system is a new editor
+  }, [])
+  // Enter takes the name (one that is emptied falls back to the name the editor opened with: a system has a name), Escape puts that name back. Both end the rename where it is: the selection goes, the focus stays
+  // in the field (the keyboard is not dropped to the page, a project rule) and Tab goes on to the enzyme.
+  const endRename = (e: KeyboardEvent<HTMLInputElement>, text: string) => {
+    e.preventDefault()
+    setName(text)
+    e.currentTarget.setSelectionRange(text.length, text.length)
+  }
   const [enzymeName, setEnzymeName] = useState(draft.enzyme)
   const [rows, setRows] = useState(draft.overhangs.map((o) => ({ ...o })))
   const [genes, setGenes] = useState<CounterSelectionMarker[]>([...placeholdersOf(draft)])
@@ -93,7 +108,19 @@ export default function SystemEditor({
     <div style={{ padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={fieldRow}>
         <span style={toolMuted}>Name</span>
-        <input className="bp3-input bp3-small" aria-label="System name" style={{ width: 180 }} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <input
+          ref={nameField}
+          className="bp3-input bp3-small"
+          aria-label="System name"
+          style={{ width: 180 }}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') endRename(e, name.trim() === '' ? draft.name : name)
+            else if (e.key === 'Escape') endRename(e, draft.name)
+          }}
+          autoFocus
+        />
         <span style={toolMuted}>Enzyme</span>
         {/* chosen from the enzymes that cut outside their site and leave an overhang, never typed */}
         <EnzymeCombobox options={enzymeOptions} value={enzymeName ? [enzymeName] : []} onChange={(v) => setEnzymeName(v[0] ?? '')} single listId="golden-gate-system-enzyme-list" ariaLabel="Enzyme" />

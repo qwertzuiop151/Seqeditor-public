@@ -110,7 +110,7 @@ export type OligoWritePlan = ({ ok: true; writes: CellWrite[]; guards: CellGuard
 export function planOligoWrite(sheets: readonly GridSheet[], oligos: readonly Oligo[], sheetName?: string): OligoWritePlan {
   const pick = pickOligoSheet(sheets)
   if (!pick) return { ok: false, error: `No “Oligo Name” and “Sequence” columns found${sheetName ? ` on sheet ${sheetName}` : ''}.` }
-  if (sheetName && pick.sheet.name !== sheetName) return { ok: false, error: `The list is not on sheet ${sheetName} any more (found on ${pick.sheet.name}).` }
+  if (sheetName && pick.sheet.name !== sheetName) return { ok: false, error: `The table is not on sheet ${sheetName} any more (found on ${pick.sheet.name}).` }
   const { cols } = pick
   const rows = pick.sheet.rows
   const cell = (i: number, c: number) => (rows[i]?.[c] ?? '').trim()

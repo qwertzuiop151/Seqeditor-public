@@ -1,7 +1,7 @@
 // Unit tests for the generic undo stack (audit B10) — the transitions extracted from the
 // Designer's hand-rolled history, incl. the drag-coalesce behaviour.
 import { describe, expect, it } from 'vitest'
-import { initHistory, pushHistory, undoHistory, redoHistory, canUndo, canRedo } from './history'
+import { initHistory, pushHistory, undoHistory, redoHistory, discardPresent, canUndo, canRedo } from './history'
 
 describe('history stack', () => {
   it('starts empty (no undo/redo)', () => {
@@ -56,5 +56,23 @@ describe('history stack', () => {
     const h = initHistory('a')
     expect(undoHistory(h)).toBe(h)
     expect(redoHistory(h)).toBe(h)
+  })
+})
+
+describe('discardPresent: a cancelled edit leaves no undo and no redo step', () => {
+  it('returns to the state before the edit and keeps nothing to redo', () => {
+    let h = initHistory('Untitled design')
+    h = pushHistory(h, 'p')
+    h = pushHistory(h, 'pD', true) // typing coalesces into one step
+    const back = discardPresent(h)
+    expect(back).toEqual({ past: [], present: 'Untitled design', future: [] })
+    expect(canRedo(back)).toBe(false)
+  })
+
+  it('keeps an existing redo stack and is a no-op without a past', () => {
+    const h = { past: ['a'], present: 'b', future: ['c'] }
+    expect(discardPresent(h)).toEqual({ past: [], present: 'a', future: ['c'] })
+    const empty = initHistory('a')
+    expect(discardPresent(empty)).toBe(empty)
   })
 })

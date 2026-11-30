@@ -26,8 +26,10 @@ import ManualDigestPanel from './ManualDigestPanel'
 import DigestOptionsControls, { OptionsField } from './DigestOptionsControls'
 import { DEFAULT_DIGEST_OPTIONS, cutPositionsByEnzyme, type DigestOptions } from './digestModel'
 import { fastDigestEnzymeDefs } from './fastDigestSet'
-import { manualNamesFor, plasmidSummary, suggestionKind, type EnzymeSource } from './digestWorkbench'
+import { manualNamesFor, plasmidSummary, plasmidsButtonLabel, suggestionKind, type EnzymeSource } from './digestWorkbench'
 import TopologyToggle from '../TopologyToggle'
+// R61: the chosen source is pressed, not blue; blue is the one next step (Use selection, Restore defaults).
+import { segmentButtonClass } from '../../ui/segmentButton'
 import { useEnzymeDefs } from '../../enzymes/useEnzymeUniverse'
 import { useLiveCandidates, withLiveSequence } from './useLiveCandidates'
 import { useUniverseCutsitesReadyFor } from '../../enzymes/universeCutsites'
@@ -79,7 +81,7 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
           type="button"
           role="radio"
           aria-checked={source === 'suggested'}
-          className={`bp3-button bp3-small${source === 'suggested' ? ' bp3-intent-primary' : ''}`}
+          className={segmentButtonClass(source === 'suggested')}
           style={sourceButton}
           title={kind === 'discrimination' ? 'Digests ranked by how well they distinguish the plasmids' : 'Digests ranked by how well the bands resolve on a gel'}
           onClick={() => setSource('suggested')}
@@ -90,7 +92,7 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
           type="button"
           role="radio"
           aria-checked={source === 'manual'}
-          className={`bp3-button bp3-small${source === 'manual' ? ' bp3-intent-primary' : ''}`}
+          className={segmentButtonClass(source === 'manual')}
           style={sourceButton}
           title="Digest with a chosen set of enzymes"
           onClick={() => setSource('manual')}
@@ -112,8 +114,10 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
           {plasmidSummary(plasmids, plasmids.length === 1 ? formatBp(plasmids[0].sequence.length) : '')}
         </span>
         {!editing && (
-          <button type="button" className="bp3-button bp3-minimal bp3-small bp3-icon-edit" style={{ flex: 'none' }} onClick={() => setEditing(true)}>
-            Add or change plasmids
+          // N3 (UI prototype 28.11.2026): with one plasmid the button names what it leads to, the comparison of plasmids
+          // (Discriminating combinations), which "Add or change plasmids" hid.
+          <button type="button" className="bp3-button bp3-minimal bp3-small bp3-icon-add" style={{ flex: 'none' }} onClick={() => setEditing(true)}>
+            {plasmidsButtonLabel(plasmids.length)}
           </button>
         )}
         {/* the choice between suggested and chosen enzymes stands in the header (20.11.2026, approved header proposal); the ranking settings in the row below */}
@@ -152,7 +156,7 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
           <ManualDigestPanel plasmids={plasmids} chosen={chosen} onChosenChange={setChosen} />
         </div>
       ) : kind === 'resolution' ? (
-        <SuggestedForOne plasmid={plasmids[0]} opts={opts} onOpenInManual={openInManual} onSummary={setSummary} />
+        <SuggestedForOne plasmid={plasmids[0]} opts={opts} onOpenInManual={openInManual} onSummary={setSummary} onRestoreDefaults={() => setOpts(DEFAULT_DIGEST_OPTIONS)} />
       ) : (
         <SuggestedForSeveral plasmids={plasmids} opts={opts} setOpts={setOpts} onOpenInManual={openInManual} />
       )}
@@ -169,17 +173,20 @@ function SuggestedForOne({
   opts,
   onOpenInManual,
   onSummary,
+  onRestoreDefaults,
 }: {
   plasmid: PlasmidInput
   opts: DigestOptions
   onOpenInManual: (enzymes: string[]) => void
+  /** UI prototype F8: offered when no digest meets the settings. */
+  onRestoreDefaults: () => void
   /** The count of cutting enzymes and combinations, shown at the end of the settings row (it was a row of its own above the gel). */
   onSummary: (text: string) => void
 }) {
   const planned = useOptimalDigestPlan(plasmid.sequence, plasmid.circular, opts)
   const text = planned ? `${formatNumber(planned.cutters.length)} cutting enzymes · ${formatNumber(planned.combos.length)} combinations` : ''
   useEffect(() => onSummary(text), [text, onSummary])
-  return <OptimalDigestBody planned={planned} onOpenInManual={onOpenInManual} />
+  return <OptimalDigestBody planned={planned} onOpenInManual={onOpenInManual} opts={opts} onRestoreDefaults={onRestoreDefaults} />
 }
 
 /** Two or more plasmids: the digests that give each of them a distinct band pattern. */

@@ -25,8 +25,9 @@ describe('one folder scan', () => {
     const web = read('../io/quickOpen.ts')
     expect(web).toMatch(/const WEB_LIMITS = \{ entries: 500000, depth: 32, dirs: 2000000, ms: 600000 \}/)
     expect(web).not.toMatch(/WEB_FULL_LIMITS|opts\?\.full/)
-    // the bridge hands no third argument on
-    expect(read('../../electron/preload.cjs')).toMatch(/listFolder: \(dir, exts\) => ipcRenderer\.invoke\('quickopen:listFolder', dir, exts\)/)
+    // the bridge hands no scan MODE on; its third argument (UI prototype c, 28.11.2026) is only the id under which the walk reports progress
+    expect(read('../../electron/preload.cjs')).toMatch(/listFolder: \(dir, exts, scanId\) => ipcRenderer\.invoke\('quickopen:listFolder', dir, exts, scanId\)/)
+    expect(read('../../electron/main.cjs')).toMatch(/listFolder\(dir, exts, scanId \?/)
     expect(typeof createRequire(import.meta.url)('../../electron/quickOpenFs.cjs').listFolder).toBe('function')
   })
 })

@@ -28,7 +28,7 @@ describe('which oligo a double-clicked bar of a junction line stands for', () =>
       const r = junctionLine(plan, j, binding)
       if (!r.ok) throw new Error(r.reason)
       for (const f of Object.values(r.line.features)) {
-        const oligo = renamableOligoOfBar(r.line, f)
+        const oligo = renamableOligoOfBar(r.line, f, () => false)
         if (f.type === 'PCR_primer') {
           primers++
           expect(oligo?.name).toBe(f.name)
@@ -53,13 +53,24 @@ describe('which oligo a double-clicked bar of a junction line stands for', () =>
     const bars = Object.values(line.line.features).filter((f) => f.type === 'PCR_primer')
     expect(bars).toHaveLength(2)
     // the line drawn again from a plan in which the oligo of the first bar is one of the lab's tables
-    const existing = renamableOligoOfBar(line.line, bars[0])!
+    const existing = renamableOligoOfBar(line.line, bars[0], () => false)!
     const withExisting = { ...plan, primers: plan.primers.map((p) => (p === existing ? { ...p, existing: true } : p)) }
     const again = junctionLine(withExisting, j, binding)
     if (!again.ok) throw new Error(again.reason)
-    expect(renamableOligoOfBar(again.line, bars[0])).toBeNull()
-    expect(renamableOligoOfBar(again.line, bars[1])?.name).toBe(bars[1].name)
-    expect(renamableOligoOfBar(line.line, { id: 'not a bar of this line', type: 'PCR_primer' })).toBeNull()
+    expect(renamableOligoOfBar(again.line, bars[0], () => false)).toBeNull()
+    expect(renamableOligoOfBar(again.line, bars[1], () => false)?.name).toBe(bars[1].name)
+    expect(renamableOligoOfBar(line.line, { id: 'not a bar of this line', type: 'PCR_primer' }, () => false)).toBeNull()
+  })
+
+  it('an oligo that the chosen list holds keeps the name of the list: its bar is no place to rename it, the other bar of the line stays renamable', () => {
+    const line = junctionLine(plan, plan.junctions[0], binding)
+    if (!line.ok) throw new Error(line.reason)
+    const bars = Object.values(line.line.features).filter((f) => f.type === 'PCR_primer')
+    const held = renamableOligoOfBar(line.line, bars[0], () => false)!
+    // the list is asked by the bases of the oligo of the bar (sequence as the plan writes it), whatever the case of the list's cell
+    const heldByList = (sequence: string) => sequence.toUpperCase() === held.sequence.toUpperCase()
+    expect(renamableOligoOfBar(line.line, bars[0], heldByList)).toBeNull()
+    expect(renamableOligoOfBar(line.line, bars[1], heldByList)?.name).toBe(bars[1].name)
   })
 })
 
@@ -77,7 +88,8 @@ describe('the double-click is wired to the junction lines only', () => {
 
   // which oligo the lines rename for a bar is run in aPrimerBarOfAJunctionLineIsCopiedAndRenamedAsTheOligoItWasDrawnFromWhateverOtherOligosCarryItsName.test.tsx
   it("the plan result hands the junction lines the oligo list's own way to rename, and the dialog never asks", () => {
-    expect(result).toMatch(/<JunctionLines plan=\{plan\} binding=\{binding\} onRenamePrimer=\{onRenamePrimer\} \/>/)
+    // (the parts are handed over too, since 30.11.2026: the row of a part made by overlap extension carries the annotations of its source, as the assembly map does)
+    expect(result).toMatch(/<JunctionLines plan=\{plan\} binding=\{binding\} listNames=\{listNames\} onRenamePrimer=\{onRenamePrimer\} parts=\{parts\} \/>/)
     expect(selection).not.toMatch(/renameFeature/)
   })
 })

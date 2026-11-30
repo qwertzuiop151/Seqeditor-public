@@ -74,6 +74,8 @@ describe('the window and its oligo section', () => {
     expect(view).toMatch(/useEnzymeChoice\(offeredEnzymes\)/)
     expect(view).not.toMatch(/loadEnzymeChoice|saveEnzymeChoice|useState<EnzymeChoiceValue>/)
     expect(result).toMatch(/useSyncExternalStore\(oligosOpenStore\.subscribe, oligosOpenStore\.read\)/)
-    expect(result).not.toMatch(/useState/)
+    // the one state of the plan result is which PCR checks are open (since 30.11.2026); neither the enzyme choice nor the open flag of the oligo section is held in state
+    expect(result).not.toMatch(/useState[^\n]*(oligosOpen|EnzymeChoice)/)
+    expect(result.match(/useState</g)).toHaveLength(1)
   })
 })

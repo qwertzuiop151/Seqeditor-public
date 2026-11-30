@@ -158,7 +158,8 @@ describe('the wiring (source guard: main.cjs cannot be loaded here)', () => {
     const actions = read('../tools/cloning/oligoListActions.ts')
     expect(actions).toMatch(/await freshEntry\(args\.chosen, args\.refreshFiles, args\.readOpen\)[\s\S]*const res = await \(args\.write \?\? writeOligosIntoTable\)\(entry, oligos\)\n\s+if \(res\.kind === 'file'\) await args\.refreshFiles\(\)/)
     expect(actions).not.toMatch(/addOligos|appOnly/) // no copy of the app's own takes the oligos instead of the file (review 20.11.2026)
-    expect(plan).toMatch(/onClick=\{addToTables\} disabled=\{!newOligos\.length \|\| working\}/)
-    expect(plan).toMatch(/onClick=\{numberOligos\} disabled=\{!newOligos\.length \|\| working\}/)
+    // REVISED in the UI prototype P5: the two buttons are disabled by the step of the chain (a list is chosen and there is something to write: cloning/oligoStep.ts oligoListButtonsCanAct) AND while the action works
+    expect(plan).toMatch(/onClick=\{addToTables\} disabled=\{!listButtonsAct \|\| working\}/)
+    expect(plan).toMatch(/onClick=\{numberOligos\} disabled=\{!listButtonsAct \|\| working\}/)
   })
 })

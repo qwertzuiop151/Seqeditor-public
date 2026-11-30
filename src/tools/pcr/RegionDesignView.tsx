@@ -8,8 +8,11 @@
 import { useMemo, type CSSProperties } from 'react'
 import { addNewOligosToList, numberNewOligos } from '../cloning/oligoListActions'
 import OligoListChooser, { useOwnOligoList } from '../cloning/OligoListChooser'
+import { oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from '../cloning/oligoStep'
+import { stepButton } from '../../ui/nextStep'
 import PrimerNameField from '../cloning/PrimerNameField'
-import { cleanPrimerName, nameConflicts, primerKey, withPrimerName } from '../cloning/primerNames'
+import OligoNameFromList from '../cloning/OligoNameFromList'
+import { isNamedByList, listNamesByBases, nameConflicts, oligosMissingFromList, ownPrimerName, withPrimerName } from '../cloning/primerNames'
 import { designNotes, designRegionPrimers, pairOfDesign, type DesignedRegionPrimer } from './designRegionPrimers'
 import { useRememberedPrimerNames } from './useRememberedPrimerNames'
 import { primerLabel, simulatePair, type RegionOligo, type RegionPair } from './primersForRegion'
@@ -22,8 +25,8 @@ import { toolBody, toolMuted, toolTable, toolTd, toolTh } from '../toolWindowSty
 import { formatNumber } from '../../util/formatNumber'
 
 const mono: CSSProperties = { fontFamily: 'ui-monospace, monospace', fontSize: 12 }
-// The actions that take the oligos OUT of the window are blue (docs/SeqEditor_UX-Contract.md U15), next to the title, as in Custom cloning's Oligos section.
-const primaryButton = 'bp3-button bp3-small bp3-intent-primary'
+// The actions that take the oligos OUT of the window stand next to the title, as in Custom cloning's Oligos section. Of them ONLY THE ONE NEXT REQUIRED STEP is blue (UI prototype R61;
+// before, all three were blue at once: docs/SeqEditor_UX-Contract.md U15): Number oligos, then Add to oligo tables; Copy is optional and keeps the ordinary look.
 const sub: CSSProperties = { fontSize: 12, fontWeight: 600, opacity: 0.7 }
 
 export default function RegionDesignPanel({
@@ -36,6 +39,7 @@ export default function RegionDesignPanel({
   visibility,
   circular,
   k,
+  maxMismatches = 0,
   tables,
   tableOligos,
   onOpenInManual,
@@ -52,6 +56,8 @@ export default function RegionDesignPanel({
   /** The topology the window is set to, never the one of the file (issues #66/#74). */
   circular: boolean
   k: number
+  /** The most mismatches a binding site may have to be listed besides the exact ones in the PCR check of the pair; left out = 0, the exact sites only. The window's frame always hands it its setting. */
+  maxMismatches?: number
   tables: ReturnType<typeof useOligoTables>
   tableOligos: RegionOligo[]
   /** Take the pair into a reaction that can be changed by hand. */
@@ -62,6 +68,8 @@ export default function RegionDesignPanel({
   // so a name outlasts a change of view and the window. Read from the store whenever it changes, whichever window changed it (a name given in Custom cloning shows here at once).
   const names = useRememberedPrimerNames()
   const { fileLists, chosen, chooseList, working, run } = useOwnOligoList(tables, 'PCR')
+  // The chosen list GIVES the names of the oligos it holds, by their bases (cloning/primerNames.ts, the same answer as in Custom cloning): choosing another list re-labels the primers at once
+  const listNames = useMemo(() => listNamesByBases(chosen?.parse.oligos), [chosen])
 
   // What a new primer is called until it is named: the construct, the selected stretch, the direction.
   const stem = docTitle.replace(/\.(gb|gbk|genbank|sbd|fasta|fa|dna)$/i, '')
@@ -73,14 +81,21 @@ export default function RegionDesignPanel({
       p,
       existing: !!p.existingName,
       defaultName: defaultName(p),
-      name: p.existingName ?? (cleanPrimerName(names[primerKey(p.sequence)] ?? '') || defaultName(p)),
+      name: ownPrimerName(p.sequence, names, listNames, p.existingName) || defaultName(p),
     }))
-  }, [design, names, stem, stretch])
+  }, [design, names, listNames, stem, stretch])
   const newOligos = rows.filter((r) => !r.existing).map((r) => ({ name: r.name, sequence: r.p.sequence }))
+  // Where the window stands on the way Number oligos -> Add to oligo tables (cloning/oligoStep.ts): what blocks the two buttons is said beside the list tiles, not only after a click
+  // a primer a switched-on list holds (by its bases) is `existing` here; the chosen list is asked as well, as in Custom cloning, for one that it holds while it is switched off
+  const step = oligoStepOf({ fileLists: fileLists.length, chosen: !!chosen, newOligos: newOligos.length, unnamed: rows.filter((r) => !r.existing && r.name === r.defaultName).length, unwritten: oligosMissingFromList(newOligos, chosen?.parse.oligos).length })
+  const listButtonsAct = oligoListButtonsCanAct(step)
+  const blue = oligoStepBlue(step)
+  // why the two buttons are blocked, or why there is nothing left for them: beside the list tiles and as the tooltip of both buttons
+  const stepLine = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'design' })
   const conflicts = useMemo(() => nameConflicts(rows.map((r) => ({ name: r.name, sequence: r.p.sequence, existing: r.existing })), tableOligos), [rows, tableOligos])
 
   const pair = useMemo(() => (design.ok ? pairOfDesign(design, region, sequence.length, rows[0]?.name ?? 'fwd', rows[1]?.name ?? 'rev') : null), [design, region, sequence.length, rows])
-  const simulated = useMemo(() => (pair ? simulatePair(sequence, circular, pair, k) : null), [pair, sequence, circular, k])
+  const simulated = useMemo(() => (pair ? simulatePair(sequence, circular, pair, k, maxMismatches) : null), [pair, sequence, circular, k, maxMismatches])
   const mapData = useMemo(() => (pair ? buildPairMap({ sequence, features, primers, visibility, region, pair }) : null), [pair, sequence, features, primers, visibility, region])
 
   // Writing to the store tells every window that shows the names, this one included: the new name reaches `names` above.
@@ -109,17 +124,17 @@ export default function RegionDesignPanel({
               <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
                 <span style={sub}>Primers for the selection ({formatNumber(design.length)} bp)</span>
                 {/* The actions stand NEXT TO the title, as in Custom cloning (03.11.2026: not at the far edge, where they were not seen). */}
-                <button type="button" className={primaryButton} onClick={numberOligos} disabled={!newOligos.length || working}>
+                <button type="button" className={stepButton(blue.number)} onClick={numberOligos} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
                   Number oligos
                 </button>
-                <button type="button" className={primaryButton} onClick={() => void copyOligos()} disabled={!newOligos.length}>
+                <button type="button" className={stepButton(false)} onClick={() => void copyOligos()} disabled={!newOligos.length}>
                   Copy
                 </button>
-                <button type="button" className={primaryButton} onClick={addToTables} disabled={!newOligos.length || working}>
+                <button type="button" className={stepButton(blue.add)} onClick={addToTables} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
                   Add to oligo tables
                 </button>
               </div>
-              <OligoListChooser tables={tables} fileLists={fileLists} chosen={chosen} chooseList={chooseList} standalone={false} />
+              <OligoListChooser tables={tables} fileLists={fileLists} chosen={chosen} chooseList={chooseList} standalone={false} step={step} line={stepLine} />
               <table style={toolTable}>
                 <thead>
                   <tr>
@@ -138,12 +153,14 @@ export default function RegionDesignPanel({
                       <td style={{ ...toolTd, whiteSpace: 'nowrap', verticalAlign: 'top' }}>
                         {r.existing ? (
                           <div style={{ fontWeight: 600 }}>{r.name}</div>
+                        ) : isNamedByList(r.p.sequence, listNames) ? (
+                          <OligoNameFromList name={r.name} listName={chosen?.name} />
                         ) : (
                           <PrimerNameField value={r.name} placeholder={r.defaultName} conflict={conflicts.get(r.name)} onCommit={(n) => rename(r.p.sequence, n)} />
                         )}
                         <div style={{ ...toolMuted, fontSize: 11 }}>
                           {r.p.direction === 'forward' ? `Forward, 5′ end at ${formatNumber(region.start + 1)}` : `Reverse, 5′ end at ${formatNumber(region.end + 1)}`}
-                          {r.existing ? ', in the oligo list' : ''}
+                          {r.existing ? ', in the oligo table' : ''}
                         </div>
                       </td>
                       <td style={{ ...toolTd, ...mono, overflowWrap: 'anywhere', verticalAlign: 'top' }}>{r.p.sequence}</td>

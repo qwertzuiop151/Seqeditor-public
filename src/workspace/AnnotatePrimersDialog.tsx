@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Overlay from './Overlay'
 import OligoListsButton from './OligoListsButton'
+import OligoListsStart, { OligoListsNotice } from './OligoListsStart'
 import { useEditorName } from '../editor/editorNameContext'
 import { getSeqData, getSlice } from '../ove/selectors'
 import { hitsWithinSelection, matchOligos, type MatchMode, type OligoMatchResult } from '../io/oligoMatch'
@@ -21,6 +22,8 @@ import { isOligoSourceActive } from '../io/oligoTableStore'
 import { collectAnnotations, findIncompletePrimers } from '../io/incompletePrimers'
 import { removeAnnotationsFromBuckets } from '../editor/annotationEdits'
 import { useConfirm } from './confirmService'
+import { stepButton } from '../ui/nextStep'
+import { segmentButtonClass } from '../ui/segmentButton'
 
 export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const editorName = useEditorName()
@@ -155,10 +158,10 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
             as the method choice of Custom cloning. */}
         {!!construct && !!selection && (
           <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Range" style={{ margin: '-2px 0 10px' }}>
-            <button type="button" role="radio" aria-checked={!wholeSequence} className={`bp3-button bp3-small${!wholeSequence ? ' bp3-intent-primary' : ''}`} onClick={() => setWholeSequence(false)}>
+            <button type="button" role="radio" aria-checked={!wholeSequence} className={segmentButtonClass(!wholeSequence)} onClick={() => setWholeSequence(false)}>
               {selectionScopeLabel(selection, construct.length)}
             </button>
-            <button type="button" role="radio" aria-checked={wholeSequence} className={`bp3-button bp3-small${wholeSequence ? ' bp3-intent-primary' : ''}`} onClick={() => setWholeSequence(true)}>
+            <button type="button" role="radio" aria-checked={wholeSequence} className={segmentButtonClass(wholeSequence)} onClick={() => setWholeSequence(true)}>
               {wholeSequenceLabel(construct.length)}
             </button>
           </div>
@@ -168,10 +171,17 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
           <div className="confirm-dialog__message">No construct open.</div>
         ) : (
           <div className="confirm-dialog__message" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {/* The oligo lists behind one button, the same in every window that uses them (20.11.2026); its menu is the shared OligoTablePicker. */}
-            <div>
-              <OligoListsButton api={oligos} />
-            </div>
+            {/* The oligo lists behind one button, the same in every window that uses them (20.11.2026); its menu is the shared OligoTablePicker. While no list is loaded the
+                button would be the only door and looks like a status: the dialog shows the way in directly, the blue Add oligo table… being the next required step. */}
+            {tables.length === 0 ? (
+              <OligoListsStart api={oligos} what="Searches the oligo tables for oligos that bind the sequence and annotates them as primers." />
+            ) : (
+              <div>
+                <OligoListsButton api={oligos} />
+              </div>
+            )}
+            {/* A list whose file cannot be read: said in the dialog, with the reason, not only in the tooltip of the grey button and the error log. */}
+            <OligoListsNotice api={oligos} />
 
             {/* Match mode. The anchored option is a SUPERSET of full length: matching starts at the
                 whole oligo and only falls back to shorter 3′ suffixes, so it annotates the complete
@@ -181,17 +191,20 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
             {/* The two modes in the user's words (UX review 09.10.: "3′-anchored" and "5′ overhang"
                 were jargon that explained itself only in a tooltip). The second is a superset of the
                 first — everything the first finds, plus the oligos with a tail. */}
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 14px', fontSize: 13 }}>
-              <span style={{ opacity: 0.75 }}>Match:</span>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                <input type="radio" name="oligo-mode" checked={mode === 'full'} onChange={() => setMode('full')} />
-                Full length only
-              </label>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }} title="Oligos with a non-binding 5′ tail are annotated over their matching 3′ region.">
-                <input type="radio" name="oligo-mode" checked={mode === 'anchored3'} onChange={() => setMode('anchored3')} />
-                Full length + 3′-anchored (allow 5′ overhang)
-              </label>
-            </div>
+            {/* The match mode is a setting of the search: it appears with the first list, so the empty dialog shows one thing to do. */}
+            {tables.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 14px', fontSize: 13 }}>
+                <span style={{ opacity: 0.75 }}>Match:</span>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                  <input type="radio" name="oligo-mode" checked={mode === 'full'} onChange={() => setMode('full')} />
+                  Full length only
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }} title="Oligos with a non-binding 5′ tail are annotated over their matching 3′ region.">
+                  <input type="radio" name="oligo-mode" checked={mode === 'anchored3'} onChange={() => setMode('anchored3')} />
+                  Full length + 3′-anchored (allow 5′ overhang)
+                </label>
+              </div>
+            )}
             
             {/* issue #138: filter the hit list below by oligo name. No message about oligos that
                 are not in the list (module review 2026-10-10). */}
@@ -273,9 +286,10 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
           </div>
         )}
         <div className="confirm-dialog__actions">
+          {/* The blue of the next required step (UI prototype R61): Annotate is blue when it can act, the ordinary look while a list is missing, being read, or nothing binds. */}
           <button
             type="button"
-            className="bp3-button bp3-intent-primary"
+            className={stepButton(button.reason === undefined, false)}
             disabled={button.reason !== undefined}
             onClick={doAnnotate}
             title={button.reason}

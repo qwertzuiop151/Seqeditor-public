@@ -173,6 +173,27 @@ export function newSystemId(): string {
   return `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 }
 
+/**
+ * The name proposed for a system the user starts: "System 1", "System 2" ..., the smallest number that no system of the list carries yet (names are compared without regard to case
+ * or the white space around them). The editor opens with it selected, and a name that is emptied falls back to it.
+ */
+export function nextSystemName(systems: readonly Pick<OverhangSystem, 'name'>[]): string {
+  const used = new Set(systems.map((s) => s.name.trim().toLowerCase()))
+  let n = 1
+  while (used.has(`system ${n}`)) n++
+  return `System ${n}`
+}
+
+/** A system the user starts: the proposed name, the enzyme of the system on screen (BsaI where there is none), no overhang yet and the usual placeholder genes. Not stored until it is saved. */
+export function newSystemDraft(systems: readonly OverhangSystem[], enzyme: string | undefined): OverhangSystem {
+  return { id: newSystemId(), name: nextSystemName(systems), enzyme: enzyme ?? 'BsaI', overhangs: [], placeholders: [...COUNTER_SELECTION_MARKERS] }
+}
+
+/** A system as a new one of its own: a new id and "<name> (copy)", never built in. Not stored until it is saved. */
+export function copyOfSystem(system: OverhangSystem): OverhangSystem {
+  return { ...system, id: newSystemId(), name: `${system.name} (copy)`, builtIn: false }
+}
+
 export function getSelectedSystemId(): string {
   return readString(SELECTED_KEY, GREENGATE_SYSTEM.id)
 }

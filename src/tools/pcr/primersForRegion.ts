@@ -170,12 +170,13 @@ interface SimulatedPair {
 
 /**
  * The PCR of one pair on the whole construct. `k` is the PCR check's exact 3' match, so the pair gives here what it gives there: a
- * second binding site of either primer shows up as a second product.
+ * second binding site of either primer shows up as a second product. `maxMismatches` is the PCR check's setting of the same name (0 = exact sites only): the sites and products with
+ * mismatches are in `result` (`mismatchSites`, `mismatchAmplicons`); `products` and `intended` stay the exact ones.
  */
-export function simulatePair(sequence: string, circular: boolean, pair: RegionPair, k = 12): SimulatedPair {
+export function simulatePair(sequence: string, circular: boolean, pair: RegionPair, k = 12, maxMismatches = 0): SimulatedPair {
   // The primers carry their real names: the PCR result is shown as it is (PcrResultPanel), with "oFwd + oRev" in its tables and on its gel.
   const { fwd: fwdName, rev: revName } = pairPrimerNames(pair)
-  const res = inSilicoPcr(sequence, circular, pairPrimers(pair), { k })
+  const res = inSilicoPcr(sequence, circular, pairPrimers(pair), { k, maxMismatches })
   const a = pair.fwdHit.end + 1
   const b = pair.revHit.start + 1
   // Two primers whose 3' ends crossed make a short product as well as the long one on a circle, from the same two sites: the pair was listed with ONE of them.

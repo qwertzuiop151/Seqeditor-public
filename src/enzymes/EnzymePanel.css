@@ -127,8 +127,10 @@
   white-space: nowrap;
 }
 
+/* UI prototype D4 (28.11.2026): the list takes the height the window allows (the dialog is capped at 88vh; ~340 px are the header,
+   the group ticks, the search row, the custom-enzyme section and the footer). It was a fixed 320 px: 12 of ~300 rows in a 1188 px window. */
 .enzyme-panel__list {
-  max-height: 320px;
+  max-height: max(320px, calc(88vh - 340px));
   overflow-y: auto;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 3px;

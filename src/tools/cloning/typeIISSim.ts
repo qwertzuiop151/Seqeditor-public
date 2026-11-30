@@ -55,6 +55,24 @@ export function digestLinear(seq: string, enzyme: Enzyme | readonly Enzyme[]): D
 /** The pieces that carry no site: what is left of a molecule once its tails are cut off. */
 export const mainPieces = (d: Digest): Piece[] => d.pieces.filter((p) => p.sites === 0)
 
+/**
+ * The piece an annealed duplex is in a ligation, made from its TWO OLIGOS (5' to 3', as ordered) and not from the design: `top` carries the overhang of the left end (its first `leftLen` bases) and
+ * `bottom` the overhang of the right end (its first `rightLen` bases), the rest of the two oligos is the core they pair over. A sentence says why not where the two do not pair over their core or
+ * a recognition site of an enzyme of the tube lies in the molecule they make. `molecule` is the duplex written on the top strand, the right overhang included.
+ */
+export function duplexPiece(top: string, bottom: string, leftLen: number, rightLen: number, enzymes: readonly Enzyme[]): { piece: Piece; molecule: string } | string {
+  const t = top.toUpperCase()
+  const b = bottom.toUpperCase()
+  if (t.length <= leftLen || b.length <= rightLen) return `the oligos (${t.length} and ${b.length} nt) are not longer than their overhangs (${leftLen} and ${rightLen} nt)`
+  const core = t.slice(leftLen)
+  if (revComp(b.slice(rightLen)) !== core) return `the two oligos do not pair over their core (${core.length} nt on the top oligo, ${b.length - rightLen} nt on the bottom oligo)`
+  const right = revComp(b.slice(0, rightLen))
+  const molecule = t + right
+  const sites = enzymes.reduce((n, e) => n + countSites(molecule, false, e), 0)
+  if (sites) return `a recognition site of the enzyme lies in the molecule the two oligos make (${sites} site${sites === 1 ? '' : 's'})`
+  return { piece: { top: t, sites: 0, left: t.slice(0, leftLen), right, start: 0 }, molecule }
+}
+
 interface Joined {
   /** The top strand of the joined molecule. */
   sequence: string

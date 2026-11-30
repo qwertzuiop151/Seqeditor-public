@@ -8,6 +8,7 @@
 //
 // Every line names the thing that changed, not the category it falls into: a user
 // who reads "bla, ori" knows whether the day's work is worth keeping; "3 features changed" does not.
+import { listBlockLines, type ListSnapshot } from './toolDocumentListBlock'
 
 /** One annotation, reduced to the fields a change is visible in. */
 interface Anno {
@@ -43,6 +44,8 @@ export interface DesignSnapshot {
   kind: 'design'
   title: string
   boxes: { id?: string; label?: string }[]
+  /** The setting "Annotate blocks" where it is off (a change of it is a change of the file). */
+  annotateBlocks?: false
 }
 
 /** An alignment window (savable since 2026-09-27): which reads it holds, which are ticked, and
@@ -54,7 +57,36 @@ export interface AlignmentSnapshot {
   aligned: string[] | null
 }
 
-export type DocSnapshot = SequenceSnapshot | DesignSnapshot | AlignmentSnapshot | null
+/** One part of a Custom cloning list or one plasmid of a Golden Gate assembly, for the comparison: who it is, what it is called and a signature of everything else that is stored of it. */
+export interface PartSnapshot {
+  id: string
+  name: string
+  sig: string
+}
+
+/** A Custom cloning window (savable since 2026-11-29): the parts of its list and the choices it was asked with. Text, so that the comparison is a string comparison and a line can say which choice changed. */
+export interface CloningSnapshot {
+  kind: 'cloning'
+  parts: PartSnapshot[]
+  method: string
+  steps: string
+  enzymes: string
+  overhangs: string
+  junctionEnzymes: string
+  /** The list-level values (the block `list` of the file, toolDocumentListBlock.ts), each with the line the close question shows when it changes. */
+  list: ListSnapshot
+  oligoNames: string
+}
+
+/** A Golden Gate window (savable since 2026-11-29): the plasmids chosen, in the order they were chosen, the system in force and the list-level values (the block `list` of the file). */
+export interface GoldenGateSnapshot {
+  kind: 'golden-gate'
+  parts: PartSnapshot[]
+  system: string
+  list: ListSnapshot
+}
+
+export type DocSnapshot = SequenceSnapshot | DesignSnapshot | AlignmentSnapshot | CloningSnapshot | GoldenGateSnapshot | null
 
 /** A field of an annotation as one comparable string; undefined when the annotation has none, so it leaves no trace in the snapshot. */
 const stated = (v: unknown): string | undefined => {
@@ -160,6 +192,22 @@ function annoLines(label: string, before: Anno[], after: Anno[]): string[] {
   return lines
 }
 
+/** The lines for a list of parts that is kept in an order: which were added, which removed, which edited (anything stored of them differs), and whether the rest changed places. */
+function partLines(label: string, before: PartSnapshot[], after: PartSnapshot[]): string[] {
+  const b = new Map(before.map((p) => [p.id, p]))
+  const a = new Map(after.map((p) => [p.id, p]))
+  const added = after.filter((p) => !b.has(p.id))
+  const removed = before.filter((p) => !a.has(p.id))
+  const edited = after.filter((p) => b.has(p.id) && b.get(p.id)!.sig !== p.sig)
+  const lines: string[] = []
+  if (added.length) lines.push(`${label} added: ${names(added)}`)
+  if (removed.length) lines.push(`${label} removed: ${names(removed)}`)
+  if (edited.length) lines.push(`${label} edited: ${names(edited)}`)
+  const kept = (list: PartSnapshot[], other: Map<string, PartSnapshot>) => list.filter((p) => other.has(p.id)).map((p) => p.id)
+  if (JSON.stringify(kept(before, a)) !== JSON.stringify(kept(after, b))) lines.push(`${label} reordered`)
+  return lines
+}
+
 /**
  * The change lines for one document. An empty result means the two snapshots differ in a way this
  * summary does not name — the dialog then says so rather than showing nothing, because "no changes
@@ -193,6 +241,25 @@ export function describeChanges(before: DocSnapshot, after: DocSnapshot): string
     if (removed) lines.push(`${removed} read${removed > 1 ? 's' : ''} removed`)
     if (JSON.stringify(before.aligned) !== JSON.stringify(after.aligned)) lines.push('Alignment recomputed')
     else if (JSON.stringify([...before.selected].sort()) !== JSON.stringify([...after.selected].sort())) lines.push('Read selection changed')
+    return lines
+  }
+
+  if (before.kind === 'cloning' && after.kind === 'cloning') {
+    const lines = partLines('Parts', before.parts, after.parts)
+    if (before.method !== after.method) lines.push('Method changed')
+    if (before.steps !== after.steps) lines.push('Steps changed')
+    if (before.enzymes !== after.enzymes) lines.push('Enzymes changed')
+    if (before.overhangs !== after.overhangs) lines.push('Overhang choices changed')
+    if (before.junctionEnzymes !== after.junctionEnzymes) lines.push('Enzyme choices changed')
+    lines.push(...listBlockLines(before.list, after.list))
+    if (before.oligoNames !== after.oligoNames) lines.push('Oligo names changed')
+    return lines
+  }
+
+  if (before.kind === 'golden-gate' && after.kind === 'golden-gate') {
+    const lines = partLines('Plasmids', before.parts, after.parts)
+    if (before.system !== after.system) lines.push('System changed')
+    lines.push(...listBlockLines(before.list, after.list))
     return lines
   }
 

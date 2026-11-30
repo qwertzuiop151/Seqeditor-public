@@ -26,7 +26,9 @@ export function renderPlan(plan: CloningPlan | PlanFailure): string {
   lines.push('Steps')
   for (const s of plan.stages) for (const r of s.reactions) lines.push(`  ${s.stage}. ${r.name}: ${r.text}`)
   lines.push('')
-  lines.push('PCR products: ' + plan.amplicons.map((a) => `${a.name} ${a.length} bp`).join(', '))
+  lines.push('PCR products: ' + plan.amplicons.filter((a) => !a.made).map((a) => `${a.name} ${a.length} bp`).join(', '))
+  const duplexes = plan.amplicons.filter((a) => a.made)
+  if (duplexes.length) lines.push('Annealed oligos: ' + duplexes.map((a) => `${a.name} ${a.length} bp`).join(', '))
   lines.push('')
   lines.push(
     `Simulation: ${plan.verification.circleEqualsTarget ? `the finished molecule is the construct (${plan.verification.productLength} bp)` : 'the finished molecule is NOT the construct'}; sites left in the product: ${

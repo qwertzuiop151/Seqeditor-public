@@ -19,12 +19,25 @@
 // products and make the union of the two primers; the reference, and this file until then, called that "no product" on a linear template and listed only the
 // product that runs the long way round on a circular one.
 //
+// A SECOND, SEPARATE search finds the sites where some 3' bases do NOT pair (`maxMismatches`, 2026-11-28; the rules and their sources are in mismatchedBindingSites.ts). It is for the
+// prediction of side products and ADDS to the result (`mismatchSites`, `mismatchAmplicons`): `sites`, `amplicons` and the counts per primer stay what the exact search gives, bit for
+// bit, with or without it. `findBindingSites` below is the exact search and is not changed (Custom cloning's product simulation reads it).
+//
 // Pure + deterministic (no React/store) so it is unit-testable against the ground-truth numbers.
 
 export interface PcrPrimer {
   name: string
   /** 5'->3' sequence. */
   sequence: string
+}
+
+/** A base of a primer that does not pair at a site: where it lies, and which base faces which. */
+export interface Mismatch {
+  /** 1 = the 3'-terminal base of the primer, 2 = the one before it, and so on. */
+  fromEnd: number
+  /** The primer's base, and the base of the template strand it faces (a template base that is no A, C, G or T stays as written). */
+  primerBase: string
+  templateBase: string
 }
 
 export interface BindingSite {
@@ -36,6 +49,8 @@ export interface BindingSite {
   strand: 1 | -1
   /** Full primer length (the whole oligo is incorporated into the product). */
   primerLen: number
+  /** Only on a site found with mismatches (`mismatchedBindingSites.ts`), nearest the 3' end first. An exact site has none: the property is absent. */
+  mismatches?: Mismatch[]
 }
 
 export interface Amplicon {
@@ -53,6 +68,8 @@ export interface Amplicon {
 interface PcrOptions {
   /** Exact 3'-terminal match length. Default 12; expose 10-15. */
   k?: number
+  /** The most mismatches a binding site may have besides the exact ones: 0 (the default) searches exact sites only, as before; at most `MAX_MISMATCHES` (5, the Primer-BLAST default). */
+  maxMismatches?: number
 }
 
 /**
@@ -82,6 +99,17 @@ export interface PcrResult {
   degeneratePrimers: string[]
   /** Primers shorter than the floor of the exact 3' match (`MATCH_K_MIN`, or `k` when that is smaller): not placed, and named here like the degenerate ones. */
   shortPrimers: string[]
+  /** The most mismatches a site was searched with (0 = the search for sites with mismatches was not made). */
+  maxMismatches: number
+  /** The binding sites WITH mismatches (each carries `mismatches`), by 3' position, then strand. None of them is in `sites`: that holds the exact ones, as always. */
+  mismatchSites: BindingSite[]
+  /** Every product of a forward and a reverse site of which at least one has mismatches, by length ascending. None of them is in `amplicons`. */
+  mismatchAmplicons: Amplicon[]
+  /** Primers with more than `MAX_MISMATCH_SITES` sites with mismatches, or whose sites would take the reaction over `MAX_MISMATCH_SITES_TOTAL`: none of their sites with mismatches is listed or paired
+   *  (the exact sites are, as always). Named with the number of sites they have. */
+  mismatchSitesNotListed: { primer: string; sites: number }[]
+  /** The number of pairs of sites (a forward and a reverse one, at least one with mismatches) when it is above `MAX_MISMATCH_PAIRS`: no product with mismatches is listed then (the sites are). 0 = they are listed. */
+  mismatchPairsNotListed: number
 }
 
 // Base cleaning + reverse complement come from the shared layer (src/util/dna.ts). This file used
@@ -92,6 +120,7 @@ export interface PcrResult {
 // used here, so that rejection is the intended final behaviour, not a missing feature.
 import { cleanBases, indicesOf, isPureAcgt, revComp } from '../../util/dna'
 import { mod } from '../../util/circular'
+import { MAX_MISMATCH_PAIRS, MAX_MISMATCH_SITES, MAX_MISMATCH_SITES_TOTAL, clampMismatches, prepareTemplate, scanMismatchedSites, type PreparedTemplate } from './mismatchedBindingSites'
 
 /**
  * The primers with names that tell them apart. A PCR result is keyed by NAME (a row of the binding-site table, the pair a product is labelled with), so two
@@ -223,13 +252,17 @@ export function inSilicoPcr(
   const seq = cleanBases(template)
   const N = seq.length
   const k = Math.max(1, opts.k ?? 12)
+  const maxMismatches = clampMismatches(opts.maxMismatches)
 
   const sites: BindingSite[] = []
+  const mismatchSites: BindingSite[] = []
+  const mismatchSitesNotListed: { primer: string; sites: number }[] = []
   const siteCountByPrimer: Record<string, number> = {}
   const degeneratePrimers: string[] = []
   const shortPrimers: string[] = []
   const floor = primerFloor(k)
   const basesOf = new Map<string, string>() // name -> cleaned 5'->3' sequence of every primer that was searched (the names are unique here)
+  let prepared: PreparedTemplate | null = null // the template as codes, made once for the primers of the reaction, and only if sites with mismatches are searched
   for (const p of uniquePrimerNames(primers)) {
     const clean = cleanBases(p.sequence)
     if (!isPureAcgt(clean)) {
@@ -244,29 +277,67 @@ export function inSilicoPcr(
     siteCountByPrimer[p.name] = s.length
     basesOf.set(p.name, clean)
     sites.push(...s)
+    if (maxMismatches > 0) {
+      prepared ??= prepareTemplate(seq, circular, k + maxMismatches - 1)
+      const found = scanMismatchedSites(prepared, p.name, clean, k, maxMismatches, MAX_MISMATCH_SITES)
+      // all or none of a primer's sites: a primer over the limit, or one that would take the reaction over its total, is named instead
+      if (found.total > MAX_MISMATCH_SITES || mismatchSites.length + found.sites.length > MAX_MISMATCH_SITES_TOTAL) mismatchSitesNotListed.push({ primer: p.name, sites: found.total })
+      else mismatchSites.push(...found.sites)
+    }
+  }
+
+  /** The products of a forward site and a reverse site: the one downstream of the forward site (on a line only where the reverse site lies downstream of it) and the one of 3' ends that crossed. */
+  const productsOf = (f: BindingSite, r: BindingSite): { length: number; crossed: boolean }[] => {
+    const products: { length: number; crossed: boolean }[] = []
+    const downstream = ampliconLength(f.pos3, r.pos3, f.primerLen, r.primerLen, N, circular)
+    if (downstream !== null) products.push({ length: downstream, crossed: false })
+    const union = crossedAmpliconLength(f.pos3, r.pos3, basesOf.get(f.primer)!, basesOf.get(r.primer)!, k, N, circular)
+    if (union !== null) products.push({ length: union, crossed: true })
+    return products
+  }
+  const pair = (f: BindingSite, r: BindingSite, into: Amplicon[]) => {
+    for (const { length, crossed } of productsOf(f, r)) into.push({ fwdPrimer: f.primer, revPrimer: r.primer, fwdSite: f, revSite: r, length, crossed })
   }
 
   const fwd = sites.filter((s) => s.strand === 1)
   const rev = sites.filter((s) => s.strand === -1)
   const amplicons: Amplicon[] = []
-  for (const f of fwd) {
-    for (const r of rev) {
-      const products: { length: number; crossed: boolean }[] = []
-      const downstream = ampliconLength(f.pos3, r.pos3, f.primerLen, r.primerLen, N, circular)
-      if (downstream !== null) products.push({ length: downstream, crossed: false }) // linear: the reverse site has to lie downstream of the forward one
-      const union = crossedAmpliconLength(f.pos3, r.pos3, basesOf.get(f.primer)!, basesOf.get(r.primer)!, k, N, circular)
-      if (union !== null) products.push({ length: union, crossed: true })
-      for (const { length, crossed } of products) {
-        amplicons.push({ fwdPrimer: f.primer, revPrimer: r.primer, fwdSite: f, revSite: r, length, crossed })
-      }
+  for (const f of fwd) for (const r of rev) pair(f, r, amplicons)
+  amplicons.sort((x, y) => x.length - y.length)
+
+  // The products with a site that has mismatches: every pair of a forward and a reverse site (exact or not) of which one is not exact. The exact pairs are `amplicons`, above.
+  const mismatchAmplicons: Amplicon[] = []
+  let mismatchPairsNotListed = 0
+  if (mismatchSites.length > 0) {
+    const fwdAll = [...fwd, ...mismatchSites.filter((s) => s.strand === 1)]
+    const revAll = [...rev, ...mismatchSites.filter((s) => s.strand === -1)]
+    const pairs = fwdAll.length * revAll.length - fwd.length * rev.length
+    if (pairs > MAX_MISMATCH_PAIRS) mismatchPairsNotListed = pairs
+    else {
+      for (const f of fwdAll) for (const r of revAll) if (f.mismatches || r.mismatches) pair(f, r, mismatchAmplicons)
+      mismatchAmplicons.sort((x, y) => x.length - y.length)
     }
   }
-  amplicons.sort((x, y) => x.length - y.length)
 
   const multiSitePrimers = Object.entries(siteCountByPrimer)
     .filter(([, n]) => n > 1)
     .map(([name]) => name)
     .sort()
 
-  return { k, circular, templateLen: N, sites, siteCountByPrimer, multiSitePrimers, amplicons, degeneratePrimers, shortPrimers }
+  return {
+    k,
+    circular,
+    templateLen: N,
+    sites,
+    siteCountByPrimer,
+    multiSitePrimers,
+    amplicons,
+    degeneratePrimers,
+    shortPrimers,
+    maxMismatches,
+    mismatchSites,
+    mismatchAmplicons,
+    mismatchSitesNotListed,
+    mismatchPairsNotListed,
+  }
 }

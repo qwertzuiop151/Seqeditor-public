@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useUniverseCutsitesReady } from '../../enzymes/universeCutsites'
 import CutsitesPending from '../../enzymes/CutsitesPending'
-import { cutPositionsByEnzyme, type DigestCombo, type DigestOptions, type DigestResult } from './digestModel'
+import { cutPositionsByEnzyme, digestSettingsConflicts, isDefaultDigestOptions, type DigestCombo, type DigestOptions, type DigestResult } from './digestModel'
 import type { DigestJob } from './digestJob'
 import { useDigestJob } from './useDigestJob'
 import { fastDigestEnzymeDefs } from './fastDigestSet'
@@ -15,7 +15,8 @@ import { bandsLargestFirst } from './gelModel'
 import { MethylationBadges } from '../../enzymes/MethylationBadge'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
 import { keyActivate } from '../../util/keyActivate'
-import { toolBody, toolTable, toolTh, toolTd } from '../toolWindowStyles'
+import { CHROME_BG } from '../../ui/chromeColors'
+import { TOOL_BODY_PADDING, toolBody, toolStickyBar, toolTable, toolTh, toolTd } from '../toolWindowStyles'
 
 /** The plan for one construct, or null while its cut sites are still being read in the background
  *  (issue #150: the window is up with its settings and a spinner instead of freezing on a genome),
@@ -37,10 +38,16 @@ export function useOptimalDigestPlan(sequence: string, circular: boolean, opts: 
 export default function OptimalDigestBody({
   planned,
   onOpenInManual,
+  opts,
+  onRestoreDefaults,
 }: {
   planned: DigestResult | null
   /** Offered on a row shown alone: take its enzymes into a digest that can be changed by hand. */
   onOpenInManual?: (enzymes: string[]) => void
+  /** The settings the plan was made with, to name the one that excludes every digest (UI prototype F8). */
+  opts?: DigestOptions
+  /** Put the settings back to the defaults; offered when no digest meets the settings and they differ from the defaults. */
+  onRestoreDefaults?: () => void
 }) {
   // Which combination the gel shows: null = all of them (the default — the whole shortlist side by
   // side is what makes it a shortlist), a number = that one alone. Issue #98: with ten lanes the
@@ -52,7 +59,24 @@ export default function OptimalDigestBody({
 
   if (!planned) return <CutsitesPending />
   const result = planned
-  if (result.combos.length === 0) return <div style={{ opacity: 0.6, padding: 16 }}>No digest meets these settings.</div>
+  if (result.combos.length === 0) {
+    // F8 / R61: the zero result names what excludes every digest and offers the way back, as the next step (blue).
+    const conflicts = opts ? digestSettingsConflicts(opts) : []
+    const canRestore = !!onRestoreDefaults && !!opts && !isDefaultDigestOptions(opts)
+    return (
+      <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+        <div style={{ fontSize: 13 }}>No digest meets these settings.</div>
+        {conflicts.map((c) => (
+          <div key={c} style={{ fontSize: 13, color: '#e4a15c' }}>{c}</div>
+        ))}
+        {canRestore && (
+          <button type="button" className="bp3-button bp3-intent-primary bp3-icon-reset" onClick={onRestoreDefaults}>
+            Restore defaults
+          </button>
+        )}
+      </div>
+    )
+  }
   const selIdx = sel !== null && sel < result.combos.length ? sel : null
 
   // The lane label carries the KIT NUMBER, because that label is what you read while picking the
@@ -135,5 +159,5 @@ const body = toolBody
 const table = toolTable
 const th = toolTh
 const td = toolTd
-// The line above the gel: what it is showing, and the way back to all of it (issue #98).
-const gelHead: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, marginBottom: -4 }
+// The line above the gel: what it is showing, and the way back to all of it (issue #98). It stays in view while the table of digests scrolls under it (30.11.2026).
+const gelHead: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, marginBottom: -4, ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING) }

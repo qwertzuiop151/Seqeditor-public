@@ -169,7 +169,9 @@ type DirPicker = (opts?: { mode?: 'read' | 'readwrite'; id?: string }) => Promis
 // electron/preload.cjs ONLY in the packaged/Electron app; absent in the web build.
 interface NativeBridge {
   pickFolder(): Promise<string | null>
-  listFolder(dir: string, exts: readonly string[]): Promise<FolderScan>
+  listFolder(dir: string, exts: readonly string[], scanId?: string): Promise<FolderScan>
+  /** The progress of a walk started with a scan id (UI prototype c); returns the unsubscribe. Absent in builds before it. */
+  onListProgress?(cb: (scanId: string, p: { found: number; dirs: number; files: string[] }) => void): () => void
   readFile(dir: string, name: string): Promise<{ name: string; data: ArrayBuffer; path?: string }>
 }
 
@@ -194,6 +196,12 @@ function isNative(ref: QuickOpenFolder): ref is NativeDirRef {
 }
 function folderDisplayName(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p
+}
+
+/** The folder ref of an absolute path (Electron): what the folder dialog returns, and what "Add <folder> as plasmid folder" adds without a dialog
+ *  (UI prototype e). One definition for both. */
+export function nativeFolderRef(p: string): NativeDirRef {
+  return { kind: 'directory', name: folderDisplayName(p), __nativePath: p }
 }
 
 /** A chosen folder — either an FS Access dir handle (web) or a native path ref (Electron). */
@@ -250,7 +258,7 @@ export async function pickPlasmidFolder(storeKey: string = FOLDERS_KEY): Promise
       return null
     }
     watch.picked(1, 'folder')
-    return { kind: 'directory', name: folderDisplayName(p), __nativePath: p }
+    return nativeFolderRef(p)
   }
   const picker = (window as unknown as { showDirectoryPicker?: DirPicker }).showDirectoryPicker
   if (!picker) {
@@ -340,6 +348,28 @@ export interface FolderScan {
   reason: ScanStopReason | null
 }
 
+/**
+ * Progress of a walk that is still running (UI prototype c, 28.11.2026: the user saw nothing happen while a folder was read). `found` = sequence
+ * files so far over all folders of the walk; `files` = the ones found since the last report, so a caller can already offer them.
+ */
+export interface FolderScanProgress {
+  found: number
+  files: QuickOpenFile[]
+}
+
+/** The one wording of a running folder walk (the start screen's chip and field, Search library, the Digest picker; a project rule). */
+export function folderScanProgressText(found: number): string {
+  return `Indexing folder: ${found.toLocaleString('en-US')} sequence file${found === 1 ? '' : 's'} found`
+}
+/** The one wording of the reading of the listed files (Search library builds its index from their contents after the walk). */
+export function folderReadProgressText(done: number, total: number): string {
+  return `Reading sequence files: ${done.toLocaleString('en-US')} of ${total.toLocaleString('en-US')}`
+}
+/** The one wording of a finished walk's count. */
+export function folderScanDoneText(count: number): string {
+  return `${count.toLocaleString('en-US')} sequence file${count === 1 ? '' : 's'}`
+}
+
 /** Multi-folder walk: files tagged with their folder, plus which folders came back incomplete. */
 export interface FolderFilesScan {
   files: QuickOpenFile[]
@@ -417,13 +447,23 @@ function isSkippableEntry(name: string, isDir: boolean): boolean {
  *  share is indistinguishable from an empty folder unless the caller is told. */
 export async function listFolderFiles(
   handle: QuickOpenFolder,
-  opts?: { exts?: readonly string[] },
+  opts?: { exts?: readonly string[]; onProgress?: (p: { found: number; files: string[] }) => void },
 ): Promise<FolderScan> {
   // `exts` lets the same walk collect other file kinds (oligo tables, 2026-10-11).
   const exts = opts?.exts ?? QUICKOPEN_EXTS
   if (isNative(handle)) {
-    const res = await nativeBridge()?.listFolder(handle.__nativePath, exts)
-    return res ?? { files: [], truncated: false, reason: null }
+    const nb = nativeBridge()
+    // UI prototype c: with a listener, the walk reports its progress under its own id (several walks can overlap).
+    const onProgress = opts?.onProgress
+    const scanId = onProgress && nb?.onListProgress ? `scan-${Date.now()}-${Math.random().toString(36).slice(2)}` : undefined
+    const off = scanId && onProgress ? nb!.onListProgress!((id, p) => { if (id === scanId) onProgress({ found: p.found, files: p.files }) }) : undefined
+    try {
+      // a plain walk keeps the two-argument call; only a walk with a listener carries its scan id
+      const res = scanId ? await nb?.listFolder(handle.__nativePath, exts, scanId) : await nb?.listFolder(handle.__nativePath, exts)
+      return res ?? { files: [], truncated: false, reason: null }
+    } finally {
+      off?.()
+    }
   }
   const limits = WEB_LIMITS
   const isSeqFile = (name: string) => { const l = name.toLowerCase(); return exts.some((e) => l.endsWith(e)) }
@@ -446,7 +486,12 @@ export async function listFolderFiles(
       if (capHit()) return
       if (isSkippableEntry(entry.name, entry.kind === 'directory')) continue
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name
-      if (entry.kind === 'file') { if (isSeqFile(entry.name)) out.push(rel) }
+      if (entry.kind === 'file') {
+        if (isSeqFile(entry.name)) {
+          out.push(rel)
+          if (opts?.onProgress && out.length % 100 === 0) opts.onProgress({ found: out.length, files: out.slice(-100) })
+        }
+      }
       else if (entry.kind === 'directory') await walk(entry, rel, depth + 1)
     }
   }
@@ -482,20 +527,36 @@ export async function readFolderFile(handle: QuickOpenFolder, relPath: string): 
  *
  *  ONE WALK AT A TIME PER FOLDER LIST (29.11.2026): a second call for the same folders in the same order while a walk of them runs gets that walk. The library
  *  index, read at the start of the app, walked the folders beside Quick-open's own walk at start; on a whole drive (1.1 million entries) Quick-open then had
- *  its list after 7.7 to 8.3 s instead of 4.2 s. The walk that is joined began at most one walk earlier. The result is shared: no caller changes it. */
-const walksUnderWay = new Map<string, Promise<FolderFilesScan>>()
-export function listAllFolderFiles(folders: QuickOpenFolder[]): Promise<FolderFilesScan> {
+ *  its list after 7.7 to 8.3 s instead of 4.2 s. The walk that is joined began at most one walk earlier. The result is shared: no caller changes it.
+ *  `onProgress` (how far the walk is): every caller gets the events of the walk it takes part in; a caller that joins a walk under way is told at once how far it is. */
+interface WalkUnderWay {
+  promise: Promise<FolderFilesScan>
+  listeners: Set<(p: FolderScanProgress) => void>
+  last: FolderScanProgress | null
+}
+const walksUnderWay = new Map<string, WalkUnderWay>()
+export function listAllFolderFiles(folders: QuickOpenFolder[], onProgress?: (p: FolderScanProgress) => void): Promise<FolderFilesScan> {
   const key = quickOpenFolderListKey(folders)
   const running = walksUnderWay.get(key)
-  if (running) return running
-  const walk = walkAllFolders(folders).finally(() => {
-    if (walksUnderWay.get(key) === walk) walksUnderWay.delete(key)
+  if (running) {
+    if (onProgress) {
+      running.listeners.add(onProgress)
+      if (running.last) onProgress(running.last)
+    }
+    return running.promise
+  }
+  const entry: WalkUnderWay = { promise: null as unknown as Promise<FolderFilesScan>, listeners: new Set(onProgress ? [onProgress] : []), last: null }
+  entry.promise = walkAllFolders(folders, (p) => {
+    entry.last = p
+    for (const listener of [...entry.listeners]) listener(p)
+  }).finally(() => {
+    if (walksUnderWay.get(key) === entry) walksUnderWay.delete(key)
   })
-  walksUnderWay.set(key, walk)
-  return walk
+  walksUnderWay.set(key, entry)
+  return entry.promise
 }
 
-async function walkAllFolders(folders: QuickOpenFolder[]): Promise<FolderFilesScan> {
+async function walkAllFolders(folders: QuickOpenFolder[], onProgress?: (p: FolderScanProgress) => void): Promise<FolderFilesScan> {
   const out: QuickOpenFile[] = []
   const truncatedFolders: string[] = []
   const unreadableFolders: string[] = []
@@ -505,7 +566,8 @@ async function walkAllFolders(folders: QuickOpenFolder[]): Promise<FolderFilesSc
     const f = folders[folderIdx]
     let scan: FolderScan = { files: [], truncated: false, reason: null }
     try {
-      scan = await listFolderFiles(f)
+      const before = out.length
+      scan = await listFolderFiles(f, onProgress ? { onProgress: (p) => onProgress({ found: before + p.found, files: p.files.map((rel) => ({ folderIdx, folderName: f.name, rel })) }) } : undefined)
     } catch {
       scan = { files: [], truncated: true, reason: 'unreadable' }
     }

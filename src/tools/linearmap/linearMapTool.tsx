@@ -12,7 +12,9 @@ const LinearMapView = lazy(() => import('./LinearMapView'))
 
 export const linearMapTool: ToolDef = {
   id: 'linear-map',
-  label: 'Linear map',
+  // N4 NAMING PROPOSAL (UI prototype 28.11.2026, his decision): the module shared its name with the editor tab "Linear Map" while it
+  // makes the PowerPoint slide; named after its result. Revert to 'Linear map' if he keeps the old name.
+  label: 'Slide map (PowerPoint)',
   resultKind: 'linear-map',
   needs: { target: 'a construct or a selected region', gate: 'construct' },
   appliesTo: (docKind) => docKind === 'sequence',
@@ -22,7 +24,7 @@ export const linearMapTool: ToolDef = {
     const header = sd as { circular?: boolean; definition?: string; description?: string; extraLines?: string[]; name?: string; originalLocations?: Record<string, string[]> } | null | undefined
     const input = mapInputFromSequenceData((sd ?? { sequence: ctx.sequence }) as Parameters<typeof mapInputFromSequenceData>[0])
     if (!input.length) {
-      window.toastr?.warning('The construct contains no sequence.', 'Linear map')
+      window.toastr?.warning('The construct contains no sequence.', 'Slide map')
       return null
     }
     // with a selection the window holds ONLY the selection (2026-11-19: only the selection is shown, logically);
@@ -44,7 +46,7 @@ export const linearMapTool: ToolDef = {
         originalLocations: header?.originalLocations,
       },
     }
-    return { title: `Linear map: ${ctx.docTitle}`, payload }
+    return { title: `Slide map: ${ctx.docTitle}`, payload }
   },
   renderResult: (payload) => (
     <Suspense fallback={null}>

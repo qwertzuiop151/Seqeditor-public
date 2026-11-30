@@ -3,6 +3,7 @@
 import { cleanBases, isPureAcgt } from '../../util/dna'
 import type { PreparedParts } from './planTubes'
 import { plainTpl, tplSlice, type Tpl } from './primerDesign'
+import { carriedLabel } from './carryParts'
 import type { CloningPart, PartSpan, PlanFailure } from './cloningTypes'
 
 export function prepareParts(input: CloningPart[]): PreparedParts | PlanFailure {
@@ -22,7 +23,8 @@ export function prepareParts(input: CloningPart[]): PreparedParts | PlanFailure 
     const left = carriedLeft.map((c) => c.sequence).join('')
     const right = carriedRight.map((c) => c.sequence).join('')
     let template: PreparedParts['parts'][number]['template']
-    if (p.template) {
+    // a part that is made from oligos has no template of its own: its PCR (overlap extension) runs on the part as the tiles assemble it, and a duplex has no PCR
+    if (p.template && !p.madeBy) {
       // A base other than A, C, G and T somewhere in the template (an N, an IUPAC code) is no reason to refuse it: every primer is matched with exact
       // bases, so such a base matches none and the rest of the template is still read in full. Only the part itself must be unambiguous (checked above).
       const ts = cleanBases(p.template.sequence)
@@ -38,20 +40,22 @@ export function prepareParts(input: CloningPart[]): PreparedParts | PlanFailure 
     const plainReverse = p.plainReverse && !right ? cleanBases(p.plainReverse) : undefined
     if ([fixedForward, fixedReverse, plainForward, plainReverse].some((o) => o && !isPureAcgt(o))) return { failed: true, reason: `an oligo given for ${p.name} contains bases other than A, C, G and T`, details: [] }
     const full = left + seq + right
-    const name = carriedLeft.length || carriedRight.length ? [...carriedLeft, { name: p.name }, ...carriedRight].map((c) => c.name).join(' + ') : p.name
+    const name = carriedLeft.length || carriedRight.length ? [...carriedLeft.map(carriedLabel), p.name, ...carriedRight.map(carriedLabel)].join(' + ') : p.name
     const members: NonNullable<PartSpan['members']> = []
     let cursor = at
+    // a piece of a part carried half on each neighbour says where it starts in its part and how long the part is (PartSpan.members)
+    const carriedMember = (c: (typeof carriedLeft)[number]): NonNullable<PartSpan['members']>[number] => ({ id: c.id, name: c.name, start: cursor, length: c.sequence.length, carried: true, ...(c.piece ? { from: c.piece.from, whole: c.piece.whole } : {}) })
     for (const c of carriedLeft) {
-      members.push({ id: c.id, name: c.name, start: cursor, length: c.sequence.length, carried: true })
+      members.push(carriedMember(c))
       cursor += c.sequence.length
     }
     members.push({ id: p.id, name: p.name, start: cursor, length: seq.length, carried: false })
     cursor += seq.length
     for (const c of carriedRight) {
-      members.push({ id: c.id, name: c.name, start: cursor, length: c.sequence.length, carried: true })
+      members.push(carriedMember(c))
       cursor += c.sequence.length
     }
-    parts.push({ id: p.id, name, sequence: full, lo: left.length, hi: left.length + seq.length, template, fixedForward, fixedReverse, fixedForwardName: p.fixedForwardName, fixedReverseName: p.fixedReverseName, plainForward, plainReverse, plainForwardName: p.plainForwardName, plainReverseName: p.plainReverseName })
+    parts.push({ id: p.id, name, sequence: full, lo: left.length, hi: left.length + seq.length, template, madeBy: p.madeBy, fixedForward, fixedReverse, fixedForwardName: p.fixedForwardName, fixedReverseName: p.fixedReverseName, plainForward, plainReverse, plainForwardName: p.plainForwardName, plainReverseName: p.plainReverseName })
     spans.push({ index: i, id: p.id, name, start: at, length: full.length, members })
     at += full.length
   }

@@ -3,15 +3,16 @@
 //: pick the folder once (persisted handle), type a name, pick a match — but
 // instead of OPENING a window it PARSES the file off-screen and hands the plasmid to onAdd.
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
-import { readFolderFile, matchFolderFiles, leaf, type QuickOpenFile } from '../../io/quickOpen'
+import { folderScanProgressText, readFolderFile, matchFolderFiles, leaf, type QuickOpenFile } from '../../io/quickOpen'
 import { folderKey } from '../../io/useFolderSet'
 import { useOutsideClose } from '../../workspace/useOutsideClose'
-import { ScanNotice } from '../../workspace/FolderBar'
+import { FolderScanStatus, ScanNotice } from '../../workspace/FolderBar'
 import { useQuickOpenApi } from '../../workspace/QuickOpen'
 import { parseSequenceFile } from '../../io/openFile'
 import type { PlasmidInput } from './comparator'
 import { fileErrorText } from '../../io/fileErrorText'
 import { idOfFile } from '../../search/librarySearch'
+import DataLinkButton from '../../ui/DataLinkButton'
 
 export default function FolderPlasmidSearch({ onAdd }: { onAdd: (p: PlasmidInput) => void }) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -92,7 +93,7 @@ export default function FolderPlasmidSearch({ onAdd }: { onAdd: (p: PlasmidInput
         <input
           className="bp3-input bp3-small"
           style={inputStyle}
-          placeholder={ready ? 'Add plasmid from folder…' : 'Choose folder →'}
+          placeholder={qo.scanning ? folderScanProgressText(qo.scanning.found) : ready ? 'Add plasmid from folder…' : 'Choose folder →'}
           value={query}
           title={folderTitle}
           onChange={(e) => { setQuery(e.target.value); setHighlight(0); setShowList(true) }}
@@ -100,13 +101,10 @@ export default function FolderPlasmidSearch({ onAdd }: { onAdd: (p: PlasmidInput
           onClick={() => { if (!ready) void chooseOrGrant() }}
           onKeyDown={onKeyDown}
         />
-        <button
-          type="button"
-          className="bp3-button bp3-minimal bp3-small bp3-icon-folder-shared-open"
-          title={folderTitle}
-          aria-label={folderTitle}
-          onClick={() => void changeFolder()}
-        />
+        {/* G1: a folder of the user's comes in here: the one data-link look (it was an unlabelled folder icon). */}
+        <DataLinkButton what="folder" size="small" linked={folders.length > 0} title={folderTitle} onClick={() => void changeFolder()} />
+        {/* UI prototype c: the folder read is visible here too, where "Add folder…" was pressed. */}
+        <FolderScanStatus scanning={qo.scanning} count={null} />
       </div>
       {showList && ready && (
         <div className="app-view-menu bp3-dark" role="listbox" style={dropdownStyle}>

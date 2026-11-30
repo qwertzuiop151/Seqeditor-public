@@ -27,7 +27,7 @@ const LIMITS = { entries: 500000, depth: 32, dirs: 2000000, ms: 600000 }
 // Default sequence extensions — mirrors SEQUENCE_EXTS in src/io/fileTypes.ts MINUS `.txt`
 // (too generic for a recursive scan). The renderer passes the authoritative QUICKOPEN_EXTS
 // through IPC; this is only the standalone/test fallback.
-const DEFAULT_EXTS = ['.gb', '.gbk', '.genbank', '.fasta', '.fa', '.fastq', '.fq', '.dna', '.sbd', '.seq', '.ab1', '.seqdesign', '.seqaln']
+const DEFAULT_EXTS = ['.gb', '.gbk', '.genbank', '.fasta', '.fa', '.fastq', '.fq', '.dna', '.sbd', '.seq', '.ab1', '.seqdesign', '.seqaln', '.seqcloning', '.seqgoldengate']
 
 // Directory/file names we never surface or descend into. Dotfiles, tool dot-folders and any
 // `$`-prefixed name (covers `$RECYCLE.BIN` and its `$I…`/`$R…` metadata blobs, which even
@@ -64,7 +64,12 @@ function isSkippableEntry(name, isDir) {
 // were missed; `reason` names the cap that stopped the walk, so the UI can say something the
 // user can act on ("the scan timed out") rather than a generic "incomplete"; `unreadable` when
 // `dir` itself could not be listed.
-async function listFolder(dir, exts) {
+//
+// PROGRESS (UI prototype c, 28.11.2026; the user: "Scanvorgang ist nicht visible beim Adden eines Plasmidordners, User denkt es passiert
+// nichts"): `onProgress`, when given, is called at most every PROGRESS_MS with the count so far and the files found since the last call
+// ({ found, dirs, files }), so the window can say that it is reading and already find what was read. The result is the same either way.
+const PROGRESS_MS = 250
+async function listFolder(dir, exts, onProgress) {
   const limits = LIMITS
   const allow = (Array.isArray(exts) && exts.length ? exts : DEFAULT_EXTS).map((e) => e.toLowerCase())
   const isSeqFile = (name) => { const l = name.toLowerCase(); return allow.some((e) => l.endsWith(e)) }
@@ -87,6 +92,15 @@ async function listFolder(dir, exts) {
   const slot = () => (active < CONCURRENCY ? (active++, Promise.resolve()) : new Promise((r) => queue.push(r)))
   const release = () => { const next = queue.shift(); if (next) next(); else active-- }
   let found = 0
+  let fresh = []
+  let lastEmit = Date.now()
+  const maybeEmit = () => {
+    if (!onProgress || Date.now() - lastEmit < PROGRESS_MS) return
+    lastEmit = Date.now()
+    const files = fresh
+    fresh = []
+    try { onProgress({ found, dirs, files }) } catch { /* a progress listener never stops the walk */ }
+  }
   async function walk(abs, rel, depth) {
     // node = array of (file path | child node promise), in entry order
     if (depth > limits.depth) { stop('depth'); return [] }
@@ -109,9 +123,10 @@ async function listFolder(dir, exts) {
       if (capHit()) break
       if (isSkippableEntry(e.name, e.isDirectory())) continue
       const childRel = rel ? `${rel}/${e.name}` : e.name
-      if (e.isFile()) { if (isSeqFile(e.name)) { node.push(childRel); found++ } }
+      if (e.isFile()) { if (isSeqFile(e.name)) { node.push(childRel); found++; if (onProgress) fresh.push(childRel) } }
       else if (e.isDirectory()) node.push(walk(path.join(abs, e.name), childRel, depth + 1))
     }
+    maybeEmit()
     return Promise.all(node)
   }
   function capHit() {

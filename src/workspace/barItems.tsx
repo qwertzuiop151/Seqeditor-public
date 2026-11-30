@@ -20,6 +20,8 @@ import { TOOL_REGISTRY, toolsForDoc } from '../tools/registry'
 import { moduleUnavailableReason, type ModuleNeeds } from '../tools/moduleNeeds'
 import type { ToolDef } from '../tools/toolTypes'
 import { OPEN_ENZYMES_HERE_EVENT } from '../enzymes/enzymeEvents'
+import { OPEN_FIND_EVENT } from '../editor/toolbar'
+import { OPEN_DISPLAY_OPTIONS_EVENT } from './topBarEvents'
 import { moduleInfoOf, type ModuleInfo } from './moduleCatalog'
 
 /** The modules that assemble plasmids; they carry the plasmid icon (`app-icon-plasmid`, issue #183). */
@@ -29,6 +31,14 @@ export interface BarItemCtx {
   focusedId: string | null
   focusedKind: string | null
   focusedTitle: string
+  /** The construct a module of the bar acts on: the front window when it is one, else the construct the front module window was
+   *  started on, else the construct used last (constructForModules.ts, UI prototype N1). Null = no construct is open. */
+  constructId: string | null
+  /** Run an action that needs the construct window in front (a dialog or popup of that window): brings `constructId` to the front
+   *  first when another window is in front (UI prototype N1). */
+  withConstruct: (fn: () => void) => void
+  /** Ask for a construct: the Quick-open field of the bar takes the caret, or the file picker opens (UI prototype N6). */
+  openConstruct: () => void
   runTool: (t: ToolDef) => void
   openEnzymes: () => void
   openAnnotatePrimers: () => void
@@ -132,11 +142,44 @@ export function buildBarItems(): BarItem[] {
     launcher(
       'enzymes',
       'Enzymes',
-      'bp3-icon-lab-test',
+      'bp3-icon-cut',
       'Select the enzymes whose cut sites are shown',
       { target: 'the cut sites drawn on the maps', gate: 'construct' },
       (c) => c.openEnzymes(),
       ['restriction', 'cut sites', 'recognition site', 'isoschizomer', 'methylation'],
+    ),
+    // UI prototype F1 (28.11.2026): Find was reachable only by Ctrl+F, and the Tools menu group "Find" listed BLAST,
+    // Enzymes cutting here and Search library but not Find itself. The focused DocPane owns the popup, so this rings
+    // the same bell as the window's own Find button and Ctrl+F (OPEN_FIND_EVENT).
+    launcher(
+      'find',
+      'Find in construct',
+      'bp3-icon-search',
+      'Find a sequence, a feature name or a note in the active construct (Ctrl+F)',
+      { target: 'the active construct', gate: 'construct' },
+      (c) => c.withConstruct(() => window.dispatchEvent(new Event(OPEN_FIND_EVENT))),
+      ['search', 'motif', 'feature name', 'locate', 'Ctrl+F', 'where is'],
+    ),
+    // UI prototype N6 (28.11.2026): the module search knew only modules, so "translate", "ORF", "settings" or "open" found nothing.
+    // Two rows for what is not a module but is looked for in the same place; each opens the one existing way (the gear's panel, the
+    // Quick-open field), never a second one.
+    launcher(
+      'display-options',
+      'Display options',
+      'bp3-icon-cog',
+      'Show or hide annotation tracks, translations and ORFs, and set the letter size',
+      { target: 'the active construct', gate: 'construct' },
+      (c) => c.withConstruct(() => window.dispatchEvent(new Event(OPEN_DISPLAY_OPTIONS_EVENT))),
+      ['settings', 'view', 'translate', 'translation', 'reading frame', 'ORF', 'font size', 'letter size', 'tracks', 'show features', 'show primers', 'DNA colors'],
+    ),
+    launcher(
+      'open-construct',
+      'Open a construct',
+      'bp3-icon-document-open',
+      'Open a construct from the plasmid folder by name, or any sequence file',
+      { target: 'none', gate: 'none' },
+      (c) => c.openConstruct(),
+      ['open', 'file', 'plasmid', 'load', 'GenBank', '.sbd', 'quick open'],
     ),
     // issue #118 — a module, not just a right-click item. The focused DocPane owns the dialog and
     // the selection, so this only rings the bell; see OPEN_ENZYMES_HERE_EVENT.
@@ -156,7 +199,7 @@ export function buildBarItems(): BarItem[] {
       'Annotate primers from an oligo table (.xlsx, .csv)',
       { target: 'a construct or a selected region', gate: 'construct' },
       (c) => c.openAnnotatePrimers(),
-      ['oligo', 'oligo table', 'xlsx', 'label primers', 'binding', 'blast primers', 'where primers bind'],
+      ['oligo', 'oligo table', 'oligo list', 'excel', 'xlsx', 'csv', 'primer list', 'label primers', 'binding', 'blast primers', 'where primers bind'],
     ),
     // The Designer was reachable only from File ▸ New design and the start screen, so the module
     // search could not find it (UX review 09.10.2026, S4-12).
@@ -167,7 +210,8 @@ export function buildBarItems(): BarItem[] {
       'Sketch a construct as named blocks',
       { target: 'none', gate: 'none' },
       (c) => c.newDesign(),
-      ['design', 'blocks', 'sketch', 'plan', 'draft'],
+      // 'schematic', 'cassette', 'draw': the words the Designer review (29.11.2026, finding 8) searched for in vain
+      ['design', 'blocks', 'sketch', 'plan', 'draft', 'schematic', 'cassette', 'draw'],
     ),
   ]
 
@@ -217,7 +261,8 @@ export function itemUnavailableReason(item: BarItem, ctx: BarItemCtx): string | 
     return ctx.focusedId ? 'Select a region first' : 'Open a construct first'
   }
   return moduleUnavailableReason(item.needs.gate, {
-    hasConstruct: !!ctx.focusedId && ctx.focusedKind === 'sequence',
+    // N1: a construct is "there" when one is open for the module to act on, not only when it is the front window.
+    hasConstruct: !!ctx.constructId,
     hasSelection: !!ctx.hasSelection,
   })
 }

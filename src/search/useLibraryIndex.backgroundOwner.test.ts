@@ -68,7 +68,7 @@ const names = (n: number, prefix: string) => Array.from({ length: n }, (_, i) =>
 const { useLibraryIndex } = libraryIndex
 // The owner and the start at app start were added on 29.11.2026. Reached by name, so that this file run against the code before (the project rules, the gate run
 // against the old code) fails on what it checks rather than on an import: there, nothing starts, and the owner is one that never holds an index.
-const NOTHING_HELD: LibraryIndexOwner = { getState: () => ({ key: '', index: null, completeIndex: null, scanning: null, scan: null }), subscribe: () => () => undefined, show: async () => undefined, rescan: async () => null }
+const NOTHING_HELD: LibraryIndexOwner = { getState: () => ({ key: '', index: null, completeIndex: null, scanning: null, walking: null, scan: null }), subscribe: () => () => undefined, show: async () => undefined, rescan: async () => null }
 const since = libraryIndex as Partial<typeof libraryIndex>
 const libraryIndexOwner = (storeKey?: string): LibraryIndexOwner => since.libraryIndexOwner?.(storeKey) ?? NOTHING_HELD
 const startLibraryIndexInBackground = (): (() => void) => since.startLibraryIndexInBackground?.() ?? (() => undefined)

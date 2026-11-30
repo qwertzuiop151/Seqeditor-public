@@ -75,3 +75,38 @@ export const part = (name: string, len: number, seed: number, gc = 0.5): Cloning
 
 /** `part` for a test whose parts all have one length: `partsOfLength(600)('A', 1)` is `part('A', 600, 1)`. */
 export const partsOfLength = (len: number) => (name: string, seed: number): CloningPart => part(name, len, seed)
+
+/**
+ * Where an oligo lies on a ring by its 3' end: the longest stretch of its 3' end (a forward oligo as it is, a reverse one as its reverse complement) that the ring holds, as (start, length), or null where
+ * no stretch of `minimum` bases or more is on it. Written here with the map above, not with the code of the planners, for the tests of the rule that no two oligos point the same way over the same bases.
+ */
+export function oligoFootprint(oligo: string, direction: 'forward' | 'reverse', ring: string, minimum = 18): [number, number] | null {
+  const doubled = ring + ring
+  const top = direction === 'forward' ? oligo : rc(oligo)
+  for (let k = top.length; k >= minimum; k--) {
+    const at = doubled.indexOf(direction === 'forward' ? top.slice(top.length - k) : top.slice(0, k))
+    if (at >= 0 && at < ring.length) return [at, k]
+  }
+  return null
+}
+
+/**
+ * The pairs of oligos that point the same way over more than `tolerance` bases of the ring (a few bases may be shared by chance, or are the overhang window that a Type IIS junction reads in the primer that
+ * carries it and in the part that made it): each as the two names and the number of shared bases. The rule of the lab says there are none.
+ */
+export function sameWayOverlaps(oligos: readonly { name: string; sequence: string; direction: 'forward' | 'reverse'; existing?: boolean }[], ring: string, tolerance: number): { a: string; b: string; shared: number }[] {
+  const out: { a: string; b: string; shared: number }[] = []
+  const n = ring.length
+  for (const direction of ['forward', 'reverse'] as const) {
+    const group = oligos.filter((o) => o.direction === direction && !o.existing).map((o) => ({ o, at: oligoFootprint(o.sequence.toUpperCase(), direction, ring) }))
+    for (const [i, x] of group.entries()) {
+      for (const y of group.slice(i + 1)) {
+        if (!x.at || !y.at) continue
+        let shared = 0
+        for (const shift of [-n, 0, n]) shared = Math.max(shared, Math.min(x.at[0] + x.at[1], y.at[0] + y.at[1] + shift) - Math.max(x.at[0], y.at[0] + shift))
+        if (shared > tolerance) out.push({ a: x.o.name, b: y.o.name, shared })
+      }
+    }
+  }
+  return out
+}

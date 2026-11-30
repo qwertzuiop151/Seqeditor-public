@@ -3,8 +3,8 @@
 // they had already drifted (`.genbank`/`.seq` present in some, not others). Derive them all
 // from here so they can't diverge when a new format is added.
 //
-// Routing (unchanged, lives at the call sites): `.seqdesign` → the Designer (openDesignFile);
-// `.sbd` → client-side parseSbdBinary (openSbd); everything else → bio-parsers' anyToJson.
+// Routing (unchanged, lives at the call sites): `.seqdesign` → the Designer (openDesignFile); `.seqaln`, `.seqcloning` and `.seqgoldengate` → the window they were saved from
+// (workspace/toolDocuments.ts); `.sbd` → client-side parseSbdBinary (openSbd); everything else → bio-parsers' anyToJson.
 
 /** Sequence formats (open into a sequence window).
  *
@@ -27,8 +27,14 @@ const DESIGN_EXT = '.seqdesign'
 /** A saved alignment window (opens into an alignment window, align/alignSession.ts). */
 export const ALIGNMENT_EXT = '.seqaln'
 
+/** A saved Custom cloning window (opens into that window, tools/cloning/cloningDocument.ts). */
+export const CLONING_EXT = '.seqcloning'
+
+/** A saved Golden Gate window (opens into that window, tools/goldengate/goldenGateDocument.ts). */
+export const GOLDEN_GATE_EXT = '.seqgoldengate'
+
 /** Everything the app can open. */
-export const SUPPORTED_EXTS = [...SEQUENCE_EXTS, DESIGN_EXT, ALIGNMENT_EXT]
+export const SUPPORTED_EXTS = [...SEQUENCE_EXTS, DESIGN_EXT, ALIGNMENT_EXT, CLONING_EXT, GOLDEN_GATE_EXT]
 
 /** `accept=` string for a sequence-only file input (the legacy single-editor Open button). */
 export const SEQUENCE_ACCEPT = SEQUENCE_EXTS.join(',')
@@ -55,7 +61,7 @@ export function isSupportedFile(fileName: string): boolean {
 
 /**
  * True for a SEQUENCE file: what the decode path (parseSequenceFile) and the library index read. The app also opens its own JSON
- * formats (.seqdesign, .seqaln) into their windows; read as a sequence, bio-parsers' header-less FASTA fallback took the letters of
+ * formats (.seqdesign, .seqaln, .seqcloning, .seqgoldengate) into their windows; read as a sequence, bio-parsers' header-less FASTA fallback took the letters of
  * the JSON as bases (whole-app review, packet 3).
  */
 export function isSequenceFile(fileName: string): boolean {

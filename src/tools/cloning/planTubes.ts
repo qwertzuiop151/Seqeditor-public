@@ -9,20 +9,21 @@ import { countSites } from '../goldengate/assemble'
 import { revComp } from '../../util/dna'
 import { circularCopies, sameCircle } from './cloningMath'
 import { intendedProduct, pcrProducts } from './pcrSim'
-import { digestLinear, endPairings, joinInOrder, mainPieces, type Piece } from './typeIISSim'
+import { digestLinear, duplexPiece, endPairings, joinInOrder, mainPieces, type Piece } from './typeIISSim'
 import { describePair } from './overhangPairing'
 import { enzymeGeometry, type EnzymeGeometry } from './enzymeGeometry'
 import { type TubeDesign } from './typeIISDesign'
 import type { Tpl } from './primerDesign'
-import type { CloningPlan, DesignedPrimer, EnzymeReport, Junction, PartTemplate, StageInfo } from './cloningTypes'
+import type { CloningPlan, DesignedPrimer, EnzymeReport, Junction, MadeBy, MadePart, PartTemplate, StageInfo } from './cloningTypes'
 import { indicesOf } from '../../util/dna'
 
 export interface PreparedParts {
   /**
    * `sequence` is the whole molecule (short parts its primers carry included); `lo` and `hi` bound the bases that are on the template
    * (the part itself): carried bases lie before `lo` and from `hi` on. `template.start` is where the part's first template base is.
+   * `madeBy`: the part is made from oligos (an overlap-extension part is its own template, a duplex has none).
    */
-  parts: { id: string; name: string; sequence: string; lo: number; hi: number; template?: PartTemplate; fixedForward?: string; fixedReverse?: string; fixedForwardName?: string; fixedReverseName?: string; plainForward?: string; plainReverse?: string; plainForwardName?: string; plainReverseName?: string }[]
+  parts: { id: string; name: string; sequence: string; lo: number; hi: number; template?: PartTemplate; madeBy?: MadeBy; fixedForward?: string; fixedReverse?: string; fixedForwardName?: string; fixedReverseName?: string; plainForward?: string; plainReverse?: string; plainForwardName?: string; plainReverseName?: string }[]
   spans: CloningPlan['parts']
   target: string
 }
@@ -94,9 +95,9 @@ export interface GibsonTube {
 
 export type PlannedTube = TypeIISTube | GibsonTube
 
-/** What each part is amplified from: its source when one is given, otherwise the part itself. */
+/** What each part is amplified from: its source when one is given, otherwise the part itself (an overlap-extension part is amplified from the part as the tiles assemble it). An annealed duplex is amplified from nothing and has no entry. */
 export function partTemplates(prepared: PreparedParts): TemplateMap {
-  return new Map(prepared.parts.map((p) => [p.id, p.template ? { seq: p.template.sequence, circular: p.template.circular } : { seq: p.sequence.slice(p.lo, p.hi), circular: false }]))
+  return new Map(prepared.parts.filter((p) => p.madeBy !== 'annealed').map((p) => [p.id, p.template ? { seq: p.template.sequence, circular: p.template.circular } : { seq: p.sequence.slice(p.lo, p.hi), circular: false }]))
 }
 
 const moleculesOf = (t: PlannedTube): GMolecule[] => (t.kind === 'typeIIS' ? t.design.primers.map((p) => p.molecule) : t.molecules)
@@ -131,6 +132,24 @@ function simulateTypeIIS(tube: TypeIISTube, ctx: Context): TubeOutput | null {
   const entries = tube.design.primers
   for (const [i, entry] of entries.entries()) {
     const m = entry.molecule
+    if (entry.made === 'annealed') {
+      // An annealed duplex is no PCR and is cut by no enzyme: it comes from its two oligos with the overhangs they present, and the simulation reads the piece from the OLIGOS (typeIISSim.duplexPiece),
+      // so the two oligos are what is judged, not the design that made them. Its overhangs are those of the windows at its two junctions.
+      const js = tube.design.junctions
+      const leftLen = js[(i - 1 + js.length) % js.length].geo.overhangLen
+      const rightLen = js[i % js.length].geo.overhangLen
+      const made = duplexPiece(entry.forward.sequence, entry.reverse.sequence, leftLen, rightLen, tubeGeos(tube).map((g) => g.enzyme))
+      const fwd = ctx.primerName(tube, i, 'forward')
+      const rev = ctx.primerName(tube, i, 'reverse')
+      if (typeof made === 'string') {
+        ctx.problems.push(`${m.name}: ${made}`)
+        continue
+      }
+      inputs.push(made.molecule)
+      ctx.amplicons.push({ name: m.name, length: made.molecule.length, template: m.name, moleculeId: m.id, stage: tube.stage, primers: [fwd, rev], sequence: made.molecule, tube: tube.label, enzyme: tubeEnzymeLabel(tube), made: 'annealed' })
+      mains.push({ id: m.id, piece: made.piece })
+      continue
+    }
     const template = ctx.templates.get(m.id)
     if (template === undefined) {
       ctx.problems.push(`${m.name}: its template is missing (an earlier reaction produced nothing)`)
@@ -270,13 +289,18 @@ export function reactionProduct(tube: PlannedTube, templates: TemplateMap): stri
   return out ? out.sequence : null
 }
 
-/** The index, in the list the user gave, of the part that ends at construct position `pos` (the junction after it), or undefined. */
+/**
+ * The index, in the list the user gave, of the part that ends at construct position `pos` (the junction after it), or undefined. Members are counted one by one (a part carried half on each
+ * neighbour is two members: `planCloning.inListNumbering` turns the count into the list's own), and the first piece of such a part does not END a part: the junction at the cut belongs to no
+ * junction of the list.
+ */
 function userIndexEndingAt(prepared: PreparedParts, pos: number): number | undefined {
   const n = prepared.target.length
   let index = 0
   for (const span of prepared.spans) {
     for (const m of span.members ?? [{ id: span.id, name: span.name, start: span.start, length: span.length, carried: false }]) {
-      if ((m.start + m.length) % n === pos % n) return index
+      const endsPart = m.whole === undefined || (m.from ?? 0) + m.length >= m.whole
+      if (endsPart && (m.start + m.length) % n === pos % n) return index
       index++
     }
   }
@@ -311,6 +335,9 @@ function designedPrimerOf(tube: PlannedTube, i: number, dir: 'forward' | 'revers
   const how = (d as { existing?: boolean }).existing ? 'existing oligo' : tube.kind === 'typeIIS' ? (d.tail ? (tailEnzyme ? primerEnzyme(tube, i, dir) : 'carries an overlap') : 'plain') : d.tail ? 'carries an overlap' : 'plain'
   const relaxedTo = (d as { relaxedTo?: number }).relaxedTo
   const notes = (d as { notes?: string[] }).notes ?? []
+  // an oligo of an annealed duplex is no primer: it presents an overhang and pairs with its partner (typeIISDesign.designTube)
+  const duplex = tube.kind === 'typeIIS' && tube.design.primers[i].made === 'annealed'
+  const presents = (d as { presents?: number }).presents
   return {
     name,
     sequence: d.sequence,
@@ -319,7 +346,9 @@ function designedPrimerOf(tube: PlannedTube, i: number, dir: 'forward' | 'revers
     annealing: d.annealing,
     template: m.name,
     stage: tube.stage,
-    purpose: `${m.name}, ${dir === 'forward' ? 'left' : 'right'} end (${how})`,
+    purpose: duplex ? `${m.name}, annealed oligo, ${dir === 'forward' ? 'top' : 'bottom'} strand` : `${m.name}, ${dir === 'forward' ? 'left' : 'right'} end (${how})`,
+    ...(duplex ? { madeFor: 'annealed' as const } : {}),
+    ...(presents ? { presents } : {}),
     ...(tailEnzyme ? { enzyme: tailEnzyme } : {}),
     ...((d as { carried?: number }).carried ? { carried: (d as { carried?: number }).carried } : {}),
     annealingGc: d.annealingGc,
@@ -355,11 +384,12 @@ function junctionsOfTube(prepared: PreparedParts, tube: PlannedTube, firstIndex:
  * The oligos of the tubes, in one series of numbers, the steps and the junctions, in the order of the stages. `names` holds the name each oligo of each reaction got ("Tube A:0:forward"),
  * for the messages of the simulation; `warnings` takes the notes of the junctions.
  */
-function describeTubes(prepared: PreparedParts, ordered: PlannedTube[], warnings: string[]): { primers: DesignedPrimer[]; names: Map<string, string>; junctions: Junction[]; stages: StageInfo[] } {
+function describeTubes(prepared: PreparedParts, ordered: PlannedTube[], warnings: string[]): { primers: DesignedPrimer[]; names: Map<string, string>; junctions: Junction[]; stages: StageInfo[]; made: MadePart[] } {
   const primers: DesignedPrimer[] = []
   const names = new Map<string, string>()
   const junctions: Junction[] = []
   const stages: StageInfo[] = []
+  const made: MadePart[] = []
   let counter = 0
   const takenNames = namesOfExistingOligos(ordered)
   for (const tube of ordered) {
@@ -372,16 +402,22 @@ function describeTubes(prepared: PreparedParts, ordered: PlannedTube[], warnings
     const lines: string[] = []
     for (const [i, m] of mols.entries()) {
       if (tube.kind === 'gibson' && isArcProduct(m.id)) continue
+      const first = primers.length
       for (const dir of ['forward', 'reverse'] as const) {
         let name = (primersOf(tube, i)[dir] as { existingName?: string }).existingName
         while (!name) {
-          const made = `Primer ${++counter}`
-          if (!takenNames.has(made)) name = made
+          const numbered = `Primer ${++counter}`
+          if (!takenNames.has(numbered)) name = numbered
         }
         names.set(`${tube.label}:${i}:${dir}`, name)
         primers.push(designedPrimerOf(tube, i, dir, m, name))
       }
-      lines.push(`${m.name}: ${names.get(`${tube.label}:${i}:forward`)} + ${names.get(`${tube.label}:${i}:reverse`)}`)
+      const pair = `${names.get(`${tube.label}:${i}:forward`)} + ${names.get(`${tube.label}:${i}:reverse`)}`
+      if (tube.kind === 'typeIIS' && tube.design.primers[i].made === 'annealed') {
+        // an annealed duplex: two oligos that anneal (no PCR); its own line of the steps, before the reaction that digests and ligates it
+        made.push({ id: m.id, name: m.name, mode: 'annealed', oligos: [first, first + 1] })
+        info.reactions.push({ name: `${m.name}: annealed oligos`, text: `anneal ${pair} (no PCR)` })
+      } else lines.push(`${m.name}: ${pair}`)
     }
     if (lines.length) info.reactions.push({ name: `${tube.label}: PCR`, text: lines.join('; ') })
     const joinedNames = mols.map((m) => m.name).join(' + ')
@@ -391,7 +427,7 @@ function describeTubes(prepared: PreparedParts, ordered: PlannedTube[], warnings
     })
     junctions.push(...junctionsOfTube(prepared, tube, junctions.length, warnings))
   }
-  return { primers, names, junctions, stages }
+  return { primers, names, junctions, stages, made }
 }
 
 /** Every reaction of the plan simulated on the sequence, in the order of the stages: what each one makes (a linear product a later reaction works on, or the finished circle) and what the simulation found. */
@@ -429,7 +465,7 @@ function sitesInProductOf(circle: string | null, tubes: PlannedTube[]): Record<s
 
 export function buildPlanFromTubes(prepared: PreparedParts, tubes: PlannedTube[], reports: EnzymeReport[], warnings: string[]): CloningPlan {
   const ordered = [...tubes].sort((a, b) => a.stage - b.stage)
-  const { primers, names, junctions, stages } = describeTubes(prepared, ordered, warnings)
+  const { primers, names, junctions, stages, made } = describeTubes(prepared, ordered, warnings)
   const { ctx, products, circle } = simulateTubes(prepared, ordered, names)
   const sitesInProduct = sitesInProductOf(circle, tubes)
   const equals = !!circle && sameCircle(circle, prepared.target)
@@ -450,5 +486,6 @@ export function buildPlanFromTubes(prepared: PreparedParts, tubes: PlannedTube[]
     amplicons: ctx.amplicons,
     warnings,
     verification: { circleEqualsTarget: equals, productLength: circle ? (circle as string).length : null, problems: ctx.problems, sitesInProduct },
+    ...(made.length ? { made } : {}),
   }
 }

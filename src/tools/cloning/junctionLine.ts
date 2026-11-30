@@ -22,6 +22,22 @@ const ANNEAL_SHOWN = 10
 /** The colour of the stretch of an oligo that pairs with the template. */
 const ANNEAL_COLOR = '#d6dbe6'
 
+/**
+ * The part of the user's list that holds the base at `coord` of the construct (a circle: the coordinate is taken modulo its length), or null where no part says. A molecule that carries short parts is
+ * made of several of them (`members`): the base belongs to the one whose stretch of the construct it lies in, not to the molecule's name.
+ */
+function partNameAt(plan: CloningPlan, coord: number): string | null {
+  const last = plan.parts[plan.parts.length - 1]
+  if (!last) return null
+  const total = last.start + last.length
+  const c = ((coord % total) + total) % total
+  for (const span of plan.parts) {
+    const members = span.members ?? [{ name: span.name, start: span.start, length: span.length }]
+    for (const m of members) if (c >= m.start && c < m.start + m.length) return m.name
+  }
+  return null
+}
+
 export interface JunctionFeature {
   id: string
   name: string
@@ -36,7 +52,7 @@ export interface JunctionFeature {
   notes?: Record<string, string[]>
 }
 
-interface JunctionLine {
+export interface JunctionLine {
   name: string
   sequence: string
   circular: false
@@ -65,12 +81,13 @@ export function primerAtRange(line: JunctionLine, sel: { start: number; end: num
 
 /**
  * The oligo that a double-clicked bar of a junction line stands for, when it can be renamed: a primer bar, and an oligo the plan designed. An oligo that is one of the lab's tables keeps the
- * name it has there, and a stretch of an oligo (site, overhang, annealed) is no oligo. It is the oligo the bar was drawn from (`oligoOfBar`), whatever other oligos carry its name.
+ * name it has there, and so does one that the chosen list holds (`heldByList`: its name is the list's, primerNames.ts), and a stretch of an oligo (site, overhang, annealed) is no oligo. It is the
+ * oligo the bar was drawn from (`oligoOfBar`), whatever other oligos carry its name.
  */
-export function renamableOligoOfBar(line: JunctionLine, bar: { id: string; type: string }): DesignedPrimer | null {
+export function renamableOligoOfBar(line: JunctionLine, bar: { id: string; type: string }, heldByList: (sequence: string) => boolean): DesignedPrimer | null {
   if (bar.type !== 'PCR_primer') return null
   const oligo = line.oligoOfBar[bar.id]
-  return oligo && !oligo.existing ? oligo : null
+  return oligo && !oligo.existing && !heldByList(oligo.sequence) ? oligo : null
 }
 
 export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string, number>): JunctionLineResult {
@@ -107,6 +124,20 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
     features[id] = { ...f, id, forward: f.strand === 1 }
     return id
   }
+  // The bases after the overhang are the construct's own: those of a reverse oligo are the ones in front of the overhang (start - 1, start - 2, ...), those of a forward oligo the ones behind it. Each is
+  // named after the part of the list that holds it, so that a short part the molecule carries is called by its own name and not by the name of the neighbour on the other side of the junction (29.11.2026:
+  // 16 nt of a carried EGFP-C were drawn as "Promoter, 16 nt"). `own` and `neighbour` stand where no part says.
+  const tailPieces = (len: number, after: number, binds: boolean, strand: 1 | -1, own: string, neighbour: string) => {
+    const pieces: { len: number; origin: string | undefined }[] = []
+    for (let k = 0; k < len; k++) {
+      const coord = strand === -1 ? j.start - 1 - (after + k) : j.start + j.sequence.length + after + k
+      const origin = partNameAt(plan, coord) ?? (binds ? own : neighbour)
+      const last = pieces[pieces.length - 1]
+      if (last && last.origin === origin) last.len++
+      else pieces.push({ len: 1, origin })
+    }
+    return pieces
+  }
   // the oligo as far as it is shown, in the colour the app gives a forward / reverse primer, then its stretches by what they are for
   // `own` is the part this oligo anneals to, `neighbour` the part on the other side of the junction: the bases of a "tail" stretch are the construct's own, and the label says whose
   const draw = (p: DesignedPrimer, footprintAt: number, strand: 1 | -1, n: number, own: string, neighbour: string) => {
@@ -137,26 +168,34 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
       else stretches.push(seg)
     }
     let s = 0
+    // how many bases of the tail have been drawn after the overhang (a tail is cut where the pairing begins, so it can be two stretches)
+    let afterOverhang = 0
     for (const seg of stretches) {
       const len = seg.text.length
-      // on the top strand a reverse oligo is read the other way round: its 5' end is at the right
-      const from = strand === 1 ? footprintAt + s : footprintAt + (n - (s + len))
       // the clamp and the spacer are not drawn, and the annealing part is drawn from what really pairs (below), not from the design
       if (seg.role !== 'clamp' && seg.role !== 'spacer' && seg.role !== 'template') {
-        // where the oligo carries a recognition site, the bases after the overhang are the oligo's own part (where they pair) or the neighbour's (beyond the template); otherwise they are a carried short part
-        const origin = seg.role === 'tail' && withSite ? (seg.binds ? own : neighbour) : undefined
+        // where the oligo carries a recognition site, the bases after the overhang are the construct's own bases, and each is named after the part of the list that holds it (`tailPieces`): the part the oligo
+        // anneals to, a short part the oligo carries, or the neighbour where the overhang lies inside the neighbour; otherwise they are a carried short part
+        const pieces = seg.role === 'tail' && withSite ? tailPieces(len, afterOverhang, seg.binds, strand, own, neighbour) : [{ len, origin: undefined as string | undefined }]
         if (seg.role === 'tail') ownBases = true
-        add({
-          name: oligoSegmentLabel(seg, enzyme, origin),
-          type: 'misc_feature',
-          start: from,
-          end: from + len - 1,
-          strand,
-          color: OLIGO_ROLE_COLOR[seg.role],
-          arrowheadType: 'NONE',
-          ...(seg.role === 'tail' ? { notes: { note: [oligoTailNote(len, origin, seg.binds)] } } : {}),
-        })
+        let o = 0
+        for (const piece of pieces) {
+          // on the top strand a reverse oligo is read the other way round: its 5' end is at the right
+          const from = strand === 1 ? footprintAt + s + o : footprintAt + (n - (s + o + piece.len))
+          add({
+            name: oligoSegmentLabel({ ...seg, text: seg.text.slice(o, o + piece.len) }, enzyme, piece.origin),
+            type: 'misc_feature',
+            start: from,
+            end: from + piece.len - 1,
+            strand,
+            color: OLIGO_ROLE_COLOR[seg.role],
+            arrowheadType: 'NONE',
+            ...(seg.role === 'tail' ? { notes: { note: [oligoTailNote(piece.len, piece.origin, seg.binds)] } } : {}),
+          })
+          o += piece.len
+        }
       }
+      if (seg.role === 'tail') afterOverhang += len
       s += len
     }
     // The bases of the oligo that really pair with the template, from its 3' end back: the annealing part the design chose plus the native bases of

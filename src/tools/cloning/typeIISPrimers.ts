@@ -33,6 +33,9 @@ export interface PrimerDesign {
   existingName?: string
   /** How many bases at the 3' end of the tail are a short part the molecule carries in this primer (see DesignedPrimer.carried). */
   carried?: number
+  /** An oligo of an annealed duplex (no primer): how many bases at its 5' end are the overhang it presents (see DesignedPrimer.presents), and what it is made for. */
+  presents?: number
+  madeFor?: 'annealed'
 }
 
 /**

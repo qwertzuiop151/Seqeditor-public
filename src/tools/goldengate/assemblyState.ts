@@ -66,8 +66,15 @@ export const noRingMessage = (truncated: boolean): string => (truncated ? 'No cl
 /**
  * What the assembly panel says where there is nothing to assemble. It says how many parts ARE chosen (whole-app review stage 2, ggB-07): the panel used to say "No parts
  * selected." whenever the assembly could not be made, which is also so while parts are chosen and the system's enzyme is unknown, with the Clear button beside it.
+ * Where none is chosen it says what to DO, not the state (UI prototype P11, a project rule): the rows of the list are the way in, and nothing else on the screen said that a click on a row adds the part.
  */
-export const noAssemblyMessage = (chosen: number): string => (chosen === 0 ? 'No parts selected.' : chosen === 1 ? 'One part selected.' : `${chosen} parts selected.`)
+/**
+ * Is the search field of the window the next step? Until a part is chosen it is (where the next step is a field, that field carries the emphasis of the next step, ui/nextStepField.tsx), and while text
+ * is typed the list beside it is. Once the assembly has parts, the next step is a button (a chip that fills a gap, then Open product), and the field is the optional way to find another part.
+ */
+export const searchIsTheNextStep = (chosenParts: number, query: string): boolean => chosenParts === 0 && query === ''
+
+export const noAssemblyMessage = (chosen: number): string => (chosen === 0 ? 'Select a fragment to start the assembly.' : chosen === 1 ? 'One part selected.' : `${chosen} parts selected.`)
 
 /**
  * Why "Open product" is not available, or null where it is. The product is the ring that the chosen parts close, and only a ring that keeps no recognition site is a product: the reaction

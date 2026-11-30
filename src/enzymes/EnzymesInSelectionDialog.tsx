@@ -41,7 +41,7 @@ import { labStockNumber } from './labStockCatalog'
 import { MethylationBadge } from './MethylationBadge'
 import EnzymeFilterBar from './EnzymeFilterBar'
 import SelectionSequenceView from './SelectionSequenceView'
-import { cutsNotShown, dialogBody, firstCutOffset, listedRows } from './enzymesInSelectionRows'
+import { dialogBody, firstCutOffset, listedRows, notShownLine, previewStretch } from './enzymesInSelectionRows'
 import { rangeLength } from '../util/rangeGeometry'
 import { cutsiteColor } from '../map/shapes'
 import { formatNumber } from '../util/formatNumber'
@@ -167,16 +167,17 @@ function Body({ range, docTitle, onClose }: { range: { start: number; end: numbe
   // real component — nothing here converts a cut position into a pixel any more.
   const activeNames = useMemo(() => shown.filter((e) => active.has(e.name)).map((e) => e.name), [shown, active])
 
-  // Cuts the LIST counts but the excerpt cannot show. The list is computed on the WHOLE construct, so a
-  // cut whose recognition site straddles the selection boundary is legitimately counted here; the
-  // embedded view holds only the selected bases, so OVE cannot find that site and draws no tick. Saying
-  // so is the point: a number in the list with no tick in the view, unexplained, reads as a bug in one
-  // of the two.
-  // Judged on each cut's own extent (site and snips, either orientation), as OVE judges the stretch.
-  const straddling = useMemo(() => {
-    const listedNames = new Set(shown.map((e) => e.name.toLowerCase()))
-    return cutsNotShown(cuts, (name) => listedNames.has(name.toLowerCase()), start, spanLen, seqLen)
-  }, [shown, cuts, start, spanLen, seqLen])
+  // The list is computed on the WHOLE construct, so a cut whose recognition site reaches over an edge of the selection is counted here,
+  // while a view of the selected bases alone cannot find that site. The preview therefore GROWS, just enough to hold the whole site of every
+  // ticked cut, and shrinks again when it is unticked (29.11.2026: "dynamische Erweiterung, wenn die an den Raendern ueberlappen"); the
+  // selection is marked inside it. The selection itself (title, list, Add) is unchanged.
+  const activeKey = activeNames.join('|')
+  const stretch = useMemo(() => {
+    const ticked = new Set(activeNames.map((n) => n.toLowerCase()))
+    return previewStretch(cuts, (name) => ticked.has(name.toLowerCase()), { start, end }, seqLen, circular)
+  }, [cuts, activeKey, start, end, seqLen, circular]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What still cannot be drawn even in the grown stretch (only when it has reached the length of a circular construct); normally nothing.
+  const notShown = useMemo(() => notShownLine(cuts, activeNames, stretch, seqLen), [cuts, activeKey, stretch, seqLen]) // eslint-disable-line react-hooks/exhaustive-deps
 
 
   // Ticking an enzyme centres the preview on its first cut in the selection (2026-10-11).
@@ -248,16 +249,14 @@ function Body({ range, docTitle, onClose }: { range: { start: number; end: numbe
             <SelectionSequenceView
               sourceEditorName={editorName}
               selection={range}
+              stretch={stretch}
               enzymeNames={activeNames}
               height="fill"
-              focusBp={focusBp}
+              // the focus is counted from the selection's start; the view counts from the start of the grown stretch
+              focusBp={focusBp && { bp: focusBp.bp + stretch.lead, tick: focusBp.tick }}
             />
 
-            {straddling > 0 && (
-              <div style={{ fontSize: 12, ...muted }}>
-                {straddling} listed cut{straddling === 1 ? '' : 's'} not shown above: the recognition site extends beyond the selection.
-              </div>
-            )}
+            {notShown && <div style={{ fontSize: 12, ...muted }}>{notShown}</div>}
 
             {/* The enzymes as a LIST, with the cut counts spelled out — a colour alone is not
                 actionable, and the count is the thing you pick on. */}
@@ -270,17 +269,16 @@ function Body({ range, docTitle, onClose }: { range: { start: number; end: numbe
                 {shown.map((e) => {
                   const on = active.has(e.name)
                   return (
+                    // UI prototype F11 (28.11.2026): each enzyme is a toggle BUTTON in the one button look (#54), not a tag; the
+                    // state is said by shape (a tick, the pressed form), not by colour alone.
                     <button
                       key={e.name}
                       type="button"
                       onClick={() => toggle(e.name)}
                       aria-pressed={on}
-                      title={e.name}
-                      style={{
-                        ...chipStyle,
-                        borderColor: on ? cutsiteColor(e.totalCuts) : 'rgba(255,255,255,0.12)',
-                        background: on ? 'rgba(127,178,229,0.16)' : 'rgba(255,255,255,0.04)',
-                      }}
+                      title={on ? `${e.name}: selected; click to deselect` : `${e.name}: click to select`}
+                      className={on ? 'bp3-button bp3-small bp3-active bp3-icon-tick' : 'bp3-button bp3-small'}
+                      style={chipStyle}
                     >
                       <span style={{ color: on ? cutsiteColor(e.totalCuts) : '#e8ecf2', fontWeight: on ? 700 : 500 }}>
                         {e.name}
@@ -336,12 +334,15 @@ function Body({ range, docTitle, onClose }: { range: { start: number; end: numbe
       </div>
 
       <div className="confirm-dialog__actions">
+        {/* UI prototype F11 / R61: why "Add to map" is grey is said beside it, not only in a tooltip; and the button turns blue only
+            once it is the next step (#61), that is, once an enzyme is selected. */}
+        {active.size === 0 && <span style={{ ...muted, fontSize: 12, marginRight: 'auto' }}>Select at least one enzyme from the list.</span>}
         <button type="button" className="bp3-button" onClick={onClose}>
           Cancel
         </button>
         <button
           type="button"
-          className="bp3-button bp3-intent-primary"
+          className={active.size > 0 ? 'bp3-button bp3-intent-primary' : 'bp3-button'}
           disabled={active.size === 0}
           title={active.size === 0 ? 'Select an enzyme' : undefined}
           onClick={apply}
@@ -379,15 +380,9 @@ const listStyle: CSSProperties = {
   overflowY: 'auto',
   padding: '2px 1px',
 }
+// Only the layout inside the button; the look is the one button look (Blueprint's dark button, #54).
 const chipStyle: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'baseline',
   gap: 5,
-  font: 'inherit',
   fontSize: 12,
-  padding: '2px 8px',
-  borderRadius: 3,
-  border: '1px solid',
-  cursor: 'pointer',
   whiteSpace: 'nowrap',
 }

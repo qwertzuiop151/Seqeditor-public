@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ToolResultApi } from '../../tools/toolTypes'
 import { toolRoot, toolHeader, toolBody, toolMuted, toolNote } from '../../tools/toolWindowStyles'
-import { CHROME_BORDER, CHROME_TEXT } from '../../ui/chromeColors'
+import { CHROME_BORDER } from '../../ui/chromeColors'
 import { pickAndParseReads, parseReadFiles, READ_ACCEPT, type LoadedRead } from '../loadReads'
 import { pickViaInput } from '../../io/pickFiles'
 import { FILE_DROP_CLAIM, isFileDrag } from '../../workspace/fileDropClaim'
@@ -22,6 +22,8 @@ import type { AlignSession } from '../alignSession'
 import { registerAlignSession } from '../alignSessionRegistry'
 import { setAlignSelection } from '../alignSelectionRegistry'
 import { useConfirm } from '../../workspace/confirmService'
+import { alignNextStep, alignUnavailableReason } from './alignNextStep'
+import DataLinkButton from '../../ui/DataLinkButton'
 
 export interface AlignPayload {
   editorName: string
@@ -343,6 +345,10 @@ export default function AlignmentToolView({ payload, api }: { payload: AlignPayl
     </span>
   ))
 
+  const stepPhase = phase.kind === 'done' || phase.kind === 'aligning' || phase.kind === 'failed' ? phase.kind : 'idle'
+  const next = alignNextStep({ readCount: reads.length, chosenCount: chosenReads.length, phase: stepPhase, stale, busy })
+  const alignReason = alignUnavailableReason({ readCount: reads.length, chosenCount: chosenReads.length, busy })
+
   return (
     <div
       style={dropping ? { ...toolRoot, outline: '2px dashed #6366f1', outlineOffset: -4 } : toolRoot}
@@ -357,9 +363,11 @@ export default function AlignmentToolView({ payload, api }: { payload: AlignPayl
           Reference: <strong>{payload.docTitle}</strong>{' '}
           <span style={toolMuted}>{formatNumber(payload.reference.length)} bp</span>
         </span>
-        <button onClick={addReads} style={addButton} disabled={busy}>
-          Add reads…
-        </button>
+        {/* F6/N5/R61: real buttons (#54), and only the ONE next required step is blue (#61): Add reads while none are listed, Align once
+            reads are chosen, Export FASTA in the panel once the result is current. They were inline-styled lookalikes; a disabled Align
+            looked the same as an enabled one, so pressing it with no reads seemed to do nothing (N5). */}
+        {/* G1: the user's reads come in here: the data-link button, blue while adding reads is the next step (#61 wins), else gold. */}
+        <DataLinkButton what="reads" next={next === 'add'} linked={reads.length > 0} onClick={addReads} disabled={busy} title="Add sequencing reads (.ab1, FASTA, FASTQ, GenBank)" />
         {/* The web build's route. In Electron the dialog comes from the main process instead — see
             addReads. Never the only route, and never a message in place of one. */}
         <input
@@ -374,14 +382,16 @@ export default function AlignmentToolView({ payload, api }: { payload: AlignPayl
           }}
         />
         {phase.kind === 'aligning' ? (
-          <button onClick={stopAlign} style={addButton}>
+          <button type="button" onClick={stopAlign} className="bp3-button">
             Stop
           </button>
         ) : (
           <button
+            type="button"
             onClick={startAlign}
-            style={chosenReads.length && (stale || phase.kind !== 'done') ? primaryButton : addButton}
-            disabled={busy || chosenReads.length === 0}
+            className={`bp3-button bp3-icon-play${next === 'align' ? ' bp3-intent-primary' : ''}`}
+            disabled={alignReason !== null}
+            title={alignReason ?? 'Align the selected reads to the construct'}
           >
             {`Align ${chosenReads.length || ''} read${chosenReads.length === 1 ? '' : 's'}`.replace('  ', ' ')}
           </button>
@@ -451,45 +461,24 @@ export default function AlignmentToolView({ payload, api }: { payload: AlignPayl
         {store ? (
           <AlignmentStoreProvider value={store}>
             <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-              <AlignmentPanel headerLeft={reads.length > 0 ? readPills : null} onBasesSelected={(s) => setAlignSelection(payload, s)} />
+              <AlignmentPanel headerLeft={reads.length > 0 ? readPills : null} onBasesSelected={(s) => setAlignSelection(payload, s)} exportIsNextStep={next === 'export'} />
             </div>
           </AlignmentStoreProvider>
         ) : (
-          <div style={emptyState}>
+          // F6: the hint where the result will appear, in a size that is read (it was 13 px slate on black).
+          <div style={{ ...emptyState, fontSize: 16, color: '#cbd5e1' }}>
             {phase.kind === 'aligning'
               ? `Aligning ${phase.done} of ${phase.total} reads…`
               : phase.kind === 'failed'
                 ? phase.message
                 : reads.length === 0
-                  ? 'Add sequencing reads (.ab1, FASTA, FASTQ, GenBank).'
+                  ? 'Drop sequencing reads here (.ab1, FASTA, FASTQ, GenBank)'
                   : 'Select reads and align.'}
           </div>
         )}
       </div>
     </div>
   )
-}
-
-const addButton: React.CSSProperties = {
-  background: 'transparent',
-  border: `1px solid ${CHROME_BORDER}`,
-  borderRadius: 4,
-  color: CHROME_TEXT,
-  cursor: 'pointer',
-  fontSize: 12,
-  padding: '3px 10px',
-}
-
-// The one action of this window, so it reads as one. Same shape as the neutral button beside it,
-// filled in only while pressing it would actually change what is on screen.
-const primaryButton: React.CSSProperties = {
-  background: 'rgba(99,102,241,0.25)',
-  border: '1px solid rgba(99,102,241,0.6)',
-  borderRadius: 4,
-  color: '#e0e7ff',
-  cursor: 'pointer',
-  fontSize: 12,
-  padding: '3px 10px',
 }
 
 const linkButton: React.CSSProperties = {

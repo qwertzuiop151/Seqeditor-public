@@ -39,5 +39,14 @@ export function redoHistory<T>(h: HistoryState<T>): HistoryState<T> {
   return { past: [...h.past, h.present], present, future: rest }
 }
 
+/**
+ * Take back the newest entry WITHOUT keeping it for redo: a cancelled edit (Escape in a field that wrote while it was typed in) never
+ * happened, so it is neither an undo step nor a redo step. No-op if there is no past.
+ */
+export function discardPresent<T>(h: HistoryState<T>): HistoryState<T> {
+  if (h.past.length === 0) return h
+  return { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: h.future }
+}
+
 export const canUndo = <T>(h: HistoryState<T>): boolean => h.past.length > 0
 export const canRedo = <T>(h: HistoryState<T>): boolean => h.future.length > 0

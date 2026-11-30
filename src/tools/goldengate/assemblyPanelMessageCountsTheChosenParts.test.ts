@@ -6,8 +6,9 @@ import { describe, expect, it } from 'vitest'
 import { noAssemblyMessage } from './assemblyState'
 
 describe('the assembly panel while there is nothing to assemble', () => {
-  it('says that no part is chosen only where none is', () => {
-    expect(noAssemblyMessage(0)).toBe('No parts selected.')
+  // REVISED in the UI prototype P11: where none is chosen the panel says what to do (the sentence still stands for 0 parts only), not the state "No parts selected."
+  it('says what to do only where no part is chosen', () => {
+    expect(noAssemblyMessage(0)).toBe('Select a fragment to start the assembly.')
   })
 
   it('says how many are chosen otherwise', () => {
@@ -19,9 +20,10 @@ describe('the assembly panel while there is nothing to assemble', () => {
 describe('the window', () => {
   const view = readFileSync(new URL('./GoldenGateView.tsx', import.meta.url), 'utf8')
 
-  it('prints the sentence from the number of parts chosen, not a fixed "No parts selected."', () => {
+  it('prints the sentence from the number of parts chosen, not a fixed one', () => {
     expect(view).toMatch(/\{noAssemblyMessage\(selectedParts\.length\)\}/)
     expect(view).not.toMatch(/>No parts selected\.</)
+    expect(view).not.toMatch(/>Select a fragment to start the assembly\.</)
   })
 
   it('shows the Clear button for the same count that the sentence reports', () => {

@@ -8,9 +8,12 @@
 // the DOM (file-saver / File System Access API) and bio-parsers' serializer.
 import { downloadText } from '../io/download'
 import { saveTextAs, isNativeTarget, nativeSave, type AskName, type SaveTarget } from '../io/saveTextAs'
-import { jsonToGenbank } from '@teselagen/bio-parsers'
+import { genbankTextOf, type ExportableSequence } from '../io/exportSequence'
+import { saveAsGenbank } from '../io/saveGenbank'
 import { DESIGN_VERSION, type Design, type DesignBox, type Direction } from './designTypes'
-import { clampLength, colorForIndex, newBoxId } from './designModel'
+import { UNTITLED_DESIGN, blockName, clampLength, colorForIndex, newBoxId } from './designModel'
+import { blockPartFromJson, blockPartInDesign, blockPartToJson, sourcesFromJson, type StoredSources } from './blockPart'
+import { productFeatureOf } from '../tools/cloning/partAnnotations'
 
 export const SEQDESIGN_EXT = '.seqdesign'
 
@@ -28,8 +31,12 @@ export function filenameForDesign(design: Design, ext: string): string {
 
 // --- .seqdesign JSON round-trip ---
 
+// The construct a block's sequence was cut from is written ONCE per source, in the table `sources` at the end of the file (keyed as the stored sources of the parts list are, `sourceKey`), and each
+// block refers to it (`blockPartToJson`): five blocks cut from one construct of several hundred kb are one copy of it in the file, not five. A design whose blocks have no template has no table.
 export function designToJson(design: Design): string {
-  return JSON.stringify({ designVersion: DESIGN_VERSION, title: design.title, boxes: design.boxes }, null, 2)
+  const sources: StoredSources = {}
+  const boxes = design.boxes.map((b) => (b.part ? { ...b, part: blockPartToJson(b.part, sources) } : b))
+  return JSON.stringify({ designVersion: DESIGN_VERSION, title: design.title, ...(design.annotateBlocks === false ? { annotateBlocks: false } : {}), boxes, ...(Object.keys(sources).length ? { sources } : {}) }, null, 2)
 }
 
 function asDirection(v: unknown): Direction | undefined {
@@ -41,18 +48,23 @@ function asDirection(v: unknown): Direction | undefined {
 // box-2, ..., and the first block added after loading it would be box-1 again. Rename, resize and
 // delete address a block by id and then hit both (whole-app review 22.11.2026). Every loaded block
 // gets a fresh id from the same counter that new blocks use.
-function normalizeBox(raw: unknown, index: number): DesignBox {
+function normalizeBox(raw: unknown, index: number, sources: StoredSources): DesignBox {
   const b = (raw ?? {}) as Record<string, unknown>
   const box: DesignBox = {
     id: newBoxId(),
-    name: typeof b.name === 'string' ? b.name : `Box ${index + 1}`,
+    name: typeof b.name === 'string' && b.name.trim() ? b.name : blockName(index + 1),
     length: typeof b.length === 'number' && Number.isFinite(b.length) ? clampLength(b.length) : clampLength(0),
   }
   if (typeof b.type === 'string' && b.type) box.type = b.type
   const dir = asDirection(b.direction)
   if (dir) box.direction = dir
-  if (typeof b.color === 'string' && b.color) box.color = b.color
+  // A block saved without a colour (files from before 29.11.2026, B3) was SHOWN in the palette colour of its position; it keeps
+  // that colour as its own from now on, so inserting or moving blocks after loading does not recolour it.
+  box.color = typeof b.color === 'string' && b.color ? b.color : colorForIndex(index)
   if (typeof b.note === 'string' && b.note) box.note = b.note
+  const part = blockPartFromJson(b.part, sources)
+  if (part) box.part = part
+  if (b.unmarked === true && part) box.unmarked = true
   return box
 }
 
@@ -71,10 +83,12 @@ export function jsonToDesign(text: string): Design {
     throw new Error(`Unsupported design version ${String(obj.designVersion)} (expected ${DESIGN_VERSION}).`)
   }
   if (!Array.isArray(obj.boxes)) throw new Error('The design file contains no blocks.')
+  const sources = sourcesFromJson(obj.sources)
   return {
     designVersion: DESIGN_VERSION,
-    title: typeof obj.title === 'string' ? obj.title : 'Untitled design',
-    boxes: obj.boxes.map(normalizeBox),
+    title: typeof obj.title === 'string' ? obj.title : UNTITLED_DESIGN,
+    ...(obj.annotateBlocks === false ? { annotateBlocks: false } : {}),
+    boxes: obj.boxes.map((b, i) => normalizeBox(b, i, sources)),
   }
 }
 
@@ -93,41 +107,65 @@ export interface SkeletonSequence {
     type: string
     start: number // 0-based inclusive
     end: number // 0-based inclusive
+    /** The segments of a joined feature carried over from a block's sequence (the GenBank writer makes `join(...)` of them). */
+    locations?: { start: number; end: number }[]
     strand: 1 | -1
-    color: string
+    /** The block's colour; absent on an annotation carried over from a sequence (it has none of its own). */
+    color?: string
     notes: Record<string, string[]>
   }[]
 }
 
+/**
+ * The map "with what one has" (issue #219): a block that holds a sequence writes its bases and the annotations of its source that lie in it (placed
+ * at the block's position, mirrored where the block is reversed, a project rule); a block without one writes a run of N as long as its width counts
+ * (N_PER_UNIT per unit, at least one). EVERY block is still one feature with its own name. A filled block is as long as its sequence: its width on
+ * screen stays relative and does not change what is written.
+ */
 export function designToSkeletonSequence(design: Design): SkeletonSequence {
   const features: SkeletonSequence['features'] = []
+  const pieces: string[] = []
   let cursor = 0
   design.boxes.forEach((box, i) => {
-    const span = Math.max(1, Math.round(box.length * N_PER_UNIT))
+    const held = blockPartInDesign(box)
+    const span = held ? held.sequence.length : Math.max(1, Math.round(box.length * N_PER_UNIT))
     const start = cursor
     const end = cursor + span - 1 // inclusive
-    features.push({
-      id: box.id,
-      name: box.name || `Box ${i + 1}`,
-      type: (box.type ?? '').trim() || 'misc_feature',
-      start,
-      end,
-      strand: box.direction === 'reverse' ? -1 : 1,
-      color: box.color ?? colorForIndex(i),
-      notes: box.note ? { note: [box.note] } : {},
+    const notes: Record<string, string[]> = box.note ? { note: [box.note] } : {}
+    if (box.part) notes.note = [...(notes.note ?? []), `Sequence from ${box.part.source}`]
+    // a block that holds a sequence can be left out as a feature of its own: the annotation of the sequence's source stands for it (his choice per block, 29.11.2026)
+    if (!(held && box.unmarked)) {
+      features.push({
+        id: box.id,
+        name: box.name.trim() || blockName(i + 1),
+        type: (box.type ?? '').trim() || 'misc_feature',
+        start,
+        end,
+        strand: box.direction === 'reverse' ? -1 : 1,
+        color: box.color ?? colorForIndex(i),
+        notes,
+      })
+    }
+    pieces.push(held ? held.sequence : 'N'.repeat(span))
+    // what the source annotates in the block stays annotated: the one function every product writes an annotation through (partAnnotations.productFeatureOf)
+    held?.annotations.forEach((a, k) => {
+      const placed = { start: start + a.start, end: start + a.end, locations: a.locations?.map((l) => ({ start: start + l.start, end: start + l.end })) }
+      const f = productFeatureOf(a, placed, 'part')
+      features.push({ id: `${box.id}:annotation-${k}`, name: f.name, type: f.type, start: f.start, end: f.end, ...(f.locations ? { locations: f.locations } : {}), strand: f.strand, notes: f.notes })
     })
     cursor += span
   })
   return {
     name: (design.title || '').trim() || 'design',
     circular: false,
-    sequence: 'N'.repeat(cursor),
+    sequence: pieces.join(''),
     features,
   }
 }
 
+// Written by the app's one GenBank writer (io/exportSequence), the same text Save in the opened window writes.
 export function designToGenbankSkeleton(design: Design): string {
-  return jsonToGenbank(designToSkeletonSequence(design), {}) as string
+  return genbankTextOf(designToSkeletonSequence(design) as unknown as ExportableSequence)
 }
 
 // --- side-effecting wrappers (the only DOM sinks) ---
@@ -265,9 +303,37 @@ export async function saveDesignWindow(api: DesignSaveApi | undefined, design: D
   return true
 }
 
-// Export the GenBank skeleton (.gb) — the bridge into the real editor.
-export function exportDesignGenbank(design: Design): void {
-  download(designToGenbankSkeleton(design), filenameForDesign(design, 'gb'), 'text/plain;charset=utf-8')
+/**
+ * Why Export GenBank cannot run on this design, or null when it can. With no block there is nothing to
+ * export: the button wrote an empty `.gb` (overwriting an earlier export of the same name) and then
+ * reported "The file contains no sequence." (Designer review 29.11.2026, B2). The button is disabled
+ * with this text as its tooltip, the one rule for "greyed out" (a disabled state names its reason).
+ */
+export function exportUnavailableReason(design: Design): string | null {
+  return design.boxes.length === 0 ? 'The design contains no blocks.' : null
+}
+
+// The tooltip of Export GenBank: what the export writes and that the file then opens (Designer review 29.11.2026, finding 7).
+export const EXPORT_TOOLTIP = 'Writes a GenBank file with one feature per block: the sequence of a block that holds one, placeholder bases (N) proportional to block width for the others; opens the file'
+
+/** What an export wrote: the text, the file name, and the PATH where the app knows it (the native dialog; null on a download). */
+export interface DesignGenbankExport {
+  text: string
+  name: string
+  path: string | null
+}
+
+/**
+ * Export the GenBank skeleton (.gb), the bridge into the real editor, through the GenBank Save As of the app (io/saveGenbank): the
+ * user picks the location and the app learns the PATH. The window the workspace then opens is that file's window (one window
+ * per file): its Save writes back to the file, and a second export to the same file replaces that window instead of adding a
+ * second one under the same name. Before, the text went out as a browser download whose path the app never learned, so every
+ * export opened another unlinked window (Designer review 29.11.2026, B4). Null when the dialog was cancelled or the write failed.
+ */
+export async function exportDesignGenbankAs(design: Design, askName?: AskName): Promise<DesignGenbankExport | null> {
+  const res = await saveAsGenbank(designToSkeletonSequence(design) as unknown as ExportableSequence, askName, filenameForDesign(design, 'gb'))
+  if (!res) return null
+  return { text: designToGenbankSkeleton(design), name: res.name, path: res.target && isNativeTarget(res.target) ? res.target.nativePath : null }
 }
 
 // Read + parse a dropped/picked .seqdesign file. Rejects other extensions loudly.

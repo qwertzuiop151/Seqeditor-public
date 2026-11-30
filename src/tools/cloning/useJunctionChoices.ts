@@ -5,8 +5,12 @@
 import { useMemo, useState } from 'react'
 import { choicesByPart, choicesOfPartsThatStay, junctionKey } from './cloningViewModel'
 
-export function useJunctionChoices(parts: readonly { id: string }[]): { byPart: Record<string, string>; set: (partId: string, value: string | null) => void } {
-  const [byJunction, setByJunction] = useState<Record<string, string>>({})
+export function useJunctionChoices(
+  parts: readonly { id: string }[],
+  /** The choices a saved window came back with (cloningDocument.ts); none for a window that starts empty. */
+  initial?: Readonly<Record<string, string>>,
+): { byPart: Record<string, string>; byJunction: Record<string, string>; set: (partId: string, value: string | null) => void } {
+  const [byJunction, setByJunction] = useState<Record<string, string>>(() => ({ ...initial }))
   const byPart = useMemo(() => choicesByPart(byJunction, parts), [byJunction, parts])
   /** Makes the choice for the junction that follows the part `partId` (no value: takes it back). A part that is no longer in the list takes its choices with it, at the next choice. */
   const set = (partId: string, value: string | null) =>
@@ -19,5 +23,5 @@ export function useJunctionChoices(parts: readonly { id: string }[]): { byPart: 
       else delete next[key]
       return next
     })
-  return { byPart, set }
+  return { byPart, byJunction, set }
 }

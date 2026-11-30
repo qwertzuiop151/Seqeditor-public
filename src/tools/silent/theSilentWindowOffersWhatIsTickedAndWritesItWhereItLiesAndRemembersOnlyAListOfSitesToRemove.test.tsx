@@ -7,8 +7,12 @@
 //  - a change that went in turns Apply off and says so; a Cancel or a refusal does not;
 //  - the sentences under the proposals say which site cannot be removed and where, and which does not occur, only where nothing else is offered;
 //  - a goal switch clears the chosen sites in the window and in what is remembered; what is remembered is the list of sites to REMOVE, under its own key;
-//  - the map keeps the overview of all removable sites after one is picked, and its caption counts what is picked and what else is marked.
+//  - the map keeps the overview of all removable sites after one is picked, and its caption counts what is picked and what else is marked;
+//  - the NEXT STEP carries the emphasis, one element at a time: the field of the sites (or the target GC) while nothing is offered to apply, the blue Apply once something is, the choice of a
+//    change where nothing is ticked; and the sequence view is secondary: collapsed by default, below the proposals, opened and closed by its own button only (29.11.2026: before, its
+//    75 enzymes were the first thing in the window and no element was emphasised).
 import { vi } from 'vitest'
+import { useEffect } from 'react'
 import '../../workspace/headlessDomDeclaresTheInputEvent'
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -31,10 +35,16 @@ interface MapProps {
   selection?: { start: number; end: number }
   onCutsiteClick?: (name: string) => void
 }
-const map = vi.hoisted(() => ({ props: null as MapProps | null }))
+const map = vi.hoisted(() => ({ props: null as MapProps | null, mounted: false }))
 vi.mock('../../enzymes/SelectionSequenceView', () => ({
   default: (props: MapProps) => {
     map.props = props
+    useEffect(() => {
+      map.mounted = true
+      return () => {
+        map.mounted = false
+      }
+    }, [])
     return null
   },
 }))
@@ -73,6 +83,7 @@ const mounted: Array<{ unmount: () => Promise<void> }> = []
 beforeEach(() => {
   stored.clear()
   map.props = null
+  map.mounted = false
   editor.features = undefined
   vi.stubGlobal('localStorage', memoryStorage(stored))
 })
@@ -90,16 +101,26 @@ async function openOn(sequence: string, feature: { start: number; end: number; s
 }
 const replaceRange = vi.fn<ToolResultApi['replaceRange']>()
 const selectRange = vi.fn<ToolResultApi['selectRange']>()
-async function show(payload: SilentPayload, remembered?: unknown[]): Promise<void> {
+/** Mounts the window. The sequence view is collapsed (`viewOpens` false); a test that needs it open clicks its button (`openView`). */
+async function show(payload: SilentPayload, remembered?: unknown[], viewOpens = false): Promise<void> {
   if (remembered) stored.set(SILENT_MOTIFS_KEY, JSON.stringify(remembered))
   replaceRange.mockReset().mockResolvedValue(true)
   selectRange.mockReset()
   map.props = null
   mounted.push(await mount(<SilentMutationsView payload={payload} api={{ replaceRange, selectRange } as unknown as ToolResultApi} />))
   await flush()
-  // the embedded sequence view is loaded lazily: wait until it has been given its props, however long the loader takes (a condition, not a time)
+  if (viewOpens) await viewLoaded()
+  else expect(map.props, 'the sequence view opened by itself').toBeNull() // collapsed by default, opened only by its own button
+}
+/** The embedded sequence view is loaded lazily: wait until it has been given its props, however long the loader takes (a condition, not a time). */
+async function viewLoaded(): Promise<void> {
   for (let i = 0; i < 400 && map.props === null; i++) await settled(() => new Promise<void>((r) => setTimeout(r, 5)))
   expect(map.props, 'the sequence view under the controls was never rendered').not.toBeNull()
+}
+/** The user opens the sequence view with its own button. */
+async function openView(): Promise<void> {
+  await click(buttonStarting('Sequence view'))
+  await viewLoaded()
 }
 const motif = (m: string) => ({ motif: m, label: m, fromEnzyme: false })
 
@@ -143,6 +164,23 @@ describe('the protein check and Apply are over the changes that are ticked', () 
     expect(isOff(buttonStarting('Apply'))).toBe(true)
     expect(pageText()).toContain('Protein unchanged.')
     expect(pageText()).toContain('Select one change per site.')
+  })
+
+  // UI prototype R61: the blue is the ONE next required step. Apply is blue while it can act (a change is ticked and the protein stays); with nothing ticked the next step is the tick, which the
+  // line beside the button says, and with a change that would alter the protein the next step is to untick: Apply keeps the ordinary look in both, so the window never shows a faded blue.
+  it('Apply is blue only while it can act: ticked and silent = blue; nothing ticked, or the protein would change = ordinary, and blue again once it can act', async () => {
+    const isBlue = () => (buttonStarting('Apply').attributes?.class ?? '').includes('bp3-intent-primary')
+    await show(await openOn(FLANK + CODING + FLANK, { start: 10, end: 33, strand: 1 }), TWO_SITES)
+    expect(isBlue()).toBe(true)
+    await tick(checkboxes()[0])
+    expect(isOff(buttonStarting('Apply'))).toBe(true)
+    expect(isBlue()).toBe(false) // nothing ticked
+    await tick(checkboxes()[0])
+    await tick(checkboxes()[1])
+    expect(pageText()).toContain('WARNING: the protein would change.')
+    expect(isBlue()).toBe(false) // the protein would change
+    await tick(checkboxes()[1])
+    expect(isBlue()).toBe(true)
   })
 })
 
@@ -319,6 +357,7 @@ describe('the sequence view under the controls', () => {
 
   it('marks every enzyme with a site that can be removed, and picking one does not unmark the others: it comes first, the rest stay', async () => {
     await show(await openOn(SEQ, { start: 0, end: 20, strand: 1 }))
+    await openView()
     const overview = [...map.props!.enzymeNames!]
     expect(overview).toContain('EcoRI')
     expect(overview).toContain('BamHI')
@@ -334,6 +373,7 @@ describe('the sequence view under the controls', () => {
 
   it('a click on a cut site of the map picks that enzyme: the same chip as a typed name, the others still marked, and the list remembered', async () => {
     await show(await openOn(SEQ, { start: 0, end: 20, strand: 1 }))
+    await openView()
     const overview = [...map.props!.enzymeNames!]
     await settled(() => map.props!.onCutsiteClick!('BamHI'))
     await flush()
@@ -343,5 +383,201 @@ describe('the sequence view under the controls', () => {
     await settled(() => map.props!.onCutsiteClick!('BamHI')) // clicking a site that is picked already is harmless
     await flush()
     expect(JSON.parse(stored.get(SILENT_MOTIFS_KEY)!)).toHaveLength(1)
+  })
+})
+
+// ---- the start from the right-click menu of a cut site ---------------------------------------------------------------------------------------------------------------------------------------
+// cutSiteQuickPath.ts: the window opens with the enzyme of that site as the one site to remove, the recognition site as the selection (the search range), and its proposals at once; the list that is remembered
+// (a standing list of sites to remove) is neither used nor overwritten by it.
+describe('a start with the enzyme of a cut site as its seed', () => {
+  const SEQ = 'ATGGAATTCAAAGGATCCTAA' // ATG GAA TTC AAA GGA TCC TAA: EcoRI GAATTC at 3..8, BamHI GGATCC at 12..17
+  const seeded = async (enzyme: string, selection: { start: number; end: number }): Promise<SilentPayload> => ({ ...(await openOn(SEQ, { start: 0, end: 20, strand: 1 }, selection)), siteSeed: { enzyme } })
+
+  it('has the enzyme chosen as the one site to remove, its proposals on screen, Apply the one blue button, and the view collapsed', async () => {
+    await show(await seeded('EcoRI', { start: 3, end: 8 }))
+    expect(chipNames()).toContain('EcoRI')
+    expect(pageText()).toContain('selection 6 bp')
+    expect(pageText()).toMatch(/\d+ proposals?, ordered by number of base changes\. Protein unchanged\./)
+    expect(pickerIsNext()).toBe(false)
+    expect(blueButtons()).toHaveLength(1)
+    expect(blueButtons()[0]).toMatch(/^Apply \d+ base changes? at 1 site$/)
+    expect(map.mounted).toBe(false)
+    await openView()
+    expect(map.props!.selection).toEqual({ start: 3, end: 8 })
+  })
+
+  it('offers the sites of that selection and no other: the BamHI site of the same CDS is not in the search range', async () => {
+    await show(await seeded('EcoRI', { start: 3, end: 8 }))
+    expect(pageText()).toContain('EcoRI 4-9')
+    expect(pageText()).not.toContain('BamHI')
+  })
+
+  it('takes the place of the remembered list of sites, and leaves that list as it was until the user changes the window', async () => {
+    await show(await seeded('EcoRI', { start: 3, end: 8 }), [motif('GGATCC')])
+    expect(chipNames()).toContain('EcoRI')
+    expect(chipNames()).not.toContain('GGATCC')
+    expect(JSON.parse(stored.get(SILENT_MOTIFS_KEY)!)).toEqual([motif('GGATCC')])
+    await addSite('GGATCC') // a change the user makes is remembered, as in every other window
+    expect(JSON.parse(stored.get(SILENT_MOTIFS_KEY)!)).toEqual([{ motif: 'GAATTC', label: 'EcoRI', fromEnzyme: true }, motif('GGATCC')])
+  })
+
+  it('an enzyme the window does not know gives the window it would have had without a seed', async () => {
+    await show(await seeded('NoSuchEnzymeX', { start: 3, end: 8 }), [motif('GAATTC')])
+    expect(chipNames()).toContain('GAATTC')
+    expect(chipNames()).not.toContain('NoSuchEnzymeX')
+  })
+})
+
+// ---- what carries the emphasis of the next step ------------------------------------------------------------------------------------------------------------------------------------------
+// A project rule: blue is the ONE next step. Where the next step is a field it is that field that carries the emphasis (ui/nextStepField.tsx: the class `is-next` on the wrapper of the input), and the big view steps
+// back until the step is done. Read from the real window, state by state.
+const pickerInput = () => everyNode().find((n) => n.tagName === 'INPUT' && n.attributes?.placeholder === 'Enzyme name or DNA motif')!
+const pickerIsNext = () => (pickerInput().parentNode?.attributes?.class ?? '').split(' ').includes('is-next')
+const blueButtons = () => everyNode().filter((n) => n.tagName === 'BUTTON' && (n.attributes?.class ?? '').split(' ').includes('bp3-intent-primary')).map((n) => n.textContent)
+const toggle = () => buttonStarting('Sequence view')
+const labelOf = (start: string) => everyNode().find((n) => n.tagName === 'SPAN' && n.textContent.startsWith(start))!
+const styleOf = (n: ShimNode) => (n as unknown as { style: Record<string, unknown> }).style
+
+describe('removing a site: the next step is the field of the sites, then the change to apply', () => {
+  it('with no site chosen the field is the next step: it carries the emphasis, its label is read at the size of the window\'s own text, no button is blue and the view is closed', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }))
+    expect(pickerIsNext()).toBe(true)
+    expect(styleOf(labelOf('Sites to remove'))).toMatchObject({ fontSize: '13px', fontWeight: '600' })
+    expect(blueButtons()).toEqual([])
+    expect(toggle().attributes?.['aria-expanded']).toBe('false')
+    expect(map.props).toBeNull()
+    expect(pageText()).toContain('Select an enzyme or enter a motif.')
+  })
+
+  it('says what the view holds even while it is closed: the range and the number of enzymes with a removable site', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }))
+    expect(pageText()).toMatch(/1-12 · \d+ enzymes? with a removable site/)
+  })
+
+  it('once a site is chosen that has proposals the field steps back, Apply is the one blue button, and the view stays collapsed', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }), [motif('CATG')])
+    expect(pickerIsNext()).toBe(false)
+    expect(styleOf(labelOf('Sites to remove'))).not.toMatchObject({ fontSize: '13px' })
+    expect(blueButtons()).toEqual(['Apply 1 base change at 1 site'])
+    expect(toggle().attributes?.['aria-expanded']).toBe('false')
+    expect(map.mounted).toBe(false)
+  })
+
+  it('a chosen site that gives no proposal leaves the field the next step: there is nothing to apply, and the view stays collapsed', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }), [motif('GGATCC')])
+    expect(pickerIsNext()).toBe(true)
+    expect(blueButtons()).toEqual([])
+    expect(map.mounted).toBe(false)
+  })
+
+  it('choosing the first site in the window moves the emphasis from the field to Apply and leaves the view collapsed', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }))
+    expect(pickerIsNext()).toBe(true)
+    await addSite('CATG')
+    expect(pickerIsNext()).toBe(false)
+    expect(blueButtons()).toEqual(['Apply 1 base change at 1 site'])
+    expect(map.mounted).toBe(false)
+  })
+
+  it('the view stands after the proposals and after Apply, not before: the steps are in the order of the work', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }), [motif('CATG')])
+    const order = everyNode()
+    const at = (pred: (n: ShimNode) => boolean) => order.findIndex(pred)
+    const table = at((n) => n.tagName === 'TABLE')
+    const apply = at((n) => n.tagName === 'BUTTON' && n.textContent.startsWith('Apply'))
+    const view = at((n) => n === toggle())
+    expect(table).toBeGreaterThan(-1)
+    expect(table).toBeLessThan(apply)
+    expect(apply).toBeLessThan(view)
+  })
+
+  it('where nothing is ticked the choice of a change is the next step: its sentence stands above the table at the size of the window\'s own text, Apply is off and not blue', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }), [motif('CATG')])
+    await tick(checkboxes()[0]) // the one row is un-ticked
+    expect(checkboxes().map((b) => b.checked)).toEqual([false])
+    const sentence = everyNode().find((n) => n.tagName === 'DIV' && n.textContent === 'Select one change per site.')!
+    expect(sentence).toBeDefined()
+    expect(styleOf(sentence)).toMatchObject({ fontSize: '13px' })
+    const order = everyNode()
+    expect(order.indexOf(sentence)).toBeLessThan(order.findIndex((n) => n.tagName === 'TABLE'))
+    expect(blueButtons()).toEqual([])
+    expect(isOff(buttonStarting('Apply'))).toBe(true)
+  })
+})
+
+describe('the sequence view is opened and closed by its own button', () => {
+  it('opens on the press, shows the sites as before, and goes again on the next press', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }))
+    expect(map.mounted).toBe(false)
+    await openView()
+    expect(map.mounted).toBe(true)
+    expect(toggle().attributes?.['aria-expanded']).toBe('true')
+    await click(toggle())
+    expect(toggle().attributes?.['aria-expanded']).toBe('false')
+    expect(map.mounted).toBe(false)
+  })
+
+  it('stays as the user left it: opened by its button it stays open while sites change, and a goal switch hands the decision back to the window (collapsed)', async () => {
+    await show(await openOn(BLOCKED, { start: 0, end: 11, strand: 1 }), [motif('CATG')])
+    expect(map.mounted).toBe(false)
+    await openView()
+    await addSite('ACGT')
+    expect(map.mounted).toBe(true)
+    await click(buttonStarting('Introduce a site'))
+    await flush()
+    expect(toggle().attributes?.['aria-expanded']).toBe('false') // nothing chosen under the new goal: the window's own decision
+  })
+})
+
+describe('introducing a site: the same steps, and the choice of a change is a step of its own', () => {
+  // GAG TTT = Glu Phe; GAA TTC is the same protein and IS an EcoRI site
+  const INTRODUCE = FLANK + 'ATGGAGTTTAAA' + FLANK
+
+  it('opens on the field of the sites as the next step, and once a site that can be created is chosen the choice of a change is, with nothing ticked and Apply not blue', async () => {
+    await show(await openOn(INTRODUCE, { start: 10, end: 21, strand: 1 }))
+    await click(buttonStarting('Introduce a site'))
+    await flush()
+    expect(pickerIsNext()).toBe(true)
+    expect(styleOf(labelOf('Sites to introduce'))).toMatchObject({ fontSize: '13px' })
+    await addSite('GAATTC')
+    expect(pickerIsNext()).toBe(false)
+    expect(checkboxes().some((b) => b.checked)).toBe(false) // nothing is preselected under this goal
+    expect(everyNode().some((n) => n.tagName === 'DIV' && n.textContent === 'Select a change.')).toBe(true)
+    expect(blueButtons()).toEqual([])
+    await tick(checkboxes()[0])
+    expect(blueButtons()).toHaveLength(1)
+    expect(blueButtons()[0]).toMatch(/^Apply \d+ base changes? at 1 site$/)
+    expect(everyNode().some((n) => n.tagName === 'DIV' && n.textContent === 'Select a change.')).toBe(false)
+  })
+})
+
+describe('adjusting GC: the target is the next step until one is chosen', () => {
+  const GC_PAYLOAD = FLANK + 'ATGGAGTTTAAAGGTTCACCGTAA' + FLANK
+  const targetField = () => everyNode().find((n) => n.tagName === 'INPUT' && n.attributes?.type === 'number')!
+  const targetIsNext = () => (targetField().parentNode?.attributes?.class ?? '').split(' ').includes('is-next')
+
+  it('carries the emphasis before a target is typed (the starting value is no choice of his), and Apply is not blue even where that value already gives a plan', async () => {
+    await show(await openOn(GC_PAYLOAD, { start: 10, end: 33, strand: 1 }))
+    await click(buttonStarting('Adjust GC'))
+    await flush()
+    expect(targetIsNext()).toBe(true)
+    expect(blueButtons()).toEqual([])
+  })
+
+  it('hands the emphasis to Apply once a target is typed that gives a plan, and takes it back where the target is the content the region has already (no change to propose)', async () => {
+    await show(await openOn(GC_PAYLOAD, { start: 10, end: 33, strand: 1 }))
+    await click(buttonStarting('Adjust GC'))
+    await flush()
+    await typeIntoField(targetField(), '70', 'number')
+    await flush()
+    expect(targetIsNext()).toBe(false)
+    expect(blueButtons()).toHaveLength(1)
+    expect(blueButtons()[0]).toMatch(/^Apply all \d+ change/)
+    // 9 of the 24 bases are G or C: 37.5 % is what the region has, and no change is proposed for it
+    await typeIntoField(targetField(), '37.5', 'number')
+    await flush()
+    expect(checkboxes()).toEqual([])
+    expect(blueButtons()).toEqual([])
+    expect(targetIsNext()).toBe(true)
   })
 })

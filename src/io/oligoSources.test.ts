@@ -249,8 +249,8 @@ describe('readProblems (what a read of the lists leaves for the next report)', (
   })
   it('names each list that could not be read with its reason, and a read that took long', () => {
     const gone: StoredOligoTable = { name: 'b.csv', path: 'W:/lists/b.csv', parse: { oligos: [], skipped: 0 }, readError: 'The file is not at W:/lists/b.csv.' }
-    expect(readProblems([ok, gone], 12)).toBe('Oligo lists, not read: b.csv: The file is not at W:/lists/b.csv.')
-    expect(readProblems([ok], SLOW_READ_MS + 800)).toBe(`Oligo lists, the read took ${SLOW_READ_MS + 800} ms`)
+    expect(readProblems([ok, gone], 12)).toBe('Oligo tables, not read: b.csv: The file is not at W:/lists/b.csv.')
+    expect(readProblems([ok], SLOW_READ_MS + 800)).toBe(`Oligo tables, the read took ${SLOW_READ_MS + 800} ms`)
   })
 })
 

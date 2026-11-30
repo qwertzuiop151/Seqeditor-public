@@ -152,7 +152,7 @@ describe('text and sheets', () => {
     const ok = patchXlsxOligos(wb, [{ name: 'oDC200', sequence: SEQ(200) }], 'Sheet1')
     expect(ok.ok && ok.sheet).toBe('Sheet1')
     const bad = patchXlsxOligos(wb, [{ name: 'oDC200', sequence: SEQ(200) }], 'Gone')
-    expect(bad).toEqual({ ok: false, error: 'The list is not on sheet Gone any more (found on Sheet1).' }) // the sheet is the reader's (pickOligoSheet); the message names what was checked
+    expect(bad).toEqual({ ok: false, error: 'The table is not on sheet Gone any more (found on Sheet1).' }) // the sheet is the reader's (pickOligoSheet); the message names what was checked
   })
 
   it('refuses what is not a workbook with the two columns, in words that name what was tested', () => {

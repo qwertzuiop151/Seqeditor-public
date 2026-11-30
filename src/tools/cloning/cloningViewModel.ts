@@ -19,17 +19,29 @@ export function junctionsByPart(plan: CloningPlan | null): Map<number, Junction>
   return out
 }
 
-/** Part id to the name of the molecule whose primer carries it, for the parts the plan does not amplify. */
-export function carriedBy(plan: CloningPlan | null): Map<string, string> {
-  const out = new Map<string, string>()
+/** Part id to the names of the molecules whose primers carry it, for the parts the plan does not amplify: one, or two where the part is carried half on each neighbour (the left one first). */
+export function carriedHosts(plan: CloningPlan | null): Map<string, string[]> {
+  const out = new Map<string, string[]>()
   if (!plan) return out
   for (const span of plan.parts) {
     const host = span.members?.find((m) => !m.carried)
     if (!host) continue
-    for (const m of span.members ?? []) if (m.carried) out.set(m.id, host.name)
+    for (const m of span.members ?? []) if (m.carried) out.set(m.id, [...(out.get(m.id) ?? []), host.name])
   }
   return out
 }
+
+/** Part id to the name of the molecule whose primer carries it, for the parts the plan does not amplify; where the part is carried half on each neighbour, both names ("A and B"). */
+export function carriedBy(plan: CloningPlan | null): Map<string, string> {
+  return new Map([...carriedHosts(plan)].map(([id, hosts]) => [id, hosts.join(' and ')]))
+}
+
+/**
+ * The construct a part is amplified from as the planners are given it: its source, except for a part made from oligos, which has no template of its own (an overlap-extension part is amplified from
+ * the part as its tiles assemble it, a duplex is no PCR), so that the oligos of the tables at its ends are found on the part itself. The ONE definition: the window makes the planners' parts with it
+ * (`planInputOf`) and a saved window makes them again from the file (`cloningDocument.restoredPlanOf`).
+ */
+export const templateOfPlannerPart = (p: Pick<AssemblyPart, 'template' | 'madeBy'>): AssemblyPart['template'] => (p.madeBy ? undefined : p.template)
 
 /**
  * The parts as the planners read them: each with the construct it was cut out of (its PCR template) and the oligos of the tables at its ends (existingOligos.ts): the oligo that anneals there
@@ -38,8 +50,9 @@ export function carriedBy(plan: CloningPlan | null): Map<string, string> {
  */
 export function planInputOf(parts: readonly AssemblyPart[], oligos: readonly Oligo[]): CloningPart[] {
   return parts.map((p) => {
-    const base: CloningPart = { id: p.id, name: p.name, sequence: p.sequence, template: p.template }
-    const ends = oligos.length ? findExistingOligos(base, oligos) : {}
+    const base: CloningPart = { id: p.id, name: p.name, sequence: p.sequence, template: templateOfPlannerPart(p), ...(p.madeBy ? { madeBy: p.madeBy } : {}) }
+    // a duplex has no primer to take from the tables
+    const ends = oligos.length && p.madeBy !== 'annealed' ? findExistingOligos(base, oligos) : {}
     return {
       ...base,
       fixedForward: ends.forward?.sequence,
@@ -79,10 +92,42 @@ export function choicesByPart(choices: Readonly<Record<string, string>>, parts: 
   return out
 }
 
+/**
+ * The name the product of Custom cloning and its assembly map are written under: what the user typed in the field; else the name of the list (the design it was handed over from); else
+ * "Assembly of N parts". One rule for both methods, Gibson and Type IIS.
+ */
+export function productNameOf(typed: string, listName: string, partCount: number): string {
+  return typed.trim() || listName.trim() || `Assembly of ${partCount} parts`
+}
+
 /** The same choices without those of a part that is no longer in the list (a part that was removed takes its junctions' choices with it). */
 export function choicesOfPartsThatStay(choices: Readonly<Record<string, string>>, parts: readonly { id: string }[]): Record<string, string> {
   const ids = new Set(parts.map((p) => p.id))
   return Object.fromEntries(Object.entries(choices).filter(([key]) => key.split('|').every((id) => ids.has(id))))
+}
+
+/**
+ * Whether two lists are the same parts apart from whether each is written as a feature of its own (`unmarked`): the switch of the parts list changes the finished construct and
+ * nothing the planners are asked, so it must not make a plan again (seconds for many parts). Every other field, the ids included, has to be the same object or value.
+ */
+export function samePartsApartFromTheirMarking<T extends object>(a: readonly T[], b: readonly T[]): boolean {
+  const fieldsOf = (p: T) => Object.keys(p).filter((k) => k !== 'unmarked')
+  return (
+    a.length === b.length &&
+    a.every((p, i) => {
+      const [fa, fb] = [fieldsOf(p), fieldsOf(b[i])]
+      return fa.length === fb.length && fa.every((k) => Object.is((p as Record<string, unknown>)[k], (b[i] as Record<string, unknown>)[k]))
+    })
+  )
+}
+
+/** The parts a plan was made for, with the switches of the parts as they are NOW (matched by id): the product it opens follows the switch, the plan does not. */
+export function withTheMarkingOf<T extends { id: string; unmarked?: boolean }>(made: readonly T[], now: readonly { id: string; unmarked?: boolean }[]): T[] {
+  return made.map((p) => {
+    const current = now.find((x) => x.id === p.id)
+    if (!current || !!current.unmarked === !!p.unmarked) return p
+    return { ...p, unmarked: current.unmarked ? true : undefined }
+  })
 }
 
 /**
@@ -173,6 +218,10 @@ export const pairedBases = (binding: ReadonlyMap<string, number>, p: DesignedPri
  * (its source was too large to keep, or could not be stored) is its own template, whatever its source says: the source is where it came from.
  */
 export function templateLabel(plan: CloningPlan, parts: AssemblyPart[], amplicon: CloningPlan['amplicons'][number]): string {
+  // a part made from oligos has no template: its duplex is made of two annealed oligos, an overlap-extension part is amplified from what its tiles assemble
+  if (amplicon.made === 'annealed') return 'annealed oligos'
+  const tiled = plan.made?.find((m) => m.id === amplicon.moleculeId && m.mode === 'overlap')
+  if (tiled) return `assembled from ${tiled.oligos.length} oligos`
   const part = parts.find((p) => p.id === amplicon.moleculeId)
   if (part) return (part.template && part.source) || 'the part itself'
   const product = plan.products.find((p) => p.outputId === amplicon.moleculeId)
@@ -212,6 +261,9 @@ export function oligoSegments(primer: DesignedPrimer, enzymeName: string | undef
     run(g.spacerLen, 'spacer')
     run(g.overhangLen, 'overhang')
     run(tailLen - i, 'tail')
+  } else if (primer.presents) {
+    // an oligo of an annealed duplex: its first bases are the overhang it presents to the neighbour, the rest pairs with the other oligo of the duplex
+    for (let i = 0; i < Math.min(primer.presents, tailLen); i++) roles[i] = 'overhang'
   } else if (primer.carried) {
     // a tail without a site is an overlap, except the bases at its 3' end that are a short part the primer carries: the molecule's own bases, "tail" here
     for (let i = Math.max(0, tailLen - primer.carried); i < tailLen; i++) roles[i] = 'tail'

@@ -1,6 +1,6 @@
 // Issue #95 — with nothing typed, Quick-open leads with the constructs opened last.
 import { describe, it, expect } from 'vitest'
-import { withRecent, recentRank, recentKey, RECENT_LIMIT } from './recentConstructs'
+import { withRecent, recentRank, recentKey, RECENT_LIMIT, recentItems } from './recentConstructs'
 import { matchFolderFiles, type QuickOpenFile } from './quickOpen'
 
 describe('recent list', () => {
@@ -64,5 +64,19 @@ describe('quick-open ordering with recents', () => {
     const out = matchFolderFiles(many, '', 12, rankBy(['f29.gb']))
     expect(out).toHaveLength(12)
     expect(out[0].rel).toBe('f29.gb')
+  })
+})
+
+// UI prototype F3 (28.11.2026): the start screen lists the recently opened constructs without a click.
+describe('recentItems', () => {
+  const files = [{ k: 'a' }, { k: 'b' }, { k: 'c' }, { k: 'd' }]
+  it('gives the opened ones, most recent first, capped', () => {
+    expect(recentItems(files, ['c', 'a', 'd'], (f) => f.k, 2).map((f) => f.k)).toEqual(['c', 'a'])
+  })
+  it('skips a remembered construct that is not in the folders any more', () => {
+    expect(recentItems(files, ['gone', 'b'], (f) => f.k, 8).map((f) => f.k)).toEqual(['b'])
+  })
+  it('nothing opened yet: nothing', () => {
+    expect(recentItems(files, [], (f) => f.k, 8)).toEqual([])
   })
 })

@@ -6,7 +6,8 @@
 // copies of a warning drift, and a warning that reads differently in two windows is worse than
 // none. Project rules.
 import type { CSSProperties, ReactNode } from 'react'
-import { scanNoticeText, type ScanStopReason, type QuickOpenFolder } from '../io/quickOpen'
+import { folderReadProgressText, folderScanDoneText, folderScanProgressText, scanNoticeText, type ScanStopReason, type QuickOpenFolder } from '../io/quickOpen'
+import DataLinkButton from '../ui/DataLinkButton'
 
 /** What a folder walk reported back, as far as the UI cares. */
 export interface ScanNoticeState {
@@ -53,17 +54,8 @@ export function FolderChips({
           </button>
         </span>
       ))}
-      <button
-        type="button"
-        className="bp3-button bp3-minimal bp3-small"
-        style={{ fontSize: 11 }}
-        onMouseDown={(e) => {
-          e.preventDefault()
-          onAdd()
-        }}
-      >
-        + Folder
-      </button>
+      {/* G1: another folder of the user's comes in here (data-link look; on mousedown so a Quick-open field keeps its list). */}
+      <DataLinkButton what="folder" size="small" linked={folders.length > 0} style={{ fontSize: 11 }} onMouseDownInstead onClick={onAdd} />
       {children}
     </div>
   )
@@ -80,6 +72,37 @@ export function FolderChips({
  *
  * There is no "Scan fully" button any more (22.11.2026): every walk is the whole walk.
  */
+/**
+ * THE state of the folder read, beside the folder chips (UI prototype c, 28.11.2026: a folder scan that showed nothing read as a broken app).
+ * While a walk runs: a spinning ring and "Indexing folder: 340 sequence files found"; when it is done: the count. One component for the start screen, the Quick-open list, Search library and the Digest picker (#57); the
+ * numbers come from the one walk each place already runs. A walk that was cut short or could not read a folder says so in ScanNotice below.
+ */
+export function FolderScanStatus({
+  scanning,
+  count,
+  reading = null,
+}: {
+  scanning: { found: number } | null
+  count: number | null
+  /** Search library: after the walk, the files are read for the index; that phase is shown the same way. */
+  reading?: { done: number; total: number } | null
+}) {
+  if (scanning || reading) {
+    return (
+      <span className="app-folder-scan is-running" data-folder-scan role="status">
+        <span className="app-folder-scan__spinner" aria-hidden="true" />
+        {scanning ? folderScanProgressText(scanning.found) : folderReadProgressText(reading!.done, reading!.total)}
+      </span>
+    )
+  }
+  if (count === null) return null
+  return (
+    <span className="app-folder-scan" data-folder-scan role="status">
+      {folderScanDoneText(count)}
+    </span>
+  )
+}
+
 export function ScanNotice({ scan }: { scan: ScanNoticeState | null }) {
   const text = scanNoticeText(scan)
   if (!text) return null

@@ -212,7 +212,7 @@ describe('what cannot be written comes back as a sentence', () => {
     state = 'missing'
     expect((await writeOligosIntoTable(entry, oligos)).kind === 'none').toBe(true)
     expect(await writeOligosIntoTable({ ...entry, path: undefined }, oligos)).toEqual({ kind: 'none', why: 'oDC_list.xlsx has no stored file path; adding the file again once enables writing into it.' })
-    expect(await writeOligosIntoTable({ ...entry, path: 'C:\\lists\\x.csv' }, oligos)).toEqual({ kind: 'none', why: 'Only .xlsx lists are written into.' })
+    expect(await writeOligosIntoTable({ ...entry, path: 'C:\\lists\\x.csv' }, oligos)).toEqual({ kind: 'none', why: 'Only .xlsx tables are written into.' })
     delete (globalThis as unknown as { window?: unknown }).window
     expect(await writeOligosIntoTable(entry, oligos)).toEqual({ kind: 'none', why: 'Writing into a file needs the desktop app.' })
   })
@@ -244,7 +244,7 @@ describe('the sentence for the toast', () => {
   })
 
   it('a failure says that nothing was written, and why (the file is the truth: the app keeps no copy of its own)', () => {
-    expect(describeOligoWrite({ kind: 'none', why: 'Only .xlsx lists are written into.' }, 'a.csv')).toEqual({ level: 'warning', text: 'Nothing was written. Only .xlsx lists are written into.' })
+    expect(describeOligoWrite({ kind: 'none', why: 'Only .xlsx tables are written into.' }, 'a.csv')).toEqual({ level: 'warning', text: 'Nothing was written. Only .xlsx tables are written into.' })
   })
 
   // INVERTED 20.11.2026: there is no list in the app that takes the oligos instead of the file, so a refusal never says "added in SeqEditor only"
@@ -319,11 +319,11 @@ describe('the list as the running Excel holds it', () => {
     withReader({ state: 'busy' })
     expect(await readListFromOpenWorkbook(entry)).toBe(EXCEL_BUSY)
     withReader({ state: 'error', message: 'Call was rejected by callee.' })
-    expect(await readListFromOpenWorkbook(entry)).toBe('the list is open in Excel and could not be read from there: Call was rejected by callee.')
+    expect(await readListFromOpenWorkbook(entry)).toBe('the table is open in Excel and could not be read from there: Call was rejected by callee.')
     withReader(() => {
       throw new Error('Excel did not answer.')
     })
-    expect(await readListFromOpenWorkbook(entry)).toBe('the list is open in Excel and could not be read from there: Excel did not answer.')
+    expect(await readListFromOpenWorkbook(entry)).toBe('the table is open in Excel and could not be read from there: Excel did not answer.')
   })
 
   it('a list without a path, a list that is not .xlsx, and an app without the channel are not asked', async () => {

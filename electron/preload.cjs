@@ -8,7 +8,13 @@ contextBridge.exposeInMainWorld('seqEditorNative', {
   // Sequence-file paths under `dir` (recursive), filtered to `exts` (renderer's QUICKOPEN_EXTS).
   // Resolves to { files, truncated, reason, stats } — the caller MUST surface `truncated`, or a
   // scan cut short by a cap looks exactly like an empty folder.
-  listFolder: (dir, exts) => ipcRenderer.invoke('quickopen:listFolder', dir, exts),
+  listFolder: (dir, exts, scanId) => ipcRenderer.invoke('quickopen:listFolder', dir, exts, scanId),
+  // UI prototype c: the progress of a folder walk started with a scan id; returns the unsubscribe.
+  onListProgress: (cb) => {
+    const h = (_e, scanId, p) => cb(scanId, p)
+    ipcRenderer.on('quickopen:listProgress', h)
+    return () => ipcRenderer.removeListener('quickopen:listProgress', h)
+  },
   // Read one file by name from `dir` → { name, data: ArrayBuffer }.
   readFile: (dir, name) => ipcRenderer.invoke('quickopen:readFile', dir, name),
   // issue #101 — the OS "Open" dialog from the MAIN process, and the chosen files' bytes with it.

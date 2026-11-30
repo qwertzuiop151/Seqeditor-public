@@ -19,6 +19,7 @@ import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'r
 import { getAllEnzymeDefs } from '../../enzymes/enzymeData'
 import { getCustomEnzymes } from '../../enzymes/enzymeStorage'
 import EnzymeKitHint from '../../enzymes/EnzymeKitHint'
+import { nextFieldClass } from '../../ui/nextStepField'
 import '../../enzymes/EnzymePanel.css'
 import { MIN_SPECIFIC_BASES, mergeAvoidMotifs, resolveAvoidToken, type AvoidMotif } from './avoidMotifs'
 
@@ -35,6 +36,7 @@ export default function AvoidSitesPicker({
   emptyNote,
   inline = false,
   trailing,
+  isNext,
 }: {
   value: AvoidMotif[]
   onChange: (next: AvoidMotif[]) => void
@@ -65,6 +67,12 @@ export default function AvoidSitesPicker({
   inline?: boolean
   /** In the one-row form, shown at the right end of the row (a count that belongs to the picker's subject). */
   trailing?: ReactNode
+  /**
+   * Choosing the sites is the NEXT STEP of the window (where the next step is a field or a picker, exactly that element carries the emphasis of the next step): the field takes
+   * the look of the input field that is the next step (ui/nextStepField.tsx) and the label is read at normal size and contrast. Left out, the picker is as it was (Codon window: the avoid list is
+   * a standing preference, never a required step); `false` is a picker that is not the next step now.
+   */
+  isNext?: boolean
 }) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -113,11 +121,11 @@ export default function AvoidSitesPicker({
 
   return (
     <div style={inline ? wrapInline : wrap}>
-      <span style={lbl} title={inline ? hint : undefined}>
+      <span style={isNext ? lblNext : lbl} title={inline ? hint : undefined}>
         {label}
       </span>
       <div style={row}>
-        <div style={{ position: 'relative' }}>
+        <div style={{ position: 'relative' }} className={isNext === undefined ? undefined : nextFieldClass(isNext)}>
           <input
             ref={inputRef}
             value={text}
@@ -223,6 +231,8 @@ export default function AvoidSitesPicker({
 const wrap: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 320 }
 const wrapInline: CSSProperties = { display: 'flex', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, minWidth: 0 }
 const lbl: CSSProperties = { fontSize: 11, opacity: 0.6 }
+// the label of the picker while choosing the sites is the next step: the name of that step, at the size of the window's own text
+const lblNext: CSSProperties = { fontSize: 13, fontWeight: 600 }
 const row: CSSProperties = { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }
 const input: CSSProperties = {
   background: '#0e1116',

@@ -13,6 +13,8 @@ import {
   type FindStrand, type UnifiedMatch,
 } from './findController'
 import { useOveSelector } from '../ove/useOveSelector'
+// R61: the chosen strand is pressed, not blue (Find has no required button: typing finds).
+import { segmentButtonClass } from '../ui/segmentButton'
 
 const STRANDS: Array<{ id: FindStrand; label: string; title: string }> = [
   { id: 'both', label: 'Both', title: 'Both strands' },
@@ -163,7 +165,7 @@ export default function FindPopup({
             type="button"
             role="radio"
             aria-checked={strand === s.id}
-            className={`bp3-button bp3-small${strand === s.id ? ' bp3-intent-primary' : ''}`}
+            className={segmentButtonClass(strand === s.id)}
             title={s.title}
             onClick={() => {
               setStrand(s.id)

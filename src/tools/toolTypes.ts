@@ -38,8 +38,10 @@ export interface ToolResult {
 /** Chaining API handed to a tool's result view (open a result, or apply it back to the source). */
 export interface ToolResultApi {
   /** Open `content` as a new editable window (routed by the filename's extension, e.g. .fasta/.gb).
-   *  The window has no file behind it, so it starts UNSAVED (issue #167): dot on the pill, a question on close. */
-  openFile: (filename: string, content: string) => void
+   *  The window has no file behind it, so it starts UNSAVED (issue #167): dot on the pill, a question on close.
+   *  `options.enzymes`: names of restriction enzymes the window shows the cut sites of at once (a product of a cloning plan: the enzymes the plan used);
+   *  without it a new window shows no cut sites. */
+  openFile: (filename: string, content: string, options?: { enzymes?: readonly string[] }) => void
   /** Open an EXISTING file object as a new window. Needed for binary formats (.sbd), where the
    *  text-based openFile above would corrupt the content (issue #46 library search opens folder hits).
    *  `select` (0-based inclusive) pre-selects that range in the opened editor and scrolls to it, so

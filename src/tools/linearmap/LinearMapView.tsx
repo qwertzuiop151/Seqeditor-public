@@ -24,6 +24,8 @@ import { colourKey } from '../ogdraw/ogdrawClasses'
 import { ogdrawPptx, stackDrawings } from './ogdrawSlide'
 import { framedMapOfSelection } from './framedLinearMap'
 import './linearMap.css'
+// R61: the chosen drawing is pressed, not blue.
+import { segmentButtonClass } from '../../ui/segmentButton'
 
 export interface LinearMapPayload {
   editorName: string
@@ -259,13 +261,14 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
             const blocked = d.key === 'ogdraw-circular' ? circularBlocked : null
             return (
               <button key={d.key} type="button" role="radio" aria-checked={engine === d.key} disabled={!!blocked} title={blocked ?? undefined}
-                className={`bp3-button bp3-small${engine === d.key ? ' bp3-intent-primary' : ''}`} onClick={() => setDrawing(d.key)}>
+                className={segmentButtonClass(engine === d.key)} onClick={() => setDrawing(d.key)}>
                 {d.label}
               </button>
             )
           })}
         </div>
-        <button className="bp3-button bp3-intent-primary" onClick={save} disabled={!canSave}>Save PowerPoint</button>
+        {/* R61: the one next step is the save; blue only while it can act (a grey blue read as "press me" with nothing to save). */}
+        <button type="button" className={canSave ? 'bp3-button bp3-intent-primary bp3-icon-export' : 'bp3-button bp3-icon-export'} onClick={save} disabled={!canSave}>Save PowerPoint</button>
         {message && <span className="lmap-message">{message}</span>}
         {engine === 'boxes' && 'error' in res && <span className="lmap-message">{res.error}</span>}
         {og && 'error' in og && <span className="lmap-message">{og.error}</span>}

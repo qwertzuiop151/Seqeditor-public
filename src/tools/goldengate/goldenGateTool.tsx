@@ -15,5 +15,6 @@ export const goldenGateTool: ToolDef = {
   singleton: true,
   run: async (): Promise<ToolResult | null> => ({ title: 'Golden Gate assembly', payload: {} }),
   // Forward the function by reference (see librarySearchTool: a narrowing wrapper drops arguments).
-  renderResult: (_payload, api) => <GoldenGateView onOpenFile={api.openFile} />,
+  // the payload is `{}` for a window that starts empty and holds the document of the file a window is opened from (goldenGateDocument.ts)
+  renderResult: (payload, api) => <GoldenGateView onOpenFile={api.openFile} payload={payload} />,
 }

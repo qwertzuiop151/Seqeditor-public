@@ -156,11 +156,16 @@ describe('the window itself', () => {
     expect(window_).toMatch(/useRememberedPrimerNames\(\)/)
     expect(window_).not.toMatch(/useState<PrimerNames>/)
     expect(window_).not.toMatch(/\bloadPrimerNames\b/)
-    expect(window_).toMatch(/void withPrimerName\(primerNames, sequence, name\)/)
+    // the rename is in the hook that lays the names of a file the window was opened from over the stored ones; it writes the STORED names (useSavedChoices.ts), and the window keeps no copy of those
+    expect(window_).toMatch(/useSavedChoices\(saved, \{[^}]*names: storedNames/)
+    const hook = readFileSync(new URL('./useSavedChoices.ts', import.meta.url), 'utf8')
+    expect(hook).toMatch(/void withPrimerName\(stored\.names, sequence, name\)/)
   })
 
   it('has the one hook for the choices per junction and no table of its own for either kind', () => {
-    expect(window_).toMatch(/useJunctionChoices\(parts\)/)
+    // (a window opened from a file starts them from the choices it was saved with)
+    expect(window_).toMatch(/useJunctionChoices\(parts, saved\?\.overhangs\)/)
+    expect(window_).toMatch(/useJunctionChoices\(parts, saved\?\.junctionEnzymes\)/)
     expect(window_).not.toMatch(/PinsOfJunctions|choicesOfPartsThatStay/)
   })
 })

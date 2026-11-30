@@ -12,7 +12,8 @@ const src = readFileSync(new URL('./DesignEditor.tsx', import.meta.url), 'utf8')
 describe('the designer keyboard handler', () => {
   it('leaves Ctrl+Z and Ctrl+Y to a text field', () => {
     const handler = src.slice(src.indexOf('const onKeyDown = (e: React.KeyboardEvent) => {'))
-    const guard = handler.indexOf('if (isEditableTarget(e.target)) return')
+    // revised 29.11.2026 (the switch "Annotate block"): a checkbox is focused by a click but takes no text, so Ctrl+Z there is the window's (isTextEntryTarget, util/dom.ts)
+    const guard = handler.indexOf('if (isTextEntryTarget(e.target)) return')
     const undoBranch = handler.indexOf("if (k === 'z' && !e.shiftKey) {")
     expect(guard).toBeGreaterThan(0)
     expect(guard).toBeLessThan(undoBranch)

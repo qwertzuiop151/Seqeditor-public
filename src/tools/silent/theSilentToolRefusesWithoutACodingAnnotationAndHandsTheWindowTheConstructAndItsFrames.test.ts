@@ -91,3 +91,25 @@ describe('what the window is given', () => {
     expect(silentMutationsTool.needs).toEqual({ target: 'a selection within a coding region', gate: 'selection' })
   })
 })
+
+describe('the seed of a start from the right-click menu of a cut site (cutSiteQuickPath.ts)', () => {
+  it('reaches the window as the enzyme of the site to remove; a start without a seed hands none', async () => {
+    editor.features = { c1: cds() }
+    const seeded = await payloadOf({ ...ctx({ start: 12, end: 17 }), seed: { enzyme: 'EcoRI' } })
+    expect(seeded!.siteSeed).toEqual({ enzyme: 'EcoRI' })
+    expect(seeded!.selection).toEqual({ start: 12, end: 17 }) // the pane selected the recognition site: it is the search range
+    expect((await payloadOf(ctx({ start: 12, end: 17 })))!.siteSeed).toBeUndefined()
+  })
+
+  it('is read only in the shape this tool knows: the seed of another module (a PCR region) is no seed here', async () => {
+    editor.features = { c1: cds() }
+    expect((await payloadOf({ ...ctx({ start: 12, end: 17 }), seed: { region: { start: 12, end: 17 } } }))!.siteSeed).toBeUndefined()
+    expect((await payloadOf({ ...ctx({ start: 12, end: 17 }), seed: { enzyme: '' } }))!.siteSeed).toBeUndefined()
+  })
+
+  it('does not lift a refusal: a seed with a selection that no coding annotation overlaps opens nothing', async () => {
+    editor.features = { c1: cds() }
+    expect(await silentMutationsTool.run({ ...ctx({ start: 0, end: 5 }), seed: { enzyme: 'EcoRI' } })).toBeNull()
+    expect(warnings).toEqual(['Silent mutations: The selection does not overlap a CDS or gene annotation.'])
+  })
+})

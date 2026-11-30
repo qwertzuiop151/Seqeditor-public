@@ -45,6 +45,12 @@ export function manualNamesFor(suggested: readonly string[], library: readonly N
   return out
 }
 
+/** The header button that opens the plasmid list (UI prototype N3): with one plasmid it leads to the comparison of plasmids, so it says
+ *  so; with several it changes them. */
+export function plasmidsButtonLabel(count: number): string {
+  return count <= 1 ? 'Add plasmids to compare…' : 'Change plasmids…'
+}
+
 /** The line beside the window's name: which plasmids the digest is of. */
 export function plasmidSummary(plasmids: readonly { title: string }[], lengthOfOnly: string): string {
   if (plasmids.length === 0) return 'no plasmid selected'

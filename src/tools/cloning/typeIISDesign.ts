@@ -6,15 +6,23 @@
 // primer without a valid annealing part is no candidate), and the set of overhangs of the tube is chosen so that no
 // two of them can be mistaken for one another (they differ from each other and from each other's reverse complement at
 // `overhangDistance` positions) and no two windows overlap.
+import { gcCount, revComp } from '../../util/dna'
 import type { Tpl } from './primerDesign'
 import type { EnzymeGeometry } from './enzymeGeometry'
 import { fixedOuterPrimer, forwardPrimer, reversePrimer, type Molecule, type PrimerDesign } from './typeIISPrimers'
-import { chooseWindows, junctionCandidates, type CandidateSet, type WindowCandidate } from './typeIISWindows'
-import type { CloningRules } from './cloningTypes'
+import { chooseWindows, junctionCandidates, type CandidateSet, type WindowCandidate, type WindowPair } from './typeIISWindows'
+import { contextOf, duplexOf, duplexProblems, type Duplex } from './annealedDuplex'
+import { CLAMP_WINDOW } from './shortParts'
+import type { CloningRules, MadeBy } from './cloningTypes'
 
 export interface TubeInput {
   target: string
   molecules: Molecule[]
+  /**
+   * Which molecules are made from oligos (same order): an annealed duplex is no PCR, so it has no template and no primer, and its two oligos present the overhangs of the windows chosen at its two
+   * junctions. It needs a neighbour on both sides in this reaction (a ring, or the inside of a chain).
+   */
+  made?: (MadeBy | undefined)[]
   /** What each molecule is amplified from (same order): the molecule's own sequence or a Tpl (a source plasmid, a first-step product). */
   templates: (string | Tpl)[]
   /** A ring: the last molecule joins the first. Otherwise a chain with plain outer primers. */
@@ -41,8 +49,8 @@ export interface TubeInput {
 }
 
 export interface TubeDesign {
-  /** Per molecule: its forward and reverse primer. */
-  primers: { molecule: Molecule; forward: PrimerDesign; reverse: PrimerDesign }[]
+  /** Per molecule: its forward and reverse primer; for an annealed duplex (`made`) its top and its bottom oligo, and the duplex itself. */
+  primers: { molecule: Molecule; forward: PrimerDesign; reverse: PrimerDesign; made?: 'annealed'; duplex?: Duplex }[]
   /** Per junction (after molecule i; the last closes a ring): the chosen window, and every overhang a window of this junction can read, best first (what the user may choose instead). */
   junctions: { after: number; window: WindowCandidate; geo: EnzymeGeometry; alternatives: string[] }[]
 }
@@ -60,11 +68,17 @@ export function designTube(input: TubeInput): TubeResult {
   const geoAt = (i: number) => input.geos?.[i] ?? geo
   const tubeSites = input.tubeSites ?? input.geos?.map((x) => x.site) ?? []
   const othersAt = (i: number) => [...new Set(tubeSites)].filter((s) => s !== geoAt(i).site)
+  // an annealed duplex has no primers: the windows of its two junctions are its overhangs, chosen together (see `pairs`)
+  const isMade = (i: number) => input.made?.[i] === 'annealed'
+  if (!closed && (isMade(0) || isMade(g - 1))) {
+    return { ok: false, reason: `${molecules[isMade(0) ? 0 : g - 1].name} is made from annealed oligos and stands at the end of its reaction: an annealed duplex needs a neighbour on both sides in its reaction`, details: [] }
+  }
   const candidatesAt = (i: number, pin: string | undefined): CandidateSet => {
-    const key = `${input.junctionId?.(i) ?? i}|${geoAt(i).name}|${pin ?? ''}`
+    const sides = { left: isMade(i), right: isMade((i + 1) % g) }
+    const key = `${input.junctionId?.(i) ?? i}|${geoAt(i).name}|${pin ?? ''}|${sides.left ? 'L' : ''}${sides.right ? 'R' : ''}`
     const hit = input.cache?.get(key)
     if (hit) return hit
-    const made = junctionCandidates(target, molecules[i], templates[i], molecules[(i + 1) % g], templates[(i + 1) % g], geoAt(i), rules, pin, othersAt(i))
+    const made = junctionCandidates(target, molecules[i], templates[i], molecules[(i + 1) % g], templates[(i + 1) % g], geoAt(i), rules, pin, othersAt(i), sides)
     input.cache?.set(key, made)
     return made
   }
@@ -87,8 +101,39 @@ export function designTube(input: TubeInput): TubeResult {
     }
     details.push(`${molecules[i].name} | ${molecules[(i + 1) % g].name}: ${sets[i].candidates.length} usable windows`)
   }
-  const chosen = chooseWindows(sets, n, rules)
+  // The windows around an annealed duplex are chosen together: its oligos run from one window to the other, so their lengths, the clamp at their 3' ends and the recognition sites of the tube's enzymes
+  // are a property of the PAIR (annealedDuplex.ts). Every enzyme of the tube counts: a site of one of them in an oligo would be cut in the reaction.
+  const allSites = [...new Set([geo.site, ...tubeSites])]
+  const reachOfSites = Math.max(...allSites.map((s) => s.length)) - 1
+  const duplexAt = (d: number, l: WindowCandidate, r: WindowCandidate): { duplex: Duplex | null; problems: ReturnType<typeof duplexProblems> | null } => {
+    const lw = { start: l.start, seq: l.seq }
+    const duplex = duplexOf(target, molecules[d], lw, { start: r.start, seq: r.seq })
+    return { duplex, problems: duplex ? duplexProblems(duplex, contextOf(target, lw, duplex, reachOfSites), allSites, rules) : null }
+  }
+  const pairs: WindowPair[] = []
+  for (let d = 0; d < g; d++) {
+    if (!isMade(d)) continue
+    pairs.push({
+      junctions: [(d - 1 + g) % g, d],
+      ok: (l, r, strict) => {
+        const { problems } = duplexAt(d, l, r)
+        return !!problems && !problems.hard.length && (!strict || !problems.clamp.length)
+      },
+    })
+  }
+  const chosen = chooseWindows(sets, n, rules, pairs)
   if (!chosen) {
+    // where the duplexes are the reason (the windows alone would do), say what the best windows give: the numbers of the first oligos that break a rule
+    if (pairs.length && chooseWindows(sets, n, rules)) {
+      const lines: string[] = []
+      for (const p of pairs) {
+        const d = p.junctions[1]
+        const best = duplexAt(d, sets[p.junctions[0]].candidates[0], sets[p.junctions[1]].candidates[0])
+        const why = best.duplex ? [...(best.problems?.hard ?? []), ...(best.problems?.clamp ?? [])] : ['the two windows leave no core between them']
+        lines.push(`${molecules[d].name}: ${why.join('; ')}`)
+      }
+      return { ok: false, reason: `the annealed oligos of ${pairs.map((p) => molecules[p.junctions[1]].name).join(', ')} cannot keep the rules between any two overhang windows of their junctions`, details: [...lines, ...details] }
+    }
     const lengths = [...new Set(Array.from({ length: junctionCount }, (_, i) => geoAt(i).overhangLen))].sort((x, y) => x - y)
     const what = lengths.length > 1 ? `${lengths.join('-nt and ')}-nt overhangs that cannot pair with one another` : `${lengths[0]}-nt overhangs that differ from each other at ${rules.overhangDistance} positions`
     return { ok: false, reason: `the junctions of this reaction have no set of ${what}`, details }
@@ -98,17 +143,47 @@ export function designTube(input: TubeInput): TubeResult {
     const m = molecules[i]
     const leftWindow = closed || i > 0 ? chosen[(i - 1 + junctionCount) % junctionCount] : null
     const rightWindow = closed || i < g - 1 ? chosen[i % junctionCount] : null
+    if (isMade(i) && leftWindow && rightWindow) {
+      // the two oligos of the duplex, cut from the construct between the two windows; a clamp that misses is labelled on the oligo (the rules allow it only where the plan is made with the misses accepted)
+      const { duplex, problems } = duplexAt(i, leftWindow, rightWindow)
+      if (!duplex) return { ok: false, reason: `the two windows around ${m.name} leave no core between them`, details }
+      const misses = (which: string) => (problems?.clamp ?? []).filter((c) => c.includes(`${which} oligo`)).map((c) => c.replace(`the last five nt of the ${which} oligo`, 'the last five nt'))
+      const oligo = (direction: 'forward' | 'reverse', sequence: string, tail: string, annealing: string, which: string): PrimerDesign => ({
+        sequence,
+        tail,
+        annealing,
+        annealingGc: gcCount(annealing),
+        clampGc: gcCount(sequence.slice(-CLAMP_WINDOW)),
+        tm: null,
+        direction,
+        presents: tail.length,
+        madeFor: 'annealed',
+        ...(misses(which).length ? { notes: misses(which) } : {}),
+      })
+      primers.push({
+        molecule: m,
+        forward: oligo('forward', duplex.top, duplex.leftOverhang, duplex.core, 'top'),
+        reverse: oligo('reverse', duplex.bottom, revComp(duplex.rightOverhang), revComp(duplex.core), 'bottom'),
+        made: 'annealed',
+        duplex,
+      })
+      continue
+    }
     let forward: PrimerDesign
     let reverse: PrimerDesign
-    if (leftWindow) forward = leftWindow.forward
-    else {
+    if (leftWindow) {
+      if (!leftWindow.forward) return { ok: false, reason: `no forward primer was designed for ${m.name}`, details }
+      forward = leftWindow.forward
+    } else {
       const fixed = input.fixedOuter?.[i]?.left
       const plain = fixed ? fixedOuterPrimer(templates[i], fixed, 'forward', m.name, input.fixedOuter?.[i]?.leftName) : forwardPrimer(target, m, templates[i], null, null, rules, input.outer?.[i]?.left ?? '', geo.site)
       if (!plain.ok) return { ok: false, reason: `the outer primer at the start of ${m.name} cannot be designed: ${plain.reason}`, details }
       forward = plain.primer
     }
-    if (rightWindow) reverse = rightWindow.reverse
-    else {
+    if (rightWindow) {
+      if (!rightWindow.reverse) return { ok: false, reason: `no reverse primer was designed for ${m.name}`, details }
+      reverse = rightWindow.reverse
+    } else {
       const fixed = input.fixedOuter?.[i]?.right
       const plain = fixed ? fixedOuterPrimer(templates[i], fixed, 'reverse', m.name, input.fixedOuter?.[i]?.rightName) : reversePrimer(target, m, templates[i], null, geo.overhangLen, null, rules, input.outer?.[i]?.right ?? '', geo.site)
       if (!plain.ok) return { ok: false, reason: `the outer primer at the end of ${m.name} cannot be designed: ${plain.reason}`, details }

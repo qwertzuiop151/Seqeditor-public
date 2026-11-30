@@ -16,9 +16,10 @@
 //     nothing here converts a cut position into a pixel, so a tick cannot land on the wrong base;
 //   · features are CLIPPED to the selection with `clipToRange`, so one crossing the boundary is drawn
 //     up to the edge (and an origin-spanning selection stitches its two pieces in the right order);
-//   · a recognition site that straddles the selection boundary is NOT found in the slice, while the
-//     dialog's list — computed on the whole construct — does count its cut. The dialog reports that
-//     difference out loud rather than letting the two disagree silently (`straddlingCuts` below).
+//   · a recognition site that straddles the selection boundary is NOT found in a slice of the selection
+//     alone, while the dialog's list (computed on the whole construct) does count its cut. Since
+//     29.11.2026 the dialog passes a `stretch` grown to hold the whole site of every ticked cut
+//     (`previewStretch`), and the selection is marked inside it.
 //
 // It is a PREVIEW: read-only, its own hotkeys off (the dialog owns the keyboard), and its enzyme
 // filter is applied WITHOUT persisting (applyFilterEphemeral) so glancing at a candidate enzyme never
@@ -92,21 +93,40 @@ interface Props {
    *  `tick` repeats the jump to the same base (2026-10-11: picking an enzyme should centre
    *  the row it cuts in). */
   focusBp?: { bp: number; tick: number }
+  /**
+   * A wider stretch to show around the selection (construct coordinates, 0-based inclusive, may wrap), e.g. grown so that a cut site
+   * reaching over an edge of the selection is whole in the view ("Enzymes cutting here", 29.11.2026). The selection is then marked inside
+   * it as a bar named after its range, so the added bases are told apart from the selected ones. Omitted = the selection itself.
+   * `focusBp` counts from the start of this stretch.
+   */
+  stretch?: { start: number; end: number }
 }
 
-export default function SelectionSequenceView({ sourceEditorName, selection, enzymeNames, height = 300, marks, onCutsiteClick, focusBp }: Props) {
+/** The bar that marks the selection inside a wider stretch: neutral grey, so it is not read as one of the construct's own features. */
+const SELECTION_MARK_COLOR = '#9aa5b1'
+
+export default function SelectionSequenceView({ sourceEditorName, selection, enzymeNames, height = 300, marks, onCutsiteClick, focusBp, stretch }: Props) {
   const viewName = previewEditorName(sourceEditorName)
-  const { start, end } = selection
-  const marksCount = marks?.length ?? 0
+  // what the view holds: the stretch when one is given, else the selection
+  const { start, end } = stretch ?? selection
+  const widened = !!stretch && (stretch.start !== selection.start || stretch.end !== selection.end)
+  const allMarks = useMemo(
+    () => [
+      ...(marks ?? []),
+      ...(widened ? [{ start: selection.start, end: selection.end, name: `Selection ${selection.start + 1}-${selection.end + 1}`, color: SELECTION_MARK_COLOR }] : []),
+    ],
+    [marks, widened, selection.start, selection.end],
+  )
+  const marksCount = allMarks.length
   // Marks as an annotation bucket, keyed so a changed base and its site cannot collide.
   const marksBucket = useMemo(() => {
     const out: Bucket = {}
-    ;(marks ?? []).forEach((m, i) => {
+    allMarks.forEach((m, i) => {
       const id = `seqedit-mark-${i}`
       out[id] = { id, name: m.name, start: m.start, end: m.end, color: m.color, type: 'misc_feature' }
     })
     return out
-  }, [marks])
+  }, [allMarks])
 
   // The slice: the selected bases plus every annotation clipped into slice coordinates. Linear, because a cut-out piece of a plasmid has two
   // ends: marking it circular would let OVE look for sites across a junction that does not exist.
@@ -115,7 +135,7 @@ export default function SelectionSequenceView({ sourceEditorName, selection, enz
     const sequence = src?.sequence ?? ''
     if (!sequence) return null
     const seqLen = sequence.length
-    const bases = selectedBases(sequence, selection)
+    const bases = selectedBases(sequence, { start, end })
     if (!bases) return null
     // The marks are drawn as features, so with marks the feature track is shown whatever the source window shows (`showTracks` below).
     // A window that has its features switched off still gets only the marks: its own features stay out, as it shows them.
@@ -133,7 +153,7 @@ export default function SelectionSequenceView({ sourceEditorName, selection, enz
       parts: clipBucket(src?.parts, start, end, seqLen),
       expectedLength: rangeLength(start, end, seqLen),
     }
-  }, [sourceEditorName, selection, start, end, marksBucket, marksCount])
+  }, [sourceEditorName, start, end, marksBucket, marksCount])
 
   return (
     <EmbeddedSequenceView

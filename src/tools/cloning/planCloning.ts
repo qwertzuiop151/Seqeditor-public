@@ -8,10 +8,12 @@ import { cutKey } from './enzymeRanking'
 import { planTypeIIS, type TypeIISOptions } from './typeIISPlan'
 import { prepareParts } from './prepareParts'
 import { enzymeGeometry } from './enzymeGeometry'
-import { MAX_CARRIED, carriedVariants, carriesAtAnEnd, primerObstacles, tooShortToAmplify, unprimableButCarriable, type CarriedVariant } from './carryParts'
+import { carriedVariants, carriesAtAnEnd, primerObstacles, tooShortToAmplify, unprimableButCarriable, unprimableButSplittable, type CarriedVariant } from './carryParts'
+import { MADE_BY_PHRASE, fixLabel, waysToOffer } from './shortParts'
+import { refusedWay, withOverlapExtension } from './madeParts'
 import { betterPlan, comparePlans, isClean } from './planPreference'
 import { cleanBases } from '../../util/dna'
-import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure } from './cloningTypes'
+import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure, type PlanFix } from './cloningTypes'
 
 export type Chemistry = 'gibson' | 'typeIIS' | 'hybrid'
 
@@ -64,12 +66,13 @@ function sameEnzyme(a: string | undefined, b: string): boolean {
  * lies inside a molecule (between a carried part and the part that carries it) is no junction in this variant: the pin cannot be kept and
  * the variant is not used, so that a chosen overhang is never silently dropped.
  */
-function movePins(pins: Record<number, string> | undefined, members: number[][]): { pins?: Record<number, string>; lost: number[] } {
+function movePins(pins: Record<number, string> | undefined, variant: Pick<CarriedVariant, 'members' | 'endsInsidePart'>): { pins?: Record<number, string>; lost: number[] } {
   if (!pins) return { lost: [] }
   const out: Record<number, string> = {}
   const lost: number[] = []
   for (const [u, seq] of Object.entries(pins)) {
-    const j = members.findIndex((m) => m[m.length - 1] === Number(u))
+    // a molecule that ends inside a part (the first piece of a part carried half on each neighbour) has no junction after a part of the list at its end
+    const j = variant.members.findIndex((m, k) => !variant.endsInsidePart[k] && m[m.length - 1] === Number(u))
     if (j >= 0) out[j] = seq
     else lost.push(Number(u))
   }
@@ -77,15 +80,21 @@ function movePins(pins: Record<number, string> | undefined, members: number[][])
 }
 
 const oligoLength = (p: CloningPlan) => p.primers.reduce((a, x) => a + x.sequence.length, 0)
+const longestOligo = (p: CloningPlan) => p.primers.reduce((a, x) => Math.max(a, x.sequence.length), 0)
+/** Whether a part of the plan is carried half on each neighbour (a member that is only a piece of its part). */
+const hasSplitPart = (p: CloningPlan) => !!p.parts?.some((s) => s.members?.some((m) => m.whole !== undefined))
 /**
  * Better of two plans (two ways to carry the short parts): by the ranking the planners use (planPreference.ts: clean first, then a circle that equals the construct, then fewer
  * simulation problems, then fewer oligos), and of two plans that rank alike the one with fewer oligo bases in all. The ways to carry have no order of their own to prefer, so this
  * tie goes to the cheaper one; the planners keep the plan they found first, which is the one of the better enzyme or grouping.
+ * Where a part is carried half on each neighbour the ways differ in where it is cut: of plans that rank alike, the one whose longest oligo is shorter wins first (the two primers then
+ * carry the same load, and an oligo over 100 nt is not wanted), then the one with fewer oligo bases.
  */
 export function better(a: CloningPlan | null, b: CloningPlan): CloningPlan {
   if (!a) return b
   const ranked = comparePlans(b, a)
   if (ranked !== 0) return ranked < 0 ? b : a
+  if ((hasSplitPart(a) || hasSplitPart(b)) && longestOligo(a) !== longestOligo(b)) return longestOligo(b) < longestOligo(a) ? b : a
   return oligoLength(b) < oligoLength(a) ? b : a
 }
 
@@ -115,7 +124,7 @@ function pinsBroken(plan: CloningPlan, pins: Record<number, string> | undefined,
  * The plan for the parts with `carried` riding in a neighbour's primer, every way of carrying them planned and the best plan kept. `roundTheOrigin`: the ways list order does not offer (a short part
  * at an end of the list on the part on the other side of the origin, see carryParts.ts); only those are planned, because the others were planned when the plan was asked for without it.
  */
-function planWithCarried(parts: CloningPart[], carried: Set<string>, options: PlanOptions, roundTheOrigin = false): CloningPlan | PlanFailure {
+function planWithCarried(parts: CloningPart[], carried: Set<string>, options: PlanOptions, roundTheOrigin = false, split: ReadonlySet<string> = new Set()): CloningPlan | PlanFailure {
   const pins = options.chemistry === 'typeIIS' ? options.typeIIS?.overhangs : options.chemistry === 'hybrid' ? options.hybrid?.overhangs : undefined
   const enzymePins = options.chemistry === 'typeIIS' ? options.typeIIS?.junctionEnzymes : undefined
   if (!carried.size) {
@@ -123,11 +132,12 @@ function planWithCarried(parts: CloningPart[], carried: Set<string>, options: Pl
     const broken = 'failed' in result ? null : pinsBroken(result, pins, parts, enzymePins)
     return broken ? { failed: true, reason: broken, details: [] } : result
   }
-  const all = carriedVariants(parts, carried, roundTheOrigin)
+  const rules = rulesOf(options)
+  const all = carriedVariants(parts, carried, roundTheOrigin, split, rules)
   if (typeof all === 'string') return { failed: true, reason: `${[...carried].map((id) => parts.find((p) => p.id === id)?.name ?? id).join(', ')}: ${all}`, details: [] }
-  const inListOrder = roundTheOrigin ? carriedVariants(parts, carried) : []
-  const done = new Set(Array.isArray(inListOrder) ? inListOrder.map((v) => JSON.stringify(v.members)) : [])
-  const variants = all.filter((v) => !done.has(JSON.stringify(v.members)))
+  const inListOrder = roundTheOrigin ? carriedVariants(parts, carried, false, split, rules) : []
+  const done = new Set(Array.isArray(inListOrder) ? inListOrder.map((v) => v.key) : [])
+  const variants = all.filter((v) => !done.has(v.key))
   if (!variants.length) return { failed: true, reason: 'no way round the origin', details: [] }
   const deadline = Date.now() + 30000
   let best: CloningPlan | null = null
@@ -137,8 +147,8 @@ function planWithCarried(parts: CloningPart[], carried: Set<string>, options: Pl
   let cannotKeep: PlanFailure | null = null
   for (const [k, v] of variants.entries()) {
     const budget = Math.max(1500, Math.floor((deadline - Date.now()) / (variants.length - k)))
-    const moved = movePins(pins, v.members)
-    const movedEnzymes = movePins(enzymePins, v.members)
+    const moved = movePins(pins, v)
+    const movedEnzymes = movePins(enzymePins, v)
     if (movedEnzymes.lost.length) {
       if (!cannotKeep) cannotKeep = { failed: true, reason: `the enzyme chosen after ${parts[movedEnzymes.lost[0]]?.name ?? 'a part'} cannot be kept: that junction lies inside a short part carried in a primer`, details: [describeCarry(v)] }
       continue
@@ -175,7 +185,12 @@ function inListNumbering(plan: CloningPlan, members: number[][]): CloningPlan {
   return { ...plan, junctions: plan.junctions.map((j) => (j.afterPart === undefined ? j : { ...j, afterPart: order[j.afterPart] })) }
 }
 
-const describeCarry = (v: CarriedVariant): string => `carried in a neighbour's primer: ${v.carriedBy.map((c) => `${c.part} by ${c.host}`).join(', ')}`
+/** Who carries whom in one way of carrying, for the details of a failure; a part carried half on each neighbour is named once with both. */
+const describeCarry = (v: CarriedVariant): string => {
+  const hosts = new Map<string, string[]>()
+  for (const c of v.carriedBy) hosts.set(c.part, [...(hosts.get(c.part) ?? []), c.host])
+  return `carried in a neighbour's primer: ${[...hosts].map(([part, by]) => `${part} by ${by.join(' and ')}`).join(', ')}`
+}
 
 /** The same options with the G/C rules turned from stops into labels (see CloningRules.allowRuleMisses). */
 function acceptingRuleMisses(options: PlanOptions): PlanOptions {
@@ -200,22 +215,40 @@ export function planCloning(parts: CloningPart[], options: PlanOptions): Cloning
   // parts that cannot be read at all (no bases, a base outside ACGT, a template that does not carry the part) are refused by name before anything is carried
   const check = prepareParts(parts)
   if ('failed' in check) return check
-  const strict = planOnce(parts, options)
+  // a way the user chose for a part (annealed oligos, overlap extension) that does not apply to its length or to the method is refused with the reason, never planned as something else
+  const refused = refusedWay(parts, options.chemistry, rulesOf(options))
+  if (refused) return refused
+  const plain = planInTwoPasses(parts, options, false)
+  if (!('failed' in plain)) return plain
+  // No plan at all, in neither pass: the dead end of a part that no PCR makes and that one neighbour cannot carry. A part of more than `maxCarried` and up to `maxSplitPart` bases is then carried half on
+  // each neighbour (carryParts.ts). Every plan that exists without it is the same as before: it is asked only where there is none, and only where such a part stands in the list.
+  const rules = rulesOf(options)
+  if (!parts.some((p) => !p.madeBy && cleanBases(p.sequence).length > rules.maxCarried && cleanBases(p.sequence).length <= rules.maxSplitPart)) return plain
+  return planInTwoPasses(parts, options, true)
+}
+
+/**
+ * The strict pass and, where it gives no clean plan, the pass that accepts the misses of the G/C rules (see planCloning); `splitting` lets a part of more than `maxCarried` bases be carried half on each
+ * neighbour. The tiles of an overlap-extension part are placed once the planners have designed its outer primers (madeParts.ts); a part that cannot be tiled is a blocker with its number.
+ */
+function planInTwoPasses(parts: CloningPart[], options: PlanOptions, splitting: boolean): CloningPlan | PlanFailure {
+  const finished = (plan: CloningPlan | PlanFailure, o: PlanOptions) => ('failed' in plan ? plan : withOverlapExtension(plan, parts, rulesOf(o)))
+  const strict = finished(planOnce(parts, options, splitting), options)
   if (rulesOf(options).allowRuleMisses) return strict
   if (!('failed' in strict) && isClean(strict)) return strict
-  const soft = planOnce(parts, acceptingRuleMisses(options))
+  const soft = finished(planOnce(parts, acceptingRuleMisses(options), splitting), acceptingRuleMisses(options))
   // the second failure names what is left in the way once the G/C rules no longer are
   if ('failed' in strict) return soft
   return !('failed' in soft) && isClean(soft) ? soft : strict
 }
 
-function planOnce(parts: CloningPart[], options: PlanOptions): CloningPlan | PlanFailure {
+function planOnce(parts: CloningPart[], options: PlanOptions, splitting: boolean): CloningPlan | PlanFailure {
   const rules = rulesOf(options)
   const short = tooShortToAmplify(parts, rules)
   // Every fragment costs: colonies fall exponentially with the number of fragments, and the lab carries its short parts (a 60 bp linker, a
-  // 25 bp cassette) in the primers of a neighbour. So a part of up to MAX_CARRIED bases rides on a neighbour's primer when a clean plan
-  // with it exists; otherwise the plan below, which carries only what cannot be amplified.
-  const preferred = new Set(parts.filter((p) => cleanBases(p.sequence).length <= MAX_CARRIED).map((p) => p.id))
+  // 25 bp cassette) in the primers of a neighbour. So a part of up to `maxCarried` bases rides on a neighbour's primer when a clean plan
+  // with it exists; otherwise the plan below, which carries only what cannot be amplified. A part made another way (`madeBy`) is never carried.
+  const preferred = new Set(parts.filter((p) => !p.madeBy && cleanBases(p.sequence).length <= rules.maxCarried).map((p) => p.id))
   let carriedAll: CloningPlan | null = null
   if (preferred.size > short.size) {
     const p = planWithCarried(parts, preferred, options)
@@ -230,34 +263,55 @@ function planOnce(parts: CloningPart[], options: PlanOptions): CloningPlan | Pla
   const more = unprimableButCarriable(parts, short, rules)
   const second = more.size ? planWithCarried(parts, new Set([...short, ...more]), options) : null
   if (second && !('failed' in second)) return carriedAll ? better(carriedAll, second) : second
+  // still no plan: a part of more than `maxCarried` bases whose ends take no primer is carried half on each neighbour (cut where the junction can be made, carryParts.ts)
+  const halves = splitting ? unprimableButSplittable(parts, new Set([...short, ...more]), rules) : new Set<string>()
+  const third = halves.size ? planWithCarried(parts, new Set([...short, ...more, ...halves]), options, false, halves) : null
+  if (third && !('failed' in third)) return carriedAll ? better(carriedAll, third) : third
   if (carriedAll) return carriedAll
   // A circle has no first part (core [10]: the same circle planned or not depending on which part the list started with). With no plan any other way, the short parts at the two ends of the list
   // are one run round the origin and may ride on the part on the other side too: the plan then starts at its first molecule, a rotation of the list's circle.
-  for (const set of [preferred, short, new Set([...short, ...more])]) {
+  const noneSplit: ReadonlySet<string> = new Set()
+  const rounds: [Set<string>, ReadonlySet<string>][] = [[preferred, noneSplit], [short, noneSplit], [new Set([...short, ...more]), noneSplit]]
+  if (halves.size) rounds.push([new Set([...short, ...more, ...halves]), halves])
+  for (const [set, cut] of rounds) {
     if (!set.size || !carriesAtAnEnd(parts, set)) continue
-    const round = planWithCarried(parts, set, options, true)
+    const round = planWithCarried(parts, set, options, true, cut)
     if (!('failed' in round)) return round
   }
-  return explain(parts, rules, first)
+  return explain(parts, rules, first, options.chemistry, third && 'failed' in third ? third : undefined)
 }
 
 /**
  * Name what blocks the plan when it is a part: a part too long to ride on a neighbour's primer whose end takes no primer by the lab's
  * rules stops every chemistry, and the planners' own details (one line per enzyme and grouping tried) bury it. The planners' reason and
- * details stay, behind the sentence that says what to change.
+ * details stay, behind the sentence that says what to change. A part that is too long even to be carried half on each neighbour (more than `maxSplitPart` bp), or whose two halves
+ * found no plan (`splitFailure`), is named with the number and gets the way that applies (`fixes`: the failure note offers a button for each): the duplex where it applies, else overlap extension. A part that has chosen overlap extension and has no annealing part at an end is named for that (it needs an outer primer at each end), with no button.
  */
-function explain(parts: CloningPart[], rules: CloningRules, failure: PlanFailure): PlanFailure {
+function explain(parts: CloningPart[], rules: CloningRules, failure: PlanFailure, chemistry: Chemistry, splitFailure?: PlanFailure): PlanFailure {
   const blockers: string[] = []
+  const fixes: PlanFix[] = []
   for (const p of parts) {
     const len = cleanBases(p.sequence).length
-    if (len <= MAX_CARRIED) continue
+    // a duplex needs no primer; a part made by overlap extension needs its two outer primers, whatever its length
+    if (p.madeBy === 'annealed' || (len <= rules.maxCarried && p.madeBy !== 'overlap')) continue
     const o = primerObstacles(p, rules)
     // "no annealing part of 20 to 95 nt passes (fewer than 10 G/C)" -> "fewer than 10 G/C"
     const cause = (r: string) => r.replace(/^no annealing part of \d+ to \d+ nt passes \(/, '').replace(/\)$/, '')
     const ends = [o.forward ? `at its start (${cause(o.forward)})` : '', o.reverse ? `at its end (${cause(o.reverse)})` : ''].filter(Boolean)
-    if (ends.length) blockers.push(`${p.name} (${len} bp): no annealing part passes ${ends.join(' or ')}; too long to be carried in the primer of a neighbour (limit ${MAX_CARRIED} bp)`)
+    if (!ends.length) continue
+    if (p.madeBy) {
+      blockers.push(`${p.name} (${len} bp) is made ${MADE_BY_PHRASE[p.madeBy]} and needs an outer primer at each end: no annealing part passes ${ends.join(' or ')}`)
+      continue
+    }
+    const why =
+      len <= rules.maxSplitPart
+        ? `carrying it half on each neighbour found no plan (limit ${rules.maxCarried} bp on each)${splitFailure ? `: ${splitFailure.reason}` : ''}`
+        : `too long to be carried on the primers of its neighbours (limit ${rules.maxSplitPart} bp, ${rules.maxCarried} bp on each; ${len - rules.maxSplitPart} bp over)`
+    blockers.push(`${p.name} (${len} bp): no annealing part passes ${ends.join(' or ')}; ${why}`)
+    const way = waysToOffer(len, chemistry, rules)
+    if (way) fixes.push({ partId: p.id, partName: p.name, length: len, madeBy: way, label: fixLabel(way, p.name) })
   }
-  if (blockers.length) return { failed: true, reason: blockers.join('; '), details: [failure.reason, ...failure.details] }
+  if (blockers.length) return { failed: true, reason: blockers.join('; '), details: [failure.reason, ...failure.details], ...(fixes.length ? { fixes } : {}) }
   // an overhang the user chose that no junction can read: say that first, not as the twelfth line of a list
   const pin = failure.details.find((d) => /chosen overhang/.test(d))
   if (pin) return { failed: true, reason: pin, details: [failure.reason, ...failure.details.filter((d) => d !== pin)] }

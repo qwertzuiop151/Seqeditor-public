@@ -8,7 +8,8 @@ import type { DigestOptions } from './digestModel'
 import DigestOptionsControls from './DigestOptionsControls'
 import VirtualGel, { type GelLane } from './VirtualGel'
 import { bandsLargestFirst } from './gelModel'
-import { toolHeader, toolBody, toolTable, toolTh, toolTd, toolNote } from '../toolWindowStyles'
+import { CHROME_BG } from '../../ui/chromeColors'
+import { TOOL_BODY_PADDING, toolHeader, toolBody, toolStickyBar, toolTable, toolTh, toolTd, toolNote } from '../toolWindowStyles'
 import { MethylationBadges } from '../../enzymes/MethylationBadge'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
 import { formatBp, formatNumber } from '../../util/formatNumber'
@@ -77,7 +78,10 @@ export function ComparatorResults({
                 Co-migrating and unresolved bands are listed under each gel.
               </div>
             )}
-            <section>
+            {/* The heading of the gel with "Open in Manual" stays in view while the table of combinations scrolls under it (30.11.2026, a project rule). It stands in the body, not in the section of the
+                gel: a sticky element stops where its section ends, and the table is the next one. The surface behind it is opaque (the heading itself is dimmed); the negative margin takes back the gap of
+                the body, so that the heading stands as close to its gel as it did. */}
+            <div style={{ ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING), marginBottom: -18 }}>
               <h4 style={{ ...h4, display: 'flex', alignItems: 'center', gap: 10 }}>
                 Gel {chosen ? `#${selIdx + 1}: ${chosen.enzymes.map(enzymeNameWithKitNumber).join(' + ')}` : ''}
                 {chosen && onOpenInManual && (
@@ -91,6 +95,8 @@ export function ComparatorResults({
                   </button>
                 )}
               </h4>
+            </div>
+            <section>
               <VirtualGel lanes={lanes} seqLen={maxLen} />
               {chosen && <LaneCaveats combo={chosen} plasmids={plasmids} />}
             </section>

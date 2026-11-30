@@ -18,6 +18,7 @@ import { parsePrimers } from './parsePrimers'
 import { addToReaction, asMapPrimers, nameTypedPrimers, primerKey, primerLength, reactionOf, whyNotAdded, type ReactionEntry, type ReactionPrimer } from './pcrWorkbench'
 import type { ToolResultApi } from '../toolTypes'
 import { toolBody } from '../toolWindowStyles'
+import { nextFieldClass } from '../../ui/nextStepField'
 import { CHROME_INPUT_BG, CHROME_MUTED, CHROME_TEXT } from '../../ui/chromeColors'
 
 // How many primers one reaction holds (MAX_REACTION_PRIMERS) bounds the (fwd×rev) amplicon enumeration, so a huge table can't freeze
@@ -31,6 +32,7 @@ export default function PcrManualPanel({
   sequence,
   circular,
   k,
+  maxMismatches = 0,
   tableOligos,
   selected,
   setSelected,
@@ -40,6 +42,8 @@ export default function PcrManualPanel({
   /** The topology the window is set to, never the one of the file (issues #66/#74). */
   circular: boolean
   k: number
+  /** The most mismatches a binding site may have to be listed besides the exact ones; left out = 0, the exact sites only. The window's frame always hands it its setting. */
+  maxMismatches?: number
   /** Every oligo of the loaded tables (the frame holds the tables; the suggested pairs read the same). */
   tableOligos: PcrPrimer[]
   /** The reaction: the primers picked for THIS PCR, held by the frame so they outlast a change of view. A primer that came from the MAP carries the mark `fromMap`: the map holds
@@ -140,19 +144,22 @@ export default function PcrManualPanel({
   // off-target and the 8749 bp whole-plasmid one; as LINEAR only the 960 bp survives, because the
   // whole-plasmid product is precisely the one that wraps the origin. So `circular` here is the
   // window's own setting (it starts circular), never the topology the file states.
-  const result = useMemo(() => inSilicoPcr(sequence, circular, primers, { k }), [sequence, circular, primers, k])
+  const result = useMemo(() => inSilicoPcr(sequence, circular, primers, { k, maxMismatches }), [sequence, circular, primers, k, maxMismatches])
 
   const dbTotal = tableOligos.length
+  // Until a primer is in the reaction the search field is the next step (where the next step is a field, that field carries the emphasis, ui/nextStepField.tsx); once a primer is there the result
+  // is the thing to read and more primers are optional, and while text is typed the list under the field is the step.
+  const searchIsNext = reaction.length === 0 && query === ''
 
   return (
     <div style={columns}>
       {/* LEFT: which primers are in the reaction. */}
       <div style={left}>
         <div style={{ position: 'relative' }}>
-          <div className="bp3-input-group">
-            <span className="bp3-icon bp3-icon-search" style={{ color: CHROME_MUTED }} />
+          <div className={`bp3-input-group ${nextFieldClass(searchIsNext)}`}>
+            <span className="bp3-icon bp3-icon-search app-next-field__glyph" style={{ color: CHROME_MUTED }} />
             <input
-              className="bp3-input"
+              className="bp3-input app-next-field__input"
               value={query}
               autoFocus
               onChange={(e) => setQuery(e.target.value)}

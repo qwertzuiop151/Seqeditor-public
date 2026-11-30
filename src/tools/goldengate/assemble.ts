@@ -418,27 +418,30 @@ export function featureTouchesExtent(f: SourceFeature, extStart: number, extLen:
 
 /**
  * The product as a document: the sequence plus the annotations of every part, moved to product
- * coordinates, plus one annotation per part named after its plasmid. A feature crossing a cut is
+ * coordinates, plus one annotation per part named after its plasmid (except the parts of `unmarked`, the ids the user switched off). A feature crossing a cut is
  * drawn up to the edge and says so (`productFeatureOf`: a sign by the name, a note), except a primer, which
  * is dropped: half a primer annotation is not a smaller truth (project catalogue, "Primer / oligo database").
  * A joined feature (the exons of a CDS, `join(...)`) keeps its exons: those inside the fragment are carried, each cut to the fragment's edge, mirrored with a part that lies reversed, and the sign
  * and the note count the bases of the exons (`clipToExtent`); where the fragment holds one exon only, the feature is that exon as an ordinary range.
  */
-export function productOf(ring: Ring, label: (overhang: string) => string, name: string): ProductData {
+export function productOf(ring: Ring, label: (overhang: string) => string, name: string, unmarked: ReadonlySet<string> = new Set()): ProductData {
   const features: ProductFeature[] = []
   let offset = 0
   ring.placements.forEach((p, i) => {
     const n = p.part.sequence.length
     const [extStart, extLen] = p.flipped ? [p.fragment.botStart, p.fragment.botLen] : [p.fragment.topStart, p.fragment.topLen]
     const len = p.seq.length
-    features.push({
-      name: p.part.name,
-      type: 'misc_feature',
-      start: offset,
-      end: offset + len - 1,
-      strand: p.flipped ? -1 : 1,
-      notes: { note: [`assembly part ${i + 1} of ${ring.placements.length}; overhangs ${label(p.left)}-${label(p.right)}`] },
-    })
+    // `unmarked`: the ids of the parts that are NOT written as a feature named after their plasmid (the user's choice per part); the annotations of the plasmid stay either way
+    if (!unmarked.has(p.part.id)) {
+      features.push({
+        name: p.part.name,
+        type: 'misc_feature',
+        start: offset,
+        end: offset + len - 1,
+        strand: p.flipped ? -1 : 1,
+        notes: { note: [`assembly part ${i + 1} of ${ring.placements.length}; overhangs ${label(p.left)}-${label(p.right)}`] },
+      })
+    }
     for (const f of p.part.features) {
       if (f.type.toLowerCase() === 'source') continue
       for (const piece of clipToExtent(f, extStart, extLen, n)) {

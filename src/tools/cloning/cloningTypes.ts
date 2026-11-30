@@ -6,7 +6,9 @@
 // stated after a design failed): the last five nucleotides of every primer's template-binding part
 // carry at least 3 G/C; that part carries at least 10 G/C; a Gibson overlap carries at least 10 G/C; an oligo is
 // 120 nt at most; the 3' end of a primer is unique on the template the PCR runs on; a Type IIS overhang is read off
-// the native sequence at the junction, never invented.
+// the native sequence at the junction, never invented. The rules of the short parts (an oligo preferably under 100 nt,
+// the clamp on EVERY oligo, never two oligos the same way over the same sequence, no Tm in a design decision, short
+// overlaps, a functional part never shortened) are named with their source in shortParts.ts (SHORT_PART_RULES).
 
 /** The molecule a part is amplified from when that is not the part itself (the source plasmid, a genome). */
 export interface PartTemplate {
@@ -16,11 +18,23 @@ export interface PartTemplate {
   start: number
 }
 
-/** A short part that no PCR can amplify (an RBS, a linker, a tag) and that therefore travels on the 5' tail of a neighbour's primer. */
+/**
+ * How a part is made when it is not made by PCR on a template: from annealed oligos (a duplex that presents the overhangs of its neighbours) or by overlap-extension PCR (tiles that
+ * assemble the part, which the outer primers then amplify). Absent = PCR, the default; shortParts.ts says where each way applies.
+ */
+export type MadeBy = 'annealed' | 'overlap'
+
+/**
+ * A short part that no PCR can amplify (an RBS, a linker, a tag) and that therefore travels on the 5' tail of a neighbour's primer. A part of 71 up to 2 x 70 bp travels on the tails of
+ * BOTH neighbours: it is then two carried parts of one id, each a `piece` (the first carried by the left neighbour, the second by the right one).
+ */
 export interface CarriedPart {
   id: string
   name: string
+  /** The bases this neighbour carries: the whole part, or one piece of it. */
   sequence: string
+  /** Set where only a piece of the part is carried: where the piece starts in the part (0 for the first piece), and how long the whole part is. */
+  piece?: { from: number; whole: number }
 }
 
 export interface CloningPart {
@@ -36,6 +50,11 @@ export interface CloningPart {
   carriedRight?: CarriedPart[]
   /** The molecule the PCR runs on. Without it the part is its own template, which hides binding sites the rest of the source has. */
   template?: PartTemplate
+  /**
+   * How the part is made when not by PCR on its template (the choice of the parts list). `overlap`: the part is assembled from tiles and amplified with the outer primers the planner designs,
+   * so it has no template of its own here (`templateForPlanners` drops it); `annealed`: the part is a duplex of two oligos that presents the overhangs of its neighbours (Type IIS only).
+   */
+  madeBy?: MadeBy
   /**
    * Existing oligos used as they are at the part's outer ends when the part sits at the end of a chain reaction (the start or end
    * of an arc). Ignored where the part has a junction on both sides, since an end that joins a neighbour needs a tailed primer.
@@ -65,8 +84,12 @@ export interface PartSpan {
   /** 0-based start in the construct. */
   start: number
   length: number
-  /** The parts of the user's list this molecule is made of (the part itself plus the short parts its primers carry), in construct order. */
-  members?: { id: string; name: string; start: number; length: number; carried: boolean }[]
+  /**
+   * The parts of the user's list this molecule is made of (the part itself plus the short parts its primers carry), in construct order. A member that is only a PIECE of a part (a part
+   * carried half on each of its neighbours) says where its first base lies in the part (`from`) and how long the whole part is (`whole`): `start - from` is where the part starts in
+   * the construct, whichever piece it is, and a consumer places the part's annotations from there, once.
+   */
+  members?: { id: string; name: string; start: number; length: number; carried: boolean; from?: number; whole?: number }[]
 }
 
 export interface CloningRules {
@@ -103,6 +126,21 @@ export interface CloningRules {
   allowRuleMisses: boolean
   /** A second site in the pool that matches a Gibson overlap with at most this share of mismatches is reported (never a reason to stop). */
   nearCopyMismatch: number
+  // ---- short parts (shortParts.ts): the limits of the three ways to make a part that no PCR makes ----
+  /** The most bases of short parts that ONE neighbour's primer carries (a tail shares the oligo with the annealing part, the clamp and the site). */
+  maxCarried: number
+  /** The longest part that is carried half on each neighbour: two carried sides. */
+  maxSplitPart: number
+  /** The longest part made by overlap extension. */
+  maxOverlapExtensionPart: number
+  /** The most tiles (the oligos between the two outer primers) of an overlap-extension part. */
+  maxTiles: number
+  /** The overlap of two neighbouring oligos of an overlap-extension part: one unique window of this length. */
+  tileOverlap: number
+  /** An oligo is preferably shorter than this (`maxPrimerLen` is the limit). */
+  preferredOligoLen: number
+  /** The longest double-stranded core of an annealed duplex (its oligos then stay within `maxPrimerLen`). */
+  maxDuplexCore: number
 }
 
 export const DEFAULT_RULES: CloningRules = {
@@ -119,6 +157,13 @@ export const DEFAULT_RULES: CloningRules = {
   overhangDistance: 2,
   allowRuleMisses: false,
   nearCopyMismatch: 0.12,
+  maxCarried: 70,
+  maxSplitPart: 140,
+  maxOverlapExtensionPart: 500,
+  maxTiles: 6,
+  tileOverlap: 20,
+  preferredOligoLen: 100,
+  maxDuplexCore: 110,
 }
 
 export interface DesignedPrimer {
@@ -151,6 +196,15 @@ export interface DesignedPrimer {
    * bases, not an overlap or a site. Absent where the tail carries none.
    */
   carried?: number
+  /**
+   * An oligo of an annealed duplex: how many bases at its 5' end are the single-stranded overhang it presents to the neighbour (the rest pairs with the other oligo of the duplex). Absent for
+   * every other oligo.
+   */
+  presents?: number
+  /**
+   * An oligo that is no primer of a PCR: a tile of an overlap-extension part, or one strand of an annealed duplex. Its Tm stays empty (no number is invented for it) and no design decision reads one.
+   */
+  madeFor?: MadeBy
 }
 
 export interface Junction {
@@ -201,6 +255,19 @@ interface Verification {
   sitesInProduct: Record<string, number>
 }
 
+/** A part that is made from oligos instead of by PCR on a template of its own. The oligos are entries of `CloningPlan.primers`, by index (a rename of an oligo cannot separate them). */
+export interface MadePart {
+  /** The id and the name of the part. */
+  id: string
+  name: string
+  mode: MadeBy
+  /**
+   * The oligos made for it, in order along the part: the two strands of an annealed duplex (top, bottom), or the tiles of an overlap-extension part. The outer primers of an overlap-extension part are
+   * the primers of its PCR (`amplicons`) and are not listed here.
+   */
+  oligos: number[]
+}
+
 export interface CloningPlan {
   chemistry: 'typeIIS' | 'gibson' | 'hybrid'
   target: string
@@ -211,10 +278,25 @@ export interface CloningPlan {
   junctions: Junction[]
   /** What each reaction produced in the simulation (the arcs of a first step, the finished circle). */
   products: { tube: string; kind: 'typeIIS' | 'gibson'; enzyme?: string; closed: boolean; sequence: string; /** The molecules that went into the reaction, in order. */ inputs: string[]; /** The id of the molecule this linear product is, when a later reaction works on it. */ outputId?: string }[]
-  /** The PCR products of the plan, as the simulation made them. */
-  amplicons: { name: string; length: number; template: string; /** Id of the molecule (a part, or an earlier reaction's product) the PCR runs on. */ moleculeId: string; stage: number; primers: [string, string]; sequence: string; tube: string; enzyme?: string }[]
+  /**
+   * The products of the plan, as the simulation made them: the PCRs, and the duplex of an annealed part (`made`, no PCR: its two oligos stand in `primers`, its sequence is the double-stranded stretch
+   * with the overhang of the left end on the top strand and the overhang of the right end on the bottom strand).
+   */
+  amplicons: { name: string; length: number; template: string; /** Id of the molecule (a part, or an earlier reaction's product) the PCR runs on. */ moleculeId: string; stage: number; primers: [string, string]; sequence: string; tube: string; enzyme?: string; /** Not a PCR: made from annealed oligos. */ made?: 'annealed' }[]
   warnings: string[]
   verification: Verification
+  /** The parts that are made from oligos (absent where none is). */
+  made?: MadePart[]
+}
+
+/** What the user can do about a part that stops the plan: make it another way (the part, the way and the words of the button). */
+export interface PlanFix {
+  partId: string
+  partName: string
+  length: number
+  madeBy: MadeBy
+  /** The words of the button. */
+  label: string
 }
 
 export interface PlanFailure {
@@ -222,6 +304,8 @@ export interface PlanFailure {
   reason: string
   /** What could be measured before it failed (enzyme site counts, candidate counts), to say what would unblock it. */
   details: string[]
+  /** Parts that stop the plan and a way to make each one that applies (the failure note offers a button for each). */
+  fixes?: PlanFix[]
 }
 
 export const isFailure = (x: CloningPlan | PlanFailure): x is PlanFailure => (x as PlanFailure).failed === true

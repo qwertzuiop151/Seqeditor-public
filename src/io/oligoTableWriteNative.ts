@@ -102,11 +102,11 @@ export async function readListFromOpenWorkbook(entry: StoredOligoTable): Promise
   try {
     const answer = await bridge.oligoTableReadOpen(full)
     if (answer.state === 'busy') return EXCEL_BUSY
-    if (answer.state === 'error') return `the list is open in Excel and could not be read from there: ${answer.message}`
+    if (answer.state === 'error') return `the table is open in Excel and could not be read from there: ${answer.message}`
     if (answer.state !== 'read') return null // held, but not by the Excel running here (another program, another PC): the saved file is all there is
     return oligosOfSheets(gridsOfOpenWorkbook(answer.sheets)) // the reader of a file, on the open workbook's cells
   } catch (err) {
-    return `the list is open in Excel and could not be read from there: ${(err as Error).message}`
+    return `the table is open in Excel and could not be read from there: ${(err as Error).message}`
   }
 }
 
@@ -151,7 +151,7 @@ export async function writeOligosIntoTable(entry: StoredOligoTable, oligos: Olig
   if (!bridge) return none('Writing into a file needs the desktop app.')
   const full = entry.path
   if (!full) return none(`${entry.name} has no stored file path; adding the file again once enables writing into it.`)
-  if (!/\.xlsx$/i.test(full)) return none('Only .xlsx lists are written into.')
+  if (!/\.xlsx$/i.test(full)) return none('Only .xlsx tables are written into.')
   const [dir, fileName] = splitPath(full) // a list at a drive root keeps the root as its folder (io/splitPath.ts)
   const folder = dir ? nativeFolderAt(dir) : null
   if (!folder) return none(`The folder of ${entry.name} is not reachable.`)

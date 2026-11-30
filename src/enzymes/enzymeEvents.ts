@@ -31,3 +31,10 @@ export const ENZYMES_CHANGED_EVENT = 'seqeditor:enzymes-changed'
  * place deciding what "here" means.
  */
 export const OPEN_ENZYMES_HERE_EVENT = 'seqeditor:open-enzymes-here'
+
+/**
+ * Dispatched on `window` to open the Enzymes dialog for the FOCUSED sequence window (UI prototype F2, 28.11.2026): a window that
+ * shows no cut sites says so in its tab row and offers "Choose enzymes…". The dialog is the Workspace's, so the pane rings this bell
+ * instead of holding a second dialog.
+ */
+export const OPEN_ENZYMES_EVENT = 'seqeditor:open-enzymes'

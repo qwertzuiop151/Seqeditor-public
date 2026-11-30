@@ -50,6 +50,8 @@ export interface TopBarProps extends BarItemCtx {
   openPicker: () => void
   doSave: () => void
   doSaveAs: () => void
+  /** Why the window in front cannot be saved now (it holds nothing a file could keep), or null/absent: Save and Save as are greyed out with this as their title. */
+  saveBlockedReason?: string | null
   openAnyFile: (file: File) => void
   openFeedback: () => void
 }
@@ -100,16 +102,22 @@ export default function TopBar(props: TopBarProps) {
           newDesign={props.newDesign}
           openPicker={props.openPicker}
           doSaveAs={props.doSaveAs}
+          saveBlockedReason={props.saveBlockedReason}
         />
+        {/* UI prototype F12 (28.11.2026): with no window in front there is nothing to save, so Save is grey and says why (as every
+            module button does), instead of answering a press with an orange toast that covered the bar for a minute. */}
         <button
           type="button"
           className="bp3-button bp3-icon-floppy-disk"
-          title="Save the active window (Ctrl+S)"
+          title={props.saveBlockedReason ?? (props.focusedId ? 'Save the active window (Ctrl+S)' : 'Save the active window (Ctrl+S). No window is open.')}
+          disabled={!props.focusedId || !!props.saveBlockedReason}
           onClick={props.doSave}
         >
           Save
         </button>
-        <QuickOpen variant="bar" />
+        {/* UI prototype 5: the bar field is the next step while no construct is open and another window is in front (the start screen,
+            with its own field, is gone then). */}
+        <QuickOpen variant="bar" nextStep={!props.constructId && !!props.focusedId} />
       </div>
 
       <div className="app-chrome__pinned">
@@ -174,13 +182,15 @@ export default function TopBar(props: TopBarProps) {
             The help window exists because nobody could know which keys exist (finding F7) — so
             advertising it as "press F1" is circular, which is exactly what was said when it was
             first saw it. The tooltip carries F1, which is how the shortcut gets learned at all. */}
+        {/* UI prototype F9 (28.11.2026): labelled "Help"; a bare 16 px question mark was not read as the way in. */}
         <button
           type="button"
           className="bp3-button bp3-minimal bp3-icon-help"
-          aria-label="Shortcuts and modules"
           title="Keyboard shortcuts and modules (F1)"
           onClick={() => setHelpOpen(true)}
-        />
+        >
+          Help
+        </button>
         <button
           type="button"
           className="bp3-button bp3-minimal bp3-icon-comment"
@@ -202,20 +212,24 @@ function FileMenu({
   newDesign,
   openPicker,
   doSaveAs,
+  saveBlockedReason,
 }: {
   newSequence: () => void
   newDesign: () => void
   openPicker: () => void
   doSaveAs: () => void
+  saveBlockedReason?: string | null
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useOutsideClose(root, open, () => setOpen(false))
 
-  const entry = (label: string, hint: string, onClick: () => void) => (
+  const entry = (label: string, hint: string, onClick: () => void, blockedBecause?: string | null) => (
     <button
       type="button"
       className="app-view-menu__item app-view-menu__action"
+      disabled={!!blockedBecause}
+      title={blockedBecause ?? undefined}
       onClick={() => {
         setOpen(false)
         onClick()
@@ -236,7 +250,7 @@ function FileMenu({
           {entry('New sequence', 'Ctrl+N', newSequence)}
           {entry('New design', '', newDesign)}
           {entry('Open file…', '', openPicker)}
-          {entry('Save as…', '', doSaveAs)}
+          {entry('Save as…', '', doSaveAs, saveBlockedReason)}
         </div>
       )}
     </div>
@@ -299,7 +313,7 @@ function LibraryMenu({
   // No construct open: a module that works on one is NOT greyed out fifteen times over (
   // 09.10. — "a wall of the same line"). It is clickable and does what the start page does: queues
   // the module and asks for the construct. The condition is said ONCE, under the search.
-  const noConstruct = !(ctx.focusedId && ctx.focusedKind === 'sequence')
+  const noConstruct = !ctx.constructId
   // One decision for a click on a row and for Enter in the search (toolsMenuAction.ts).
   const queues = (item: BarItem) => toolsMenuAction(item, ctx, itemUnavailableReason(item, ctx)) === 'queue'
 
@@ -343,14 +357,16 @@ function LibraryMenu({
                 not behind a hover, because it says why the row cannot be clicked (
                 2026-08-31). With nothing open the menu is browsed, and fifteen rows reading only
                 "Open a construct first" would have said nothing about the modules. */}
-            {item.info && <span className="app-bar-library__what">{item.info.what}</span>}
-            {!enabled && <span className="app-bar-library__needs is-missing">{moduleNeedsLabel(item.needs, reason)}</span>}
+            {/* N8 (UI prototype 28.11.2026): on a row that cannot be clicked, the reason takes the place of the sentence, in
+                readable size and at full strength (it was a 10 px amber line on a row dimmed to half). */}
+            {item.info && enabled && <span className="app-bar-library__what">{item.info.what}</span>}
+            {!enabled && <span className="app-bar-library__reason">{moduleNeedsLabel(item.needs, reason)}</span>}
           </span>
         </button>
         {/* A small pin, and the SHAPE says the state: pinned = the pin in a box, not pinned = a faint
             pin without one (look "A", chosen on 2026-11-19 from five rendered side by
-            side; the button with the word Pin / Unpin of 2.16.79 was rejected as dreadful and
-            "gefuehlt riesengross"). No word on it, so the name is in aria-label and the tooltip. */}
+            side; the button with the word Pin / Unpin of 2.16.79 was rejected as far too large).
+            No word on it, so the name is in aria-label and the tooltip. */}
         <button
           type="button"
           className={`bp3-button bp3-icon-pin app-bar-library__pin${pinned ? ' is-pinned' : ''}`}
@@ -397,7 +413,16 @@ function LibraryMenu({
               if (e.key !== 'Enter') return
               // Enter acts on the first row a click would act on, the way a click would (queue or run).
               const top = enterTarget(hits, ctx, (item) => itemUnavailableReason(item, ctx))
-              if (!top) return
+              if (!top) {
+                // Nothing a click could act on: Enter says why the first hit cannot run, in a message (UI prototype P10, a project rule); before, it did nothing at all.
+                const first = hits[0]?.item
+                const why = first ? itemUnavailableReason(first, ctx) : null
+                if (first && why) {
+                  e.preventDefault()
+                  window.toastr?.info(`${why}.`, first.label)
+                }
+                return
+              }
               e.preventDefault()
               setOpen(false)
               if (top.action === 'queue') ctx.queueItem(top.item)

@@ -23,7 +23,7 @@ describe('a new window gets its settings before its sequence (issue #212)', () =
   })
 
   it('a file: prepareWindow runs before openFile hands the sequence over', () => {
-    const at = src.indexOf('prepareWindow(id, file.name)')
+    const at = src.indexOf('prepareWindow(id, file.name, opts?.enzymes)')
     expect(at).toBeGreaterThan(0)
     // the window's slice is made editable just before, and the file is parsed and handed over after
     const made = src.lastIndexOf('updateEditor(store, id, { readOnly: false })', at)

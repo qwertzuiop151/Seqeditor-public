@@ -48,3 +48,40 @@ describe('one look for every button', () => {
   })
 
 })
+
+// UI prototype G1 (28.11.2026, the user's prototype item): EXACTLY ONE extra look, gold, for the buttons through which the user's own
+// data comes in, drawn only by src/ui/DataLinkButton.tsx. Blue (#61) wins over it: the component sets the intent INSTEAD of the class.
+describe('the one extra look: gold data-link buttons (G1)', () => {
+  const GOLD = ".bp3-dark .bp3-button.app-data-link:not([class*='bp3-intent-'])"
+  it('the gold rule exists, with the colours named in chromeColors.ts', async () => {
+    const c = await import('./ui/chromeColors')
+    expect(ruleOf(GOLD)).toContain(`background-color: ${c.DATA_LINK_GOLD} !important`)
+    expect(ruleOf(GOLD)).toContain(`color: ${c.DATA_LINK_TEXT} !important`)
+    expect(ruleOf(`${GOLD}:hover`)).toContain(`background-color: ${c.DATA_LINK_GOLD_HOVER} !important`)
+    expect(ruleOf(`${GOLD}:active`)).toContain(`background-color: ${c.DATA_LINK_GOLD_ACTIVE} !important`)
+  })
+  it('the class is set by the one component only, and a next step is blue instead of gold', async () => {
+    const { dataLinkClassName, dataLinkLabel } = await import('./ui/DataLinkButton')
+    expect(dataLinkClassName(false)).toBe('bp3-button bp3-icon-folder-new app-data-link')
+    expect(dataLinkClassName(true)).toBe('bp3-button bp3-icon-folder-new bp3-intent-primary')
+    expect(dataLinkLabel('reads')).toBe('Add reads…')
+    // the link exists: normal look, gold icon only; blue still wins over both
+    expect(dataLinkClassName(false, 'normal', true)).toBe('bp3-button bp3-icon-folder-new app-data-link--linked')
+    expect(dataLinkClassName(true, 'normal', true)).toBe('bp3-button bp3-icon-folder-new bp3-intent-primary')
+    expect(ruleOf(".bp3-dark .bp3-button.app-data-link--linked:not([class*='bp3-intent-'])::before")).toContain('color: #c9952c !important')
+    expect(ruleOf(".bp3-dark .bp3-button.app-data-link--linked:not([class*='bp3-intent-'])")).toBe('')
+    const { readdirSync, statSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const root = new URL('.', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+    const offenders: string[] = []
+    const walk = (dir: string) => {
+      for (const n of readdirSync(dir)) {
+        const p = join(dir, n)
+        if (statSync(p).isDirectory()) walk(p)
+        else if (/\.tsx?$/.test(n) && !/\.test\./.test(n) && !p.endsWith(join('ui', 'DataLinkButton.tsx')) && /['\s]app-data-link(--linked)?['\s]/.test(readFileSync(p, 'utf8'))) offenders.push(p)
+      }
+    }
+    walk(root)
+    expect(offenders).toEqual([])
+  })
+})

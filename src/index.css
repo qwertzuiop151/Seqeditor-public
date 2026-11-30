@@ -346,7 +346,7 @@ body {
    clip it). Without this the row looked identical to a launcher and clicking it appeared dead. */
 .app-bar-library__needs {
   margin-left: 8px;
-  font-size: 10px;
+  font-size: 12px;
   opacity: 0.45;
   white-space: nowrap;
 }
@@ -571,6 +571,37 @@ body {
   color: var(--app-text);
   font-weight: 650;
 }
+/* UI prototype f (29.11.2026): the start screen's dynamic steps (startScreenSteps.ts). Each step is its own action; a done step leaves the list. */
+.app-start__steps--dynamic {
+  margin: 10px 0 0;
+  padding-left: 1.8em;
+  font-size: 1rem;
+  color: var(--app-text);
+}
+.app-start__steps--dynamic > li {
+  margin: 0 0 16px;
+  padding-left: 6px;
+}
+.app-start__steps--dynamic > li::marker {
+  font-size: 1.05rem;
+}
+.app-start__step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.app-start__steps--dynamic .app-quickopen--hero {
+  align-self: stretch;
+}
+.app-start__step--row {
+  flex-direction: row;
+  align-items: center;
+}
+.app-start__steplater {
+  font-size: 0.9rem;
+  color: var(--app-muted);
+}
 .app-start__buttons {
   display: flex;
   align-items: center;
@@ -612,6 +643,125 @@ body {
 .app-quickopen__heroinput:focus {
   border-color: #48aff0;
 }
+/* SEARCH FIRST (the user on the prototype, 28.11.2026; project rules): with a folder chosen the name field is the most useful
+   element and the next step: taller, larger type, the blue frame plus a focus ring. */
+.app-quickopen__heroinput--search-first {
+  padding: 18px 18px 18px 50px;
+  font-size: 1.35rem;
+  border-width: 2px;
+  border-color: #2d72d2;
+}
+.app-quickopen__heroinput--search-first:focus {
+  border-color: #48aff0;
+  box-shadow: 0 0 0 4px rgba(72, 175, 240, 0.3);
+}
+.app-quickopen--hero:has(.app-quickopen__heroinput--search-first) .app-quickopen__heroicon {
+  left: 17px;
+  font-size: 1.45rem;
+}
+/* UI prototype c (28.11.2026): the folder read is visible beside the folder chips (FolderScanStatus in workspace/FolderBar.tsx). A spinning
+   ring plus words while the walk runs, the count when it is done; the state is said in words, the ring only shows that work goes on. */
+.app-folder-scan {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--app-muted);
+  white-space: nowrap;
+}
+.app-folder-scan.is-running {
+  color: #9ec9f0;
+  font-weight: 600;
+}
+.app-folder-scan__spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(158, 201, 240, 0.3);
+  border-top-color: #9ec9f0;
+  animation: app-folder-scan-spin 0.8s linear infinite;
+}
+@keyframes app-folder-scan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* UI prototype 6 (28.11.2026): the new user's two first choices side by side, each with what it gives: "Open a sequence file…" (blue, the next
+   step) and "Add plasmid folder…" (gold, the recommended upgrade). Two equal cards; quiet = the folder offered as one line under the file card. */
+.app-start__choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 6px;
+}
+.app-start__choices.is-quiet {
+  grid-template-columns: 1fr;
+  max-width: 50%;
+}
+.app-start__choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 20px;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.025);
+}
+/* UI prototype e: the folder card is the one dominant element of the new user's screen; the single file a quiet small button under it. */
+.app-start__choice--dominant {
+  max-width: 820px;
+  border-color: rgba(72, 175, 240, 0.45);
+  background: rgba(45, 114, 210, 0.07);
+}
+.app-start__singlefile {
+  margin-top: 10px;
+}
+/* UI prototype e: the offer in a window's tab row to add the folder a single file came from (singleFileFolderOffer.ts). */
+.app-folder-offer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 10px;
+  font-size: 12px;
+  color: #d8e6f5;
+  background: rgba(45, 114, 210, 0.16);
+  border: 1px solid rgba(72, 175, 240, 0.5);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.app-start__choicewhat {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: #c5cfd8;
+}
+.app-start__folderline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: var(--app-muted);
+}
+/* UI prototype F3: under the big field, without a click, which folder is read and which constructs were opened last. */
+.app-quickopen__rest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.app-quickopen__recent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.app-quickopen__recenthead {
+  min-width: 7.5rem;
+  font-size: 0.78rem;
+  color: var(--app-muted);
+}
 .app-start__queued {
   display: flex;
   align-items: center;
@@ -647,10 +797,15 @@ body {
   line-height: 1.4;
   color: var(--app-muted);
 }
+/* UI prototype F7 (28.11.2026): a module tile LOOKS like the button it is (the one button look of File and Save:
+   --button-* variables), instead of plain text that only lightened under the pointer. */
 .app-start__list {
   list-style: none;
-  margin: 6px -10px 0;
+  margin: 8px 0 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .app-start__module {
   display: flex;
@@ -659,15 +814,25 @@ body {
   width: 100%;
   padding: 8px 10px;
   border: none;
-  border-radius: 4px;
-  background: transparent;
+  border-radius: 3px;
+  background-color: var(--button-bg);
+  background-image: var(--button-sheen);
+  box-shadow: var(--button-edge);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .app-start__module:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background-color: var(--button-bg-hover);
+}
+.app-start__module:active {
+  background-color: var(--button-bg-active);
+  background-image: none;
+  box-shadow: var(--button-edge-active);
+}
+.app-start__module .app-start__what {
+  color: #c5cfd8;
 }
 .app-start__module:focus-visible {
   outline: 2px solid #48aff0;
@@ -736,6 +901,20 @@ body {
   font-size: 11px;
   line-height: 1.35;
   opacity: 0.6;
+}
+/* N8 (UI prototype 28.11.2026): a row that cannot be clicked dims its name and icon, not its reason; the reason stands where the
+   sentence stood, in the size of a sentence. */
+.app-bar-library__action:disabled {
+  opacity: 1;
+}
+.app-bar-library__action:disabled .app-bar-library__label,
+.app-bar-library__action:disabled .app-bar-library__icon {
+  opacity: 0.5;
+}
+.app-bar-library__reason {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #f0b46e;
 }
 
 /* ── BL-04: Circular Map label declutter ─────────────────────────────────────
@@ -1440,6 +1619,19 @@ body {
   font-weight: 600;
 }
 
+/* The design title is text edited in place (`.field-bare`), and it read as a plain heading: nothing showed that it can be typed
+   in (Designer review 29.11.2026, finding 11). At rest no frame; on hover the frame of every field, in focus its focus colour. */
+.design-title-field {
+  border: 1px solid transparent;
+}
+.design-title-field:hover {
+  border-color: var(--field-border);
+}
+.design-title-field:focus {
+  border-color: var(--field-border-focus);
+  outline: none;
+}
+
 /* ONE LOOK FOR EVERY FIELD (2026-10-11). Blueprint's dark `.bp3-input` is a 30 %-alpha fill with an
    inset shadow, which on this background is invisible: a first user did not recognise the enzyme
    search in the manual digest as a field at all and scrolled the list instead, and the library
@@ -1519,6 +1711,56 @@ body {
   vertical-align: middle;
 }
 
+/* ── THE INPUT FIELD THAT IS THE NEXT STEP (UI prototype 5, 28.11.2026; src/ui/nextStepField.tsx) ─────────────────────────────────────
+   The user, 4K at 175 %: the 1 px blue frame read as a hairline, so the field did not read as the place to type. Where typing is the next step (#61): a 3 px
+   blue frame, a soft glow, a bright placeholder, the glyph in blue and the attached blue verb. The input selector repeats the chain of the
+   one-look field rule above so that it outranks it (as the aria-invalid rule does); the start screen's field has its own class. */
+.app-next-field {
+  display: flex !important;
+  align-items: stretch;
+  position: relative;
+}
+.app-next-field > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.bp3-dark .app-next-field.is-next > input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not(.field-bare):not(.app-quickopen__heroinput):not(.bp3-input-ghost),
+.bp3-dark .app-next-field.is-next > input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not(.field-bare):not(.app-quickopen__heroinput):not(.bp3-input-ghost):focus,
+.app-next-field.is-next > .app-quickopen__heroinput,
+.app-next-field.is-next > .app-quickopen__heroinput:focus {
+  border: 3px solid #2d72d2 !important;
+  box-shadow: 0 0 0 3px rgba(45, 114, 210, 0.22), 0 0 16px rgba(72, 175, 240, 0.28) !important;
+}
+.bp3-dark .app-next-field.is-next > input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']):not(.field-bare):not(.app-quickopen__heroinput):not(.bp3-input-ghost):focus,
+.app-next-field.is-next > .app-quickopen__heroinput:focus {
+  border-color: #48aff0 !important;
+}
+.app-next-field.is-next > input::placeholder {
+  color: #c3d3e6 !important;
+  opacity: 1;
+}
+.app-next-field.is-next .app-next-field__glyph,
+.app-next-field.is-next .app-next-field__glyph::before {
+  color: #48aff0 !important;
+}
+/* the verb sits flush on the right end of the field: the field's right corners and the button's left corners are square */
+.app-next-field > input:has(+ .app-next-field__go) {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.app-quickopen--hero .app-next-field__go {
+  font-size: 1.1rem;
+  min-width: 110px;
+}
+.app-next-field__go {
+  flex: none;
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  margin-left: -1px;
+  min-width: 72px;
+  font-weight: 600;
+}
+
 /* ── EVERY BUTTON HAS ONE LOOK ────────────────────────────────────────────────
    19.11.2026, on "Change plasmids", Feedback, the question mark and the module buttons of
    the bar: nothing showed that they were buttons one can press. They were
@@ -1553,4 +1795,60 @@ body {
   background-image: none !important;
   box-shadow: none !important;
   color: rgba(167, 182, 194, 0.6) !important;
+}
+
+/* UI prototype R61 (28.11.2026): the chosen option of a segmented row (src/ui/segmentButton.ts) is the PRESSED button with a heavier
+   label; blue is kept for the one next required step. */
+.bp3-dark .bp3-button.app-segment.bp3-active {
+  font-weight: 650;
+  background-color: var(--button-bg-active) !important;
+  background-image: none !important;
+  box-shadow: var(--button-edge-active) !important;
+}
+
+/* ── THE ONE EXTRA LOOK: GOLD = THE USER'S OWN DATA COMES IN HERE ───────────────────────────────────
+   UI prototype G1 (28.11.2026, the user's prototype item, judged in the tour, not yet a rule): add a folder, add reads, add an oligo
+   table, open a file. Drawn only by src/ui/DataLinkButton.tsx (class `app-data-link`, folder-plus icon, label "Add …"); colours =
+   src/ui/chromeColors.ts DATA_LINK_*. Blue wins: when adding the data is the one next required step (#61) the component sets
+   `bp3-intent-primary` INSTEAD of this class. Warnings are never buttons, so gold is not read as a warning. Guard: src/buttonLook.test.ts. */
+.bp3-dark .bp3-button.app-data-link:not([class*='bp3-intent-']) {
+  background-color: #c9952c !important;
+  background-image: var(--button-sheen) !important;
+  box-shadow: var(--button-edge) !important;
+  color: #1f1606 !important;
+}
+.bp3-dark .bp3-button.app-data-link:not([class*='bp3-intent-'])::before {
+  color: #1f1606 !important;
+}
+.bp3-dark .bp3-button.app-data-link:not([class*='bp3-intent-']):hover {
+  background-color: #d6a440 !important;
+}
+.bp3-dark .bp3-button.app-data-link:not([class*='bp3-intent-']):active {
+  background-color: #a87a1f !important;
+  background-image: none !important;
+  box-shadow: var(--button-edge-active) !important;
+}
+.bp3-dark .bp3-button.app-data-link--linked:not([class*='bp3-intent-'])::before {
+  /* the link exists: the normal button look, only the folder-plus icon stays gold (wins over the gold fill) */
+  color: #c9952c !important;
+}
+.bp3-dark .bp3-button.app-data-link:not([class*='bp3-intent-']):disabled {
+  background-color: rgba(201, 149, 44, 0.4) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: rgba(31, 22, 6, 0.6) !important;
+}
+
+/* The "Add to" button of a result row of Search library (issue #219, his choice R4 of 29.11.2026, src/search/AddHitMenu.tsx): it is shown on the row under the pointer, on a row that has the keyboard
+   focus or holds it (a Tab reaches the button, and the row then shows it), and while its menu is open (the menu stands on the page body, outside the row, so a pointer in the menu is no longer over the
+   row). Its place is kept (opacity, never display or visibility), so that nothing moves when it appears, and it stays in the accessibility tree and in the order of the keys. Guard:
+   src/search/theAddToButtonOfAResultRowOpensTheMenuOfTheMapAndNeitherItNorItsEntriesOpenTheConstruct.test.tsx. */
+.app-hit-add {
+  opacity: 0;
+  transition: opacity 90ms;
+}
+.app-hit-row:hover .app-hit-add,
+.app-hit-row:focus-within .app-hit-add,
+.app-hit-add[aria-expanded='true'] {
+  opacity: 1;
 }

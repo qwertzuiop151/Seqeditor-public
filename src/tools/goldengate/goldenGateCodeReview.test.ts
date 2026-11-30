@@ -138,7 +138,8 @@ describe('the window reads the enzymes again when they change', () => {
     expect(editor).toMatch(/useEnzymeDefs\(\)/)
     expect(view + editor).not.toMatch(/useMemo\(systemEnzymeOptions,\s*\[\]\)/)
     // the system's enzyme and the one typed in the editor are resolved through memos that depend on the definitions
-    expect(view).toMatch(/resolveEnzyme\(system\.enzyme\) : undefined\), \[system, enzymeDefs\]/)
+    // (a window opened from a file works with the enzyme it was saved with until another system is chosen: goldenGateDocument.ts)
+    expect(view).toMatch(/resolveEnzyme\(system\.enzyme\) : undefined\), \[system, enzymeDefs, savedSystem\]/)
     expect(editor).toMatch(/useMemo\(\(\) => resolveEnzyme\(enzymeName\), \[enzymeName, enzymeDefs\]\)/)
     expect(editor).toMatch(/useMemo\(systemEnzymeOptions, \[enzymeDefs\]\)/)
   })

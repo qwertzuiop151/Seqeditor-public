@@ -11,7 +11,7 @@ import { pcrProducts } from './pcrSim'
 import { templateLabel } from './cloningViewModel'
 import { isFailure, type CloningPlan } from './cloningTypes'
 
-// the open document the "Add to assembly" action reads (the OVE selector module cannot load in the node test environment)
+// the open document the "Add to Custom cloning" action reads (the OVE selector module cannot load in the node test environment)
 const documents = new Map<string, { sequenceData: { sequence: string; circular: boolean; features: object; primers: object } }>()
 vi.mock('../../ove/selectors', () => ({ getSlice: (name: string) => documents.get(name) }))
 
@@ -63,7 +63,7 @@ const labelOfFirst = (plan: CloningPlan) => {
   return templateLabel(plan, parts, plan.amplicons.find((a) => a.moleculeId === parts[0].id)!)
 }
 
-describe('Add to assembly from a source that holds a base other than A, C, G and T', () => {
+describe('Add to Custom cloning from a source that holds a base other than A, C, G and T', () => {
   async function addFromMap(whole: string) {
     documents.set('doc-1', { sequenceData: { sequence: whole, circular: true, features: {}, primers: {} } })
     const { addRangeToAssembly } = await import('./addToAssembly')

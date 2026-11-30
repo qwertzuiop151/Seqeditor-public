@@ -15,7 +15,8 @@ import CloningView from './CloningView'
 
 const seen = vi.hoisted(() => ({ planners: [] as string[], jobs: [] as unknown[] }))
 vi.mock('../../io/useOligoTables', () => {
-  const tables = { merged: { oligos: [] } }
+  // the shape of the real hook's result where no list is loaded: `tables` is always there (the window asks which list is chosen)
+  const tables = { tables: [], merged: { oligos: [] } }
   return { useOligoTables: () => tables }
 })
 vi.mock('./PlanResult', () => ({ default: () => null }))
@@ -85,12 +86,13 @@ describe('the Custom cloning window', () => {
     }
   })
 
-  it('asks for no plan of one part, and says that two parts are needed', async () => {
+  // REVISED in the UI prototype P4: the one-part sentence keeps "At least two parts close into a circle." and says how the next part is added
+  it('asks for no plan of one part, and says how the next part is added', async () => {
     addAssemblyPart({ name: 'P1', sequence: randomDna(600, 1, ALL_SITES), source: 'P1' })
     const m = await mount(<CloningView api={api} />)
     try {
       expect(seen.jobs).toEqual([])
-      expect(shim.document.body.textContent).toContain('At least two parts close into a circle.')
+      expect(shim.document.body.textContent).toContain('1 part. At least two parts close into a circle; add another with Add to Custom cloning in the right-click menu of a selection or feature on a map.')
     } finally {
       await m.unmount()
     }

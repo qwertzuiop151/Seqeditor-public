@@ -9,14 +9,15 @@ import type { BarItem, BarItemCtx } from './barItems'
 export type ToolsMenuAction = 'run' | 'queue' | null
 
 type ActionItem = Pick<BarItem, 'needs' | 'anySelection'>
-type ActionCtx = Pick<BarItemCtx, 'focusedId' | 'focusedKind' | 'hasBaseSelection'>
+type ActionCtx = Pick<BarItemCtx, 'constructId' | 'hasBaseSelection'>
 
 /**
  * 'queue' = no construct is open and the module works on one: it is remembered and asks for the
  * construct (as the start page does). 'run' = it can act now. null = the row is disabled.
  */
 export function toolsMenuAction(item: ActionItem, ctx: ActionCtx, reason: string | null): ToolsMenuAction {
-  const noConstruct = !(ctx.focusedId && ctx.focusedKind === 'sequence')
+  // N1: 'queue' only when no construct is open at all; a module window in front still has its construct to act on.
+  const noConstruct = !ctx.constructId
   // A module that takes bases from any window (BLAST) runs on an alignment selection, not queued for a construct.
   if (noConstruct && item.needs.gate !== 'none' && !(item.anySelection && ctx.hasBaseSelection)) return 'queue'
   return reason === null ? 'run' : null

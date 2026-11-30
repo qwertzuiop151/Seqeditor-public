@@ -287,7 +287,9 @@ export default function EnzymePanel({ open, onClose, title }: { open: boolean; o
 
           <section>
             <h4>Custom enzymes</h4>
-            <button type="button" className="bp3-button bp3-icon-add bp3-intent-success" onClick={() => setNewEnzymeOpen(true)}>
+            {/* UI prototype F14 (28.11.2026): the normal button look (#54). It was green, the most saturated thing in the dialog,
+                for the action a first-time user needs least. */}
+            <button type="button" className="bp3-button bp3-icon-add" onClick={() => setNewEnzymeOpen(true)}>
               New enzyme
             </button>
           </section>
@@ -300,7 +302,9 @@ export default function EnzymePanel({ open, onClose, title }: { open: boolean; o
         <div className="enzyme-panel__footer">
           {/* No "Reset to default" beside "Clear all": the default IS the empty set, so the two
               buttons did the same thing under two names (UX review 09.10., S2-22). */}
-          <button type="button" className="bp3-button" onClick={onClose}>
+          {/* R61 (UI prototype 28.11.2026): once enzymes are chosen, closing to see their cut sites is the next step, so Done is blue;
+              before that the step is ticking enzymes and no button is blue. */}
+          <button type="button" className={filter.length > 0 ? 'bp3-button bp3-intent-primary' : 'bp3-button'} onClick={onClose}>
             Done
           </button>
         </div>

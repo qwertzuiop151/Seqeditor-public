@@ -7,14 +7,17 @@
 // and the PCR of the pair. `Open in Manual` takes the chosen pair into a reaction that can be changed by hand.
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { findRegionPrimerPairs, flanksOf, primerLabel, simulatePair, type RegionOligo, type RegionPair } from './primersForRegion'
-import { pairSearchOptions } from './pcrWorkbench'
+import { noPairAdvice, pairSearchOptions } from './pcrWorkbench'
 import { buildPairMap } from './regionMapData'
 import type { AnnotationVisibility } from '../../map/useMapData'
 import PcrResultPanel from './PcrResultPanel'
 import type { MatchMode } from '../../io/oligoMatch'
 import PairSequenceView from './PairSequenceView'
-import { toolBody, toolTable, toolTh, toolTd, toolMuted } from '../toolWindowStyles'
+import { toolBody, toolTable, toolTh, toolTd } from '../toolWindowStyles'
 import { formatBp, formatNumber } from '../../util/formatNumber'
+import type { OligoTablesApi } from '../../io/useOligoTables'
+import SuggestedWithoutOligos from './SuggestedWithoutOligos'
+import { stepButton } from '../../ui/nextStep'
 
 /** How many pairs are shown at first, and how many each "Show more" adds. */
 const FIRST_SHOWN = 5
@@ -29,10 +32,13 @@ export default function RegionPairsPanel({
   visibility,
   circular,
   k,
+  maxMismatches = 0,
   tableOligos,
   mode,
   maxProduct,
   onOpenInManual,
+  tables,
+  onDesign,
 }: {
   sequence: string
   /** The selected region, 0-based inclusive; start > end spans the origin. */
@@ -45,11 +51,17 @@ export default function RegionPairsPanel({
   /** The topology the window is set to, never the one of the file (issues #66/#74). */
   circular: boolean
   k: number
+  /** The most mismatches a binding site may have to be listed besides the exact ones in the PCR check of a pair; left out = 0, the exact sites only. The window's frame always hands it its setting. */
+  maxMismatches?: number
   tableOligos: RegionOligo[]
   mode: MatchMode
   maxProduct: number
   /** Take the chosen pair into a reaction that can be changed by hand. */
   onOpenInManual: (pair: RegionPair) => void
+  /** The oligo lists the pairs are searched in: while none gives oligos the body is the way to add one. */
+  tables: OligoTablesApi
+  /** Switch the window to the Design view: new primers for the region, which need no list. */
+  onDesign: () => void
 }) {
   const [shown, setShown] = useState(FIRST_SHOWN)
   // the pair the Sequence View shows: a row is chosen by clicking it, the smallest product at first
@@ -66,8 +78,8 @@ export default function RegionPairsPanel({
   )
   // Only the pairs on screen are simulated; "Show more" simulates the next ones.
   const simulated = useMemo(
-    () => found.pairs.slice(0, shown).map((p) => simulatePair(sequence, circular, p, k)),
-    [found.pairs, shown, sequence, circular, k],
+    () => found.pairs.slice(0, shown).map((p) => simulatePair(sequence, circular, p, k, maxMismatches)),
+    [found.pairs, shown, sequence, circular, k, maxMismatches],
   )
   const selected = simulated[Math.min(sel, simulated.length - 1)]
   const mapData = useMemo(
@@ -79,14 +91,23 @@ export default function RegionPairsPanel({
   return (
     <div style={columns}>
       <div style={right} data-fit-scroll>
-        {tableOligos.length > 0 && (
+        {tableOligos.length === 0 ? (
+          <SuggestedWithoutOligos tables={tables} onDesign={onDesign} />
+        ) : (
           <>
             {/* The oligos with ambiguous bases are not searched, and that is said, but as a few words beside the heading with the names in the
                 tooltip: a row of their own above the result was too much (20.11.2026: no whole row for it). */}
             {total === 0 ? (
-              <div style={toolMuted}>
-                No pair of oligos gives a product of up to {formatBp(maxProduct)} that contains the region.
-                {found.degenerate.length > 0 && <DegenerateNote names={found.degenerate} />}
+              // The way on, not only the finding: the settings that widen the search, and the blue button to the view that needs no oligo of the lists (the one next step).
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ fontSize: 13 }}>
+                  No pair of oligos gives a product of up to {formatBp(maxProduct)} that contains the region.
+                  {found.degenerate.length > 0 && <DegenerateNote names={found.degenerate} />}
+                </div>
+                <div style={{ fontSize: 13 }}>{noPairAdvice(mode)}</div>
+                <button type="button" className={stepButton(true, false)} onClick={onDesign}>
+                  Design primers for this region
+                </button>
               </div>
             ) : (
               <>
@@ -139,9 +160,10 @@ export default function RegionPairsPanel({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                     <div style={{ ...sub, display: 'flex', alignItems: 'center', gap: 10, marginBottom: 0 }}>
                       PCR check: {primerLabel(selected.pair.fwd)} + {primerLabel(selected.pair.rev)}
+                      {/* the one action that takes the chosen pair on: the blue of the next step (UI prototype R61) */}
                       <button
                         type="button"
-                        className="bp3-button bp3-small"
+                        className={stepButton(true)}
                         title="Shows this pair under Manual, where primers can be added or removed"
                         onClick={() => onOpenInManual(selected.pair)}
                       >

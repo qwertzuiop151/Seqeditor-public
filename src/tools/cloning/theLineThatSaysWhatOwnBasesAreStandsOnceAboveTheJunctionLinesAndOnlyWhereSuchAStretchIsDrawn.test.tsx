@@ -19,7 +19,7 @@ const occurrences = (haystack: string, needle: string) => haystack.split(needle)
 
 async function shownFor(plan: CloningPlan, parts: CloningPart[]) {
   const binding = bindingLengths(plan, planTemplates(plan, parts))
-  const m = await mount(<JunctionLines plan={plan} binding={binding} onRenamePrimer={() => undefined} />)
+  const m = await mount(<JunctionLines plan={plan} binding={binding} listNames={new Map()} onRenamePrimer={() => undefined} />)
   const shown = pageText()
   await m.unmount()
   return { shown, binding }

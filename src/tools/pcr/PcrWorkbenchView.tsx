@@ -19,13 +19,19 @@ import PcrManualPanel from './PcrView'
 import RegionPairsPanel from './RegionPrimersView'
 import RegionDesignPanel from './RegionDesignView'
 import PcrMatchControl from './PcrMatchControl'
-import { asMapPrimers, initialPrimerSource, primersOfPair, PRODUCT_UP_TO_MIN, type PrimerSource, type ReactionPrimer } from './pcrWorkbench'
+import PcrMismatchControl from './PcrMismatchControl'
+import { asMapPrimers, initialPrimerSource, MATCH_DEFAULT, MISMATCH_DEFAULT, primersOfPair, PRODUCT_UP_TO_MIN, type PrimerSource, type ReactionPrimer } from './pcrWorkbench'
 import NumberInput from '../../ui/NumberInput'
 import type { AnnotationVisibility } from '../../map/useMapData'
 import type { MatchMode } from '../../io/oligoMatch'
 import { useOligoTables } from '../../io/useOligoTables'
 import OligoListsButton from '../../workspace/OligoListsButton'
+import { OligoListsNotice } from '../../workspace/OligoListsStart'
+import NoRegionNote from './NoRegionNote'
+import { readLiveRegion } from './liveRegion'
+import { unreadableListsLine } from '../../io/oligoListsState'
 import TopologyToggle from '../TopologyToggle'
+import { segmentButtonClass } from '../../ui/segmentButton'
 import type { ToolResultApi } from '../toolTypes'
 import { toolRoot, toolHeader, toolMuted } from '../toolWindowStyles'
 import { CHROME_INPUT_BG, CHROME_TEXT } from '../../ui/chromeColors'
@@ -60,9 +66,12 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
   const tableOligos = oligos.merged.oligos
   // The 3' match and the topology of the window, for both views. Always start circular (issues #66/#74): the topology a file
   // states is not trusted, linear is an explicit choice. payload.circular is intentionally ignored.
-  const [k, setK] = useState(12)
+  const [k, setK] = useState(MATCH_DEFAULT)
+  // How many mismatches a binding site may have to be listed besides the exact ones (0 = the exact sites only), for the three views.
+  const [maxMismatches, setMaxMismatches] = useState(MISMATCH_DEFAULT)
   const [circular, setCircular] = useState(true)
-  const region = payload.region ?? null
+  // The region the window works on: the one PCR was started on, or the selection taken later with "Use selection" (liveRegion.ts)
+  const [region, setRegion] = useState(payload.region ?? null)
   const [source, setSource] = useState<PrimerSource>(() => initialPrimerSource(!!region, (payload.initialPrimers?.length ?? 0) > 0))
   // The reaction of the Manual view, held here so it outlasts a change of view. The primers the window was started with came from a map: they carry that mark.
   const [selected, setSelected] = useState<ReactionPrimer[]>(() => asMapPrimers(payload.initialPrimers ?? []))
@@ -76,7 +85,13 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
     setSource('manual')
   }
 
-  const noRegion = 'No region was selected when PCR was started'
+  // Suggested and Design are always open to choose: without a region they say what to do and carry the button that takes the selection of the construct (it used to be greyed, the reason in a tooltip)
+  const useSelection = async () => {
+    if (!payload.editorName) return
+    const live = await readLiveRegion(payload.editorName, payload.sequence, payload.docTitle)
+    if ('region' in live) setRegion(live.region)
+    else window.toastr?.warning(live.reason, 'PCR')
+  }
   return (
     <div style={toolRoot}>
       {/* ONE header row (20.11.2026, variant B of the header proposals): what the window works on, where the primers come from, the region; the settings and
@@ -93,10 +108,9 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
               type="button"
               role="radio"
               aria-checked={source === 'suggested'}
-              className={`bp3-button bp3-small${source === 'suggested' ? ' bp3-intent-primary' : ''}`}
+              className={segmentButtonClass(source === 'suggested')}
               style={sourceButton}
-              disabled={!region}
-              title={region ? 'Primer pairs from the oligo tables whose product contains the selected region' : `${noRegion}.`}
+              title="Primer pairs from the oligo tables whose product contains the selected region"
               onClick={() => setSource('suggested')}
             >
               Suggested
@@ -105,7 +119,7 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
               type="button"
               role="radio"
               aria-checked={source === 'manual'}
-              className={`bp3-button bp3-small${source === 'manual' ? ' bp3-intent-primary' : ''}`}
+              className={segmentButtonClass(source === 'manual')}
               style={sourceButton}
               title="PCR with chosen primers"
               onClick={() => setSource('manual')}
@@ -116,10 +130,9 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
               type="button"
               role="radio"
               aria-checked={source === 'design'}
-              className={`bp3-button bp3-small${source === 'design' ? ' bp3-intent-primary' : ''}`}
+              className={segmentButtonClass(source === 'design')}
               style={sourceButton}
-              disabled={!region}
-              title={region ? 'New primers whose product is exactly the selected region' : `${noRegion}.`}
+              title="New primers whose product is exactly the selected region"
               onClick={() => setSource('design')}
             >
               Design
@@ -152,6 +165,7 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
         {/* The oligo tables, once for all three views: the suggested pairs are found in them, the Manual search looks a primer up in them, Design reuses and numbers. */}
         <OligoListsButton api={oligos} />
         <PcrMatchControl k={k} onChange={setK} />
+        <PcrMismatchControl value={maxMismatches} onChange={setMaxMismatches} />
         <TopologyToggle
           circular={circular}
           onChange={setCircular}
@@ -159,8 +173,16 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
           linearHint="Linear template: no products across the ends"
         />
       </div>
+      {/* A list whose file could not be read is said here, for all three views, with the reason; the search goes on with the other lists. */}
+      {unreadableListsLine(oligos) !== null && (
+        <div style={{ padding: '8px 12px 0' }}>
+          <OligoListsNotice api={oligos} />
+        </div>
+      )}
 
-      {source === 'design' && region ? (
+      {(source === 'design' || source === 'suggested') && !region ? (
+        <NoRegionNote docTitle={payload.docTitle} canUse={!!payload.editorName} onUse={() => void useSelection()} />
+      ) : source === 'design' && region ? (
         <RegionDesignPanel
           sequence={payload.sequence}
           region={region}
@@ -171,6 +193,7 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
           visibility={payload.visibility}
           circular={circular}
           k={k}
+          maxMismatches={maxMismatches}
           tables={oligos}
           tableOligos={tableOligos}
           onOpenInManual={openInManual}
@@ -185,16 +208,20 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
           visibility={payload.visibility}
           circular={circular}
           k={k}
+          maxMismatches={maxMismatches}
           tableOligos={tableOligos}
           mode={mode}
           maxProduct={maxProduct}
           onOpenInManual={openInManual}
+          tables={oligos}
+          onDesign={() => setSource('design')}
         />
       ) : (
         <PcrManualPanel
           sequence={payload.sequence}
           circular={circular}
           k={k}
+          maxMismatches={maxMismatches}
           tableOligos={tableOligos}
           selected={selected}
           setSelected={setSelected}

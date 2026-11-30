@@ -15,6 +15,7 @@ export const MAX_ROWS = 400
 
 export function useFragmentsAndAssembly({
   records,
+  heldRecords,
   enzyme,
   system,
   query,
@@ -23,6 +24,8 @@ export function useFragmentsAndAssembly({
 }: {
   /** The records of the index in use, or undefined while there is none. */
   records: readonly SearchRecord[] | undefined
+  /** The plasmids a saved window brought with it (goldenGateDocument.ts): they are chosen parts whatever the folders hold, and stand over the record of the same id. They are never listed or searched. */
+  heldRecords?: readonly SearchRecord[]
   /** The system's enzyme as it resolves now, undefined where it is unknown. */
   enzyme: Enzyme | undefined
   system: OverhangSystem | undefined
@@ -43,9 +46,9 @@ export function useFragmentsAndAssembly({
   // The search field filters BOTH sides: the list on the left and the suggestions on the right.
   const match = useMemo(() => fragmentMatcher(query, system), [query, system])
   const selectedParts = useMemo(() => {
-    const byId = new Map((records ?? []).map((r) => [recordId(r), r]))
+    const byId = new Map([...(records ?? []), ...(heldRecords ?? [])].map((r) => [recordId(r), r]))
     return selectedIds.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => !!r).map(partOf)
-  }, [records, selectedIds])
+  }, [records, heldRecords, selectedIds])
 
   const state = useMemo(
     () => (enzyme && selectedParts.length ? assemblyState(selectedParts, enzyme, system, fragments, containerIds) : null),

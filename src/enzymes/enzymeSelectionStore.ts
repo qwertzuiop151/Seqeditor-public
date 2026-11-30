@@ -103,3 +103,17 @@ export function forgetConstructSelection(key: string): void {
 export function rememberedConstructCount(): number {
   return Object.keys(read()).length
 }
+
+/**
+ * The enzyme set chosen LAST for any construct, or null when none was ever chosen (UI prototype D1, 28.11.2026). The choice is per
+ * construct and starts empty for every newly opened one (FB-32: a new window does not inherit another window's enzymes; 2026-07-14: a
+ * clean map by default). So it is never applied by itself: a window without enzymes OFFERS it as one click ("Apply last set").
+ */
+export function lastChosenSelection(): FilterEntry[] | null {
+  let best: Entry | null = null
+  for (const e of Object.values(read())) {
+    if (!e || !Array.isArray(e.entries) || e.entries.length === 0) continue
+    if (!best || (e.at ?? 0) > (best.at ?? 0)) best = e
+  }
+  return best ? best.entries : null
+}

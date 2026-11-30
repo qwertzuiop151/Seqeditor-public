@@ -13,7 +13,10 @@ import { EditorNameContext } from '../../editor/editorNameContext'
 import { useSequenceData } from '../../map/useMapData'
 import { useElementSize } from '../../map/useElementSize'
 import { formatNumber } from '../../util/formatNumber'
-import WindowProfileChart, { PROFILE_ACCENT, profilePlotWidth } from '../profile/WindowProfileChart'
+import WindowProfileChart, { PROFILE_ACCENT, PROFILE_SURFACE, profilePlotWidth } from '../profile/WindowProfileChart'
+// R61: the chosen window size is pressed, not blue (the profile has no required button; it shows its result at once).
+import { segmentButtonClass } from '../../ui/segmentButton'
+import { toolStickyBar } from '../toolWindowStyles'
 
 export interface GcPayload {
   sequence: string
@@ -72,6 +75,8 @@ function GcProfileBody({ payload, api }: { payload: GcPayload; api: ToolResultAp
 
   return (
     <div ref={box} style={wrapStyle}>
+      {/* the title with the window sizes and the figures stay in view when the window is too small for the chart (30.11.2026) */}
+      <div style={toolStickyBar(PROFILE_SURFACE)}>
       <div style={headerStyle}>
         <span style={{ fontWeight: 600 }}>{docTitle}</span>
         <span style={mutedStyle}>
@@ -82,7 +87,7 @@ function GcProfileBody({ payload, api }: { payload: GcPayload; api: ToolResultAp
           <button
             key={w}
             type="button"
-            className={`bp3-button bp3-small ${window_ === w ? 'bp3-intent-primary' : 'bp3-minimal'}`}
+            className={segmentButtonClass(window_ === w)}
             title={`${w} nt window`}
             onClick={() => setWindow(w)}
           >
@@ -107,6 +112,7 @@ function GcProfileBody({ payload, api }: { payload: GcPayload; api: ToolResultAp
             : 'Click to select the window'}
         </span>
       </div>
+      </div>
 
       <WindowProfileChart
         className="gc-profile-chart"
@@ -130,7 +136,7 @@ function GcProfileBody({ payload, api }: { payload: GcPayload; api: ToolResultAp
   )
 }
 
-const wrapStyle: CSSProperties = { display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', color: '#e8ecf2', font: '13px system-ui, sans-serif', background: '#161a21' }
+const wrapStyle: CSSProperties = { display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', color: '#e8ecf2', font: '13px system-ui, sans-serif', background: PROFILE_SURFACE }
 const headerStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px 6px' }
 const statsStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 14, padding: '0 12px 8px' }
 const mutedStyle: CSSProperties = { color: 'rgba(255,255,255,0.55)' }

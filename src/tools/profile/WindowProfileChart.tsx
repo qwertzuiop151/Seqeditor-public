@@ -25,6 +25,8 @@ const ROW_H = 14
 const ROW_GAP = 3
 const HEAD_PX = 6
 export const PROFILE_ACCENT = '#7fb2e5'
+/** The surface of the windows that draw a profile (GC content, local structure): the background of the window and of the bar at its top that stays in view (toolStickyBar). */
+export const PROFILE_SURFACE = '#161a21'
 const REFERENCE = '#e4a15c'
 
 /** Plot width for a chart of `width` px: the number of columns to aggregate the series into. */

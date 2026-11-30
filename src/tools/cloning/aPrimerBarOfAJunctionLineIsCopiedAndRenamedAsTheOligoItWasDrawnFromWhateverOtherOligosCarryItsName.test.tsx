@@ -46,7 +46,7 @@ const ownOligo = (bar: JunctionFeature) => (bar.strand === -1 ? reverseOfP1 : fo
 /** The real junction lines of the plan, mounted; resolves with what the view of the line P1 | P2 was handed, and what the window was told to rename. */
 async function mountTheLines() {
   const renames: [string, string][] = []
-  const m = await mount(<JunctionLines plan={renamed} binding={bindingLengths(renamed, planTemplates(renamed, parts))} onRenamePrimer={(sequence, name) => void renames.push([sequence, name])} />)
+  const m = await mount(<JunctionLines plan={renamed} binding={bindingLengths(renamed, planTemplates(renamed, parts))} listNames={new Map()} onRenamePrimer={(sequence, name) => void renames.push([sequence, name])} />)
   await settled(async () => {
     for (let i = 0; i < 10 && views.size < renamed.junctions.length; i++) await new Promise((r) => setTimeout(r, 0))
   })

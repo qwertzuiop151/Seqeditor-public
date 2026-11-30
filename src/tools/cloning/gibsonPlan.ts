@@ -51,12 +51,14 @@ export const linearPool = (seq: string, startsAt = 0, circleLength = 0): Pool =>
  * forward primer of the right molecule (plain when the carrier is the right one). Of two overlaps of the same length the one that leaves such an oligo plain wins: a plan reuses what the lab
  * has. Then the right carrier.
  */
-export function chooseOverlap(target: string, left: GMolecule, right: GMolecule, pool: Pool, rules: CloningRules, reuse?: { left?: boolean; right?: boolean }): OverlapChoice | string {
+export function chooseOverlap(target: string, left: GMolecule, right: GMolecule, pool: Pool, rules: CloningRules, reuse?: { left?: boolean; right?: boolean }, only?: 'left' | 'right'): OverlapChoice | string {
   const n = target.length
   const J = right.start % n
   const found: OverlapChoice[] = []
   const why: string[] = []
   for (const carrier of ['left', 'right'] as const) {
+    // `only`: the one carrier that keeps the lab's rule that no two oligos point the same way over the same bases (see designGibsonTube: a part made by overlap extension)
+    if (only && carrier !== only) continue
     const max = Math.min(rules.maxOverlapLen, carrier === 'left' ? left.length : right.length)
     let best: OverlapChoice | null = null
     let sawGc = false
@@ -88,7 +90,7 @@ export function chooseOverlap(target: string, left: GMolecule, right: GMolecule,
       }
     }
     if (best) found.push(best)
-    else why.push(`${carrier === 'left' ? 'last bases of ' + left.name : 'first bases of ' + right.name}: ${sawGc ? 'no unique overlap up to ' + max + ' nt' : 'fewer than ' + rules.minOverlapGc + ' G/C up to ' + max + ' nt'}`)
+    else why.push(`${carrier === 'left' ? 'last bases of ' + left.name : 'first bases of ' + right.name}: ${sawGc || rules.allowRuleMisses ? 'no unique overlap up to ' + max + ' nt' : 'fewer than ' + rules.minOverlapGc + ' G/C up to ' + max + ' nt'}`)
   }
   if (!found.length) return `no overlap at ${left.name} | ${right.name} (${why.join('; ')})`
   // shortest first; on a tie the carrier that leaves an existing oligo as the plain primer (the right carrier leaves the forward primer of the right molecule plain, the left carrier the reverse
@@ -207,8 +209,13 @@ export function designGibsonTube(
   // the existing oligos at the ends of the molecules (an arc's are those of its outer parts): where an overlap can go, the one that leaves one of them plain is preferred
   const isPartMolecule = (m: GMolecule) => prepared.parts.some((p) => p.id === m.id)
   const plain = molecules.map((m) => (isPartMolecule(m) || arcsAreGibson ? plainOligosOfMolecule(prepared, m) : {}))
+  // A part made by overlap extension has tiles over its whole length, so the overlap at its end must not be carried by the OTHER molecule's primer (the bases of the part's end would lie under two oligos of
+  // one direction, a tile and that primer): it is carried by the part's own outer primer, the reverse primer where the part stands before the junction and the forward primer where it stands behind it.
+  const tiled = (m: GMolecule) => prepared.parts.find((p) => p.id === m.id)?.madeBy === 'overlap'
   for (let i = 0; i < count; i++) {
-    const res = chooseOverlap(prepared.target, molecules[i], molecules[(i + 1) % g], pool, rules, { left: !!plain[i].reverse, right: !!plain[(i + 1) % g].forward })
+    const [lm, rm] = [molecules[i], molecules[(i + 1) % g]]
+    const only = tiled(lm) && !tiled(rm) ? 'right' : tiled(rm) && !tiled(lm) ? 'left' : undefined
+    const res = chooseOverlap(prepared.target, lm, rm, pool, rules, { left: !!plain[i].reverse, right: !!plain[(i + 1) % g].forward }, only)
     if (typeof res === 'string') {
       reasons.push(res)
       return null

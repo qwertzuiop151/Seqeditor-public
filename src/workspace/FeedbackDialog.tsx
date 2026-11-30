@@ -49,10 +49,12 @@ export default function FeedbackDialog({
   const [description, setDescription] = useState('')
   const [token, setToken] = useState(() => getFeedbackToken())
   const [reporter, setReporter] = useState(() => getFeedbackReporter())
-  // The token section starts OPEN only when there is nothing to send with. A build that ships one
-  // needs no setup at all, which is the whole point of shipping it.
-  const [showToken, setShowToken] = useState(() => !getFeedbackToken())
+  // The token section starts CLOSED (UI prototype F13, 28.11.2026; the UX review of 09.10. already asked for "a collapsed option"): it
+  // opened by itself whenever no token was there, so a first-time user met "Fine-grained PAT" before anything else. Without a token the
+  // way that works is Copy to clipboard, and that is the blue button (the one next step).
+  const [showToken, setShowToken] = useState(false)
   const shipsToken = !!builtInFeedbackToken()
+  const canSend = shipsToken || !!token.trim()
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
 
@@ -166,22 +168,26 @@ export default function FeedbackDialog({
 
         {/* Say that something is being attached, and what it is. Sending a machine's log without
             telling the sender would be a surprise in the wrong direction. */}
+        {/* F13: what is attached is said in one line; the raw log is folded under it (it filled a third of the dialog). */}
         {(attach || errors.length > 0) && (
-          <div style={{ fontSize: 11, opacity: 0.7, border: '1px solid rgba(255,255,255,0.14)', borderRadius: 4, padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {attach && (
-              <span>
-                A log of file-dialog attempts is attached.
-                {' '}{summariseDialogSteps(steps)}
-              </span>
-            )}
-            {errors.length > 0 && <span>{summariseLoggedErrors(errors)}; attached.</span>}
-          </div>
+          <details style={{ fontSize: 11, opacity: 0.8, border: '1px solid rgba(255,255,255,0.14)', borderRadius: 4, padding: '6px 8px' }}>
+            <summary style={{ cursor: 'pointer' }}>Attached diagnostics ({(attach ? 1 : 0) + errors.length})</summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+              {attach && (
+                <span>
+                  A log of file-dialog attempts is attached.
+                  {' '}{summariseDialogSteps(steps)}
+                </span>
+              )}
+              {errors.length > 0 && <span>{summariseLoggedErrors(errors)}; attached.</span>}
+            </div>
+          </details>
         )}
 
         {status && <div style={{ fontSize: 12, opacity: 0.85, padding: '4px 0' }}>{status}</div>}
 
         <div style={footer}>
-          <button type="button" className="bp3-button bp3-minimal" onClick={copyFallback} disabled={busy} title="Copy the report to the clipboard (no token or network needed)">
+          <button type="button" className={canSend ? 'bp3-button' : 'bp3-button bp3-intent-primary'} onClick={copyFallback} disabled={busy} title="Copy the report to the clipboard (no token or network needed)">
             Copy to clipboard
           </button>
           <div style={{ flex: 1 }} />
@@ -190,7 +196,7 @@ export default function FeedbackDialog({
           </button>
           {/* Issue #175: the name is how reports are told apart, so Send waits for it. Copy to
               clipboard stays open: it files nothing under anyone's account. */}
-          <button type="button" className="bp3-button bp3-intent-primary" onClick={submit} disabled={busy || !reporter.trim()} title={reporter.trim() ? undefined : 'Enter a name to send'}>
+          <button type="button" className={canSend ? 'bp3-button bp3-intent-primary' : 'bp3-button'} onClick={submit} disabled={busy || !reporter.trim()} title={reporter.trim() ? (canSend ? undefined : 'Send requires a GitHub token') : 'Enter a name to send'}>
             {busy ? 'Sending…' : 'Send'}
           </button>
         </div>

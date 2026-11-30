@@ -21,8 +21,8 @@ export interface SourceRead {
 export type SourceReader = (path: string) => Promise<SourceRead>
 
 /** What a file entry says when it has no path in the desktop app: there is nothing to read, and the stored copy (a copy of an unknown moment) is not served. */
-export const NO_STORED_PATH = 'This list has no stored file location. Adding the file again restores it.'
-const NEEDS_DESKTOP = 'Reading a list from its file needs the desktop app.'
+export const NO_STORED_PATH = 'This table has no stored file location. Adding the file again restores it.'
+const NEEDS_DESKTOP = 'Reading a table from its file needs the desktop app.'
 
 /** A hash of the bytes (cyrb53, 53 bits, public domain) and their count: the key under which a parse is remembered. A change of the file changes it. */
 export function contentKey(buf: ArrayBuffer): string {
@@ -93,7 +93,7 @@ async function locate(t: StoredOligoTable, dirs: string[], read: SourceReader): 
     }
   }
   if (hits.length === 1) return entryFromFile({ ...t, path: hits[0].path }, parsed(hits[0].path, hits[0].name, hits[0].bytes))
-  if (hits.length > 1) return { ...t, parse: emptyParse(), readError: `This list has no stored file location, and a file of its name is in several folders (${hits.map((h) => h.path).join('; ')}). Adding one of them chooses it.` }
+  if (hits.length > 1) return { ...t, parse: emptyParse(), readError: `This table has no stored file location, and a file of its name is in several folders (${hits.map((h) => h.path).join('; ')}). Adding one of them chooses it.` }
   return { ...t, parse: emptyParse(), readError: NO_STORED_PATH }
 }
 
@@ -169,5 +169,5 @@ export function readProblems(entries: StoredOligoTable[], ms: number): string {
   const parts: string[] = []
   if (failed.length) parts.push(`not read: ${failed.join('; ')}`)
   if (ms >= SLOW_READ_MS) parts.push(`the read took ${Math.round(ms)} ms`)
-  return parts.length ? `Oligo lists, ${parts.join('; ')}` : ''
+  return parts.length ? `Oligo tables, ${parts.join('; ')}` : ''
 }

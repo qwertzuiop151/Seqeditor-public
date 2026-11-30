@@ -1,7 +1,7 @@
 // The right column of the Custom cloning window: what the plan says and what to do with it. Read top to bottom it is the order of the work:
 // does the simulation give the construct, what to run (the steps), what to order (the oligos), what each PCR makes (sizes, gel, PCR check).
 // Nothing here is a verdict about the bench: it is what the simulation of every reaction found on the sequence.
-import { useMemo, useSyncExternalStore, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { genbankTextOfRebuilt } from '../../io/exportSequence'
 import type { useOligoTables } from '../../io/useOligoTables'
 import { formatNumber } from '../../util/formatNumber'
@@ -10,25 +10,33 @@ import { CHROME_MUTED } from '../../ui/chromeColors'
 import VirtualGel from '../digest/VirtualGel'
 import type { PcrPayload } from '../pcr/PcrWorkbenchView'
 import type { ToolResultApi } from '../toolTypes'
-import { toolMuted, toolNote, toolTable, toolTd, toolTh } from '../toolWindowStyles'
-import type { AssemblyPart } from './assemblyParts'
+import { toolMuted, toolNote, toolStickyBar, toolTable, toolTd, toolTh } from '../toolWindowStyles'
+import { setAnnotateParts, type AssemblyPart } from './assemblyParts'
+import { AnnotateAllButton } from '../../ui/AnnotateSwitch'
+import { annotateStateOf } from '../../ui/annotateState'
 import type { CloningPart, CloningPlan } from './cloningTypes'
 import { productOfPlan } from './cloningProduct'
 import { assemblyMapOfPlan } from './assemblyMap'
 import { primersOfAmplicon } from './ampliconPrimers'
 import JunctionLines from './JunctionLines'
+import PcrCheckSection from './PcrCheckSection'
 import { addNewOligosToList, numberNewOligos, oligosOfPlan } from './oligoListActions'
 import OligoListChooser, { useOwnOligoList } from './OligoListChooser'
+import { OligoListsNotice } from '../../workspace/OligoListsStart'
+import { oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from './oligoStep'
+import { stepButton } from '../../ui/nextStep'
 import PrimerNameField from './PrimerNameField'
-import { nameConflicts } from './primerNames'
-import { bindingLengths, lowerTmOligos, oligoKey, pairedBases, templateLabel, tmGaps } from './cloningViewModel'
+import OligoNameFromList from './OligoNameFromList'
+import { isNamedByList, nameConflicts, oligosMissingFromList } from './primerNames'
+import { productNameOf, bindingLengths, lowerTmOligos, oligoKey, pairedBases, templateLabel, tmGaps } from './cloningViewModel'
 import { planTemplates } from './planTemplates'
+import { enzymesOfPlan } from './planEnzymes'
 
 const mono: CSSProperties = { fontFamily: 'ui-monospace, monospace', fontSize: 12 }
 const iconButton = 'bp3-button bp3-minimal bp3-small'
-// The actions that take the result OUT of this window are blue (docs/SeqEditor_UX-Contract.md U15): they were minimal text buttons in the title row of a section and were
-// not seen at all (03.11.2026: literally not seen; that must not happen again). Pinned by planResultActions.test.ts.
-const primaryButton = 'bp3-button bp3-small bp3-intent-primary'
+// The actions that take the result OUT of this window stand in the title row of a section, next to the title (03.11.2026: they were minimal text buttons at the far edge and were not seen at all; that must
+// not happen again, docs/SeqEditor_UX-Contract.md U15). Of them ONLY THE ONE NEXT REQUIRED STEP is blue and the blue moves (UI prototype R61; before, all were blue at once): to the list, Number
+// oligos, Add to oligo tables, and, once every oligo is in the list, Open product (cloning/oligoStep.ts oligoStepBlue). Pinned by planResultActions.test.ts.
 // The Oligos section can be folded (its table is the long part) and starts FOLDED (03.11.2026: folded by default); the choice is remembered. The buttons
 // in its title row and the plan's warnings stay visible when it is folded. v2: the first key remembered an open section for whoever had opened it.
 const OLIGOS_OPEN_KEY = 'seqeditor.customCloning.oligosOpen.v2'
@@ -41,9 +49,12 @@ export default function PlanResult({
   api,
   tables,
   productName,
+  listName,
   setProductName,
   defaultNames,
+  listNames,
   onRenamePrimer,
+  onChooseList,
 }: {
   plan: CloningPlan
   input: CloningPart[]
@@ -51,11 +62,17 @@ export default function PlanResult({
   api: ToolResultApi
   tables: ReturnType<typeof useOligoTables>
   productName: string
+  /** The name the list carries (the design it was handed over from): the product's name where nothing was typed. */
+  listName: string
   setProductName: (s: string) => void
   /** What the planners called each oligo, by sequence: what a name falls back to when it is cleared. */
   defaultNames: Map<string, string>
+  /** The names the chosen list gives the oligos it holds, by bases (primerNames.ts): such an oligo is shown under the list's name, read-only, and the plan above is renamed by them already. */
+  listNames: ReadonlyMap<string, string>
   /** Gives the oligo of this sequence a name of its own (an empty name takes it away). */
   onRenamePrimer: (sequence: string, name: string) => void
+  /** The user chose an oligo list tile in this window: a window that came from a file names its oligos by the chosen list from then on (cloningDocument.ts namesOfWindow). */
+  onChooseList?: () => void
 }) {
   const v = plan.verification
   // read from its store at every change of it (nothing stored: folded); the window keeps no copy of it
@@ -63,7 +80,7 @@ export default function PlanResult({
   // The chosen oligo list, and how the buttons act on it: OligoListChooser.tsx (shared with the Design part of the PCR window)
   const { fileLists, chosen, chooseList, working, run } = useOwnOligoList(tables, 'Custom cloning')
   const toggleOligos = () => oligosOpenStore.write(oligosOpen ? '0' : '1')
-  const name = productName.trim() || `Assembly of ${parts.length} parts`
+  const name = productNameOf(productName, listName, parts.length)
   // The oligos as they are called outside this window: an existing oligo keeps its own name, one the user named keeps the name given, and one that
   // still has the planners' number carries the product's name in front ("Primer 1" alone would say nothing in an oligo table).
   const named = useMemo(() => oligosOfPlan(plan, name), [plan, name])
@@ -75,6 +92,15 @@ export default function PlanResult({
   const binding = useMemo(() => bindingLengths(plan, templates), [plan, templates])
   const lowerTm = useMemo(() => lowerTmOligos(plan), [plan])
   const newOligos = named.filter((o) => !o.existing)
+  // Where the window stands on the way Number oligos -> Add to oligo tables (oligoStep.ts): what blocks the two buttons is said beside the list tiles, not only after a click
+  const unnamed = plan.primers.filter((p) => !p.existing && p.name === (defaultNames.get(p.sequence.toUpperCase()) ?? p.name)).length
+  // the oligos written into the chosen list earlier (or by the last press of Add to oligo tables) are in it, although the plan still counts them as new: the list is asked by the bases
+  const unwritten = oligosMissingFromList(newOligos, chosen?.parse.oligos).length
+  const step = oligoStepOf({ fileLists: fileLists.length, chosen: !!chosen, newOligos: newOligos.length, unnamed, unwritten })
+  const listButtonsAct = oligoListButtonsCanAct(step)
+  const blue = oligoStepBlue(step)
+  // why the two buttons are blocked, or why there is nothing left for them: beside the list tiles and as the tooltip of both buttons
+  const stepLine = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'plan' })
 
   const copyOligos = async () => {
     try {
@@ -89,34 +115,58 @@ export default function PlanResult({
   const numberOligos = () => run(() => numberNewOligos({ chosen: chosen!, refreshFiles: tables.refreshFiles, newOligos, rename: onRenamePrimer }))
   const addToTables = () => run(() => addNewOligosToList({ chosen: chosen!, refreshFiles: tables.refreshFiles, newOligos }))
   const openProduct = () => {
-    api.openFile(`${name}.gb`, genbankTextOfRebuilt({ ...productOfPlan(plan, name, named, parts) }))
+    // both maps open with the enzymes of the plan ticked: their cut sites are shown at once (30.11.2026)
+    api.openFile(`${name}.gb`, genbankTextOfRebuilt({ ...productOfPlan(plan, name, named, parts) }), { enzymes: enzymesOfPlan(plan) })
   }
   const openAssemblyMap = () => {
-    api.openFile(`${name} assembly map.gb`, genbankTextOfRebuilt({ ...assemblyMapOfPlan(plan, `${name} assembly map`, parts) }))
+    api.openFile(`${name} assembly map.gb`, genbankTextOfRebuilt({ ...assemblyMapOfPlan(plan, `${name} assembly map`, parts) }), { enzymes: enzymesOfPlan(plan) })
   }
-  // One PCR of the plan in the PCR check: its template (the source construct, or what an earlier reaction made) and its two primers.
-  const checkPcr = (a: CloningPlan['amplicons'][number]) => {
+  // One PCR of the plan: its template (the source construct, or what an earlier reaction made) and its two primers, for the PCR check below the table and for the PCR window.
+  const pcrOf = (a: CloningPlan['amplicons'][number]) => {
     const t = templates.get(a.moleculeId)
-    if (!t) return
+    if (!t) return null
     const ends = primersOfAmplicon(plan, a)
-    const payload: PcrPayload = { sequence: t.seq, circular: t.circular, docTitle: a.template, initialPrimers: [ends.forward, ends.reverse].map((p, k) => ({ name: a.primers[k], sequence: p?.sequence ?? '' })) }
+    return { template: t, primers: [ends.forward, ends.reverse].map((p, k) => ({ name: a.primers[k], sequence: p?.sequence ?? '' })) }
+  }
+  const openPcrWindow = (a: CloningPlan['amplicons'][number]) => {
+    const pcr = pcrOf(a)
+    if (!pcr) return
+    const payload: PcrPayload = { sequence: pcr.template.seq, circular: pcr.template.circular, docTitle: a.template, initialPrimers: pcr.primers }
     api.openToolResult('pcr', payload, `PCR check: ${a.name}`)
   }
+  // The PCR check is appended below the PCRs table, in this window (30.11.2026: a scroll, not a change of window); one section per PCR, in the order they were asked for. A plan with other PCRs (what each makes, not
+  // what its oligos are called: the rename of an oligo changes no PCR) is another plan: the sections go.
+  const [checks, setChecks] = useState<number[]>([])
+  const pcrKey = useMemo(() => plan.amplicons.map((a) => `${a.moleculeId}:${a.sequence}`).join('|'), [plan.amplicons])
+  useEffect(() => setChecks([]), [pcrKey])
+  const openChecks = useMemo(
+    () =>
+      checks.flatMap((index) => {
+        const a = plan.amplicons[index]
+        const pcr = a && pcrOf(a)
+        return a && pcr ? [{ index, a, pcr }] : []
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pcrOf reads the plan and the templates, which are in the list
+    [checks, plan, templates],
+  )
   const lanes = useMemo(() => plan.amplicons.map((a) => ({ label: a.name, fragments: [a.length] })), [plan.amplicons])
   const gelLen = Math.max(0, ...plan.amplicons.map((a) => a.length))
 
   return (
     <>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      {/* the verdict and the buttons that carry the product out of the window stay in view while the plan scrolls under them (30.11.2026) */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, ...toolStickyBar() }}>
         <span className={`bp3-icon bp3-icon-${v.circleEqualsTarget ? 'tick-circle' : 'warning-sign'}`} style={{ color: v.circleEqualsTarget ? '#6fcf97' : '#e4a15c' }} />
         <span style={{ fontWeight: 600, color: v.circleEqualsTarget ? undefined : '#e4a15c' }}>
           {v.circleEqualsTarget ? `Simulated product equals the construct (${formatNumber(v.productLength ?? 0)} bp)` : 'Simulated product differs from the construct'}
         </span>
         <span style={{ flex: 1 }} />
-        <input className="bp3-input bp3-small" aria-label="Product name" placeholder="Product name" style={{ width: 160 }} value={productName} onChange={(e) => setProductName(e.target.value)} />
-        <button type="button" className="bp3-button bp3-small bp3-intent-primary" disabled={!v.circleEqualsTarget} onClick={openProduct}>
+        <input className="bp3-input bp3-small" aria-label="Product name" placeholder={listName || 'Product name'} style={{ width: 160 }} value={productName} onChange={(e) => setProductName(e.target.value)} />
+        <button type="button" className={stepButton(blue.done && v.circleEqualsTarget)} disabled={!v.circleEqualsTarget} onClick={openProduct}>
           Open product
         </button>
+        {/* One button for the name annotation of every part, beside the product it changes (his wish of 29.11.2026); the switch of a single part in the parts list is the exception. A plan has two parts at least. */}
+        <AnnotateAllButton thing="parts" state={annotateStateOf(parts.map((p) => !!p.unmarked), true)} onSet={setAnnotateParts} />
         <button type="button" className="bp3-button bp3-small" onClick={openAssemblyMap} title="Every PCR product in full with its primers, one after the other, separated by N">
           Open assembly map
         </button>
@@ -145,7 +195,7 @@ export default function PlanResult({
 
       <section>
         <div style={{ ...sectionTitle, marginBottom: 4 }}>Junctions</div>
-        <JunctionLines plan={plan} binding={binding} onRenamePrimer={onRenamePrimer} />
+        <JunctionLines plan={plan} binding={binding} listNames={listNames} onRenamePrimer={onRenamePrimer} parts={parts} />
       </section>
 
       <section>
@@ -156,17 +206,21 @@ export default function PlanResult({
           </button>
           <span style={toolMuted}>{plan.primers.length}</span>
           {/* The three actions stand NEXT TO the title, not at the far edge of a wide window, where they went unseen (03.11.2026). */}
-          <button type="button" className={primaryButton} onClick={numberOligos} disabled={!newOligos.length || working}>
+          <button type="button" className={stepButton(blue.number)} onClick={numberOligos} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
             Number oligos
           </button>
-          <button type="button" className={primaryButton} onClick={() => void copyOligos()} disabled={!newOligos.length}>
+          <button type="button" className={stepButton(false)} onClick={() => void copyOligos()} disabled={!newOligos.length}>
             Copy
           </button>
-          <button type="button" className={primaryButton} onClick={addToTables} disabled={!newOligos.length || working}>
+          <button type="button" className={stepButton(blue.add)} onClick={addToTables} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
             Add to oligo tables
           </button>
         </div>
-        <OligoListChooser tables={tables} fileLists={fileLists} chosen={chosen} chooseList={chooseList} standalone />
+        <OligoListChooser tables={tables} fileLists={fileLists} chosen={chosen} chooseList={(tileName) => {
+            onChooseList?.()
+            chooseList(tileName)
+          }} standalone step={step} line={stepLine} />
+        <OligoListsNotice api={tables} />
         {oligosOpen && (
         <table style={toolTable}>
           <thead>
@@ -186,6 +240,8 @@ export default function PlanResult({
                 <td style={{ ...toolTd, whiteSpace: 'nowrap', verticalAlign: 'top' }}>
                   {p.existing ? (
                     <div style={{ fontWeight: 600 }}>{p.name}</div>
+                  ) : isNamedByList(p.sequence, listNames) ? (
+                    <OligoNameFromList name={p.name} listName={chosen?.name} />
                   ) : (
                     <PrimerNameField value={p.name} placeholder={defaultNames.get(p.sequence.toUpperCase()) ?? p.name} conflict={conflicts.get(named[at].name)} onCommit={(n) => onRenamePrimer(p.sequence, n)} />
                   )}
@@ -240,9 +296,12 @@ export default function PlanResult({
                   <td style={{ ...toolTd, whiteSpace: 'nowrap' }}>{a.primers.join(' + ')}</td>
                   <td style={{ ...toolTd, textAlign: 'right' }}>{formatNumber(a.length)}</td>
                   <td style={{ ...toolTd, whiteSpace: 'nowrap' }}>
-                    <button type="button" className={iconButton} onClick={() => checkPcr(a)}>
-                      PCR check
-                    </button>
+                    {/* the duplex of annealed oligos is no PCR: there is nothing to check in the PCR window */}
+                    {!a.made && (
+                      <button type="button" className={iconButton} onClick={() => setChecks((c) => (c.includes(i) ? c : [...c, i]))}>
+                        PCR check
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -255,6 +314,18 @@ export default function PlanResult({
           )}
         </div>
       </section>
+
+      {openChecks.map(({ index, a, pcr }) => (
+        <PcrCheckSection
+          key={`check-${index}`}
+          title={`PCR check: ${a.name}`}
+          sequence={pcr.template.seq}
+          circular={pcr.template.circular}
+          primers={pcr.primers}
+          onClose={() => setChecks((c) => c.filter((x) => x !== index))}
+          onOpenWindow={() => openPcrWindow(a)}
+        />
+      ))}
     </>
   )
 }

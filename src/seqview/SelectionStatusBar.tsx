@@ -14,6 +14,9 @@ import { useEditorSlice } from './useEditorSlice'
 /** Shortest selection that gets a melting temperature in the status bar. */
 export const TM_MIN_BASES = 10
 
+/** What the status bar says with nothing selected (UI prototype D3): the way to a selection, and where its actions are. */
+export const NO_SELECTION_HINT = 'No selection: select a region or click a feature; right-click for actions'
+
 export default function SelectionStatusBar() {
   const { sequenceData, selectionLayer, caretPosition } = useEditorSlice()
   const sequence = sequenceData?.sequence ?? ''
@@ -57,7 +60,9 @@ export default function SelectionStatusBar() {
     // OVE caret is a 0-based gap: caretPosition N sits between 1-based bases N and N+1.
     left = <span className="sv-status__pos">Caret between {caret} and {caret + 1}</span>
   } else {
-    left = <span className="sv-status__muted">No selection</span>
+    // UI prototype D3 (28.11.2026): the actions on a selection (Enzymes cutting here, BLAST, primers, reverse complement, edit) live
+    // only in the right-click menu, and nothing said so. The empty state names the two ways in.
+    left = <span className="sv-status__muted">{NO_SELECTION_HINT}</span>
   }
 
   // issue #211: no Circular / Linear switch here. A construct opens circular (io/openTopology.ts, issues #199/#200)

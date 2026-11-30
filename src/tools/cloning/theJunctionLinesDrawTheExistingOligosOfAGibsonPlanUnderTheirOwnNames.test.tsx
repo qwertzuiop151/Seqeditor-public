@@ -50,7 +50,7 @@ describe('the junction lines of a Gibson plan with oligos of the lab', () => {
     if (isFailure(plan)) throw new Error(plan.reason)
     expect(plan.primers.filter((p) => p.existing).map((p) => p.name)).toEqual(['oStart', 'oEnd'])
     views.clear()
-    const m = await mount(<JunctionLines plan={plan} binding={bindingLengths(plan, planTemplates(plan, input))} onRenamePrimer={() => undefined} />)
+    const m = await mount(<JunctionLines plan={plan} binding={bindingLengths(plan, planTemplates(plan, input))} listNames={new Map()} onRenamePrimer={() => undefined} />)
     await settled(async () => {
       for (let i = 0; i < 10 && views.size < plan.junctions.length; i++) await new Promise((r) => setTimeout(r, 0))
     })

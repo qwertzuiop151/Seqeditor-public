@@ -6,8 +6,9 @@
 // are checked against ALL of it (a primer unique inside a 300 bp part may bind three times in the 9 kb plasmid). The source
 // sequences are stored once each, in a key of their own, so a quota failure on them cannot cost the list itself.
 import { readJSON, writeJSON } from '../../util/localStore'
+import { readRememberedAnnotateSetting, writeRememberedAnnotateSetting } from '../../ui/rememberedAnnotateSetting'
 import { revComp } from '../../util/dna'
-import type { PartTemplate } from './cloningTypes'
+import type { MadeBy, PartTemplate } from './cloningTypes'
 import { reversedAnnotations, type PartAnnotation } from './partAnnotations'
 import { mod } from '../../util/circular'
 
@@ -24,31 +25,48 @@ export interface AssemblyPart {
   reversed?: boolean
   /** The features and primers of the source that lie in the part, relative to its first base (kept, so that the finished construct annotates what the original did). */
   annotations?: PartAnnotation[]
+  /** No feature named after the part is written into the finished construct: the annotation of the part's source stands for it (a block of a design that was marked so). */
+  unmarked?: boolean
+  /** How the part is made when not by PCR on its template: annealed oligos or overlap extension (shortParts.ts says where each applies). Absent = PCR. */
+  madeBy?: MadeBy
 }
 
-interface StoredPart {
+/** A part as it is STORED: what the list keeps in the browser's storage and what a saved Custom cloning window (`.seqcloning`) holds, both written and read by `storedFormOf` / `partsOfStoredForm`. */
+export interface StoredPart {
   id: string
   name: string
   sequence: string
   source: string
   rev?: boolean
   an?: PartAnnotation[]
+  um?: boolean
+  /** How the part is made, where not by PCR (`AssemblyPart.madeBy`). */
+  mb?: MadeBy
   /** Key into the stored sources, the part's start in that source, and whether the source is circular. */
   tk?: string
   ts?: number
   tc?: boolean
 }
 
+/** The source constructs of a stored list, each ONCE under its key (`sourceKey`). */
+export type StoredSources = Record<string, { sequence: string; circular: boolean }>
+
 const KEY = 'seqeditor.assembly.parts.v1'
 const SOURCES_KEY = 'seqeditor.assembly.sources.v1'
+/** The name of the list (the design it came from), kept beside it; empty where the list has none. */
+const NAME_KEY = 'seqeditor.assembly.name.v1'
+/** Whether the list writes its parts as features named after them (the setting of the whole list, "Annotate parts"), kept beside it; absent = on. */
+const ANNOTATE_KEY = 'seqeditor.assembly.annotate.v1'
 export const ASSEMBLY_PARTS_CHANGED_EVENT = 'seqeditor:assembly-parts-changed'
-/** Asks the Workspace to open the Custom cloning window if it is not open (sent by every "Add to assembly"; an open window is left where it is). */
+/** Asks the Workspace to open the Custom cloning window if it is not open (sent by every "Add to Custom cloning"; an open window is left where it is). */
 export const OPEN_CUSTOM_CLONING_EVENT = 'seqeditor:open-custom-cloning'
 /** The longest source construct that is kept as a PCR template (a genome of a few hundred kb is a normal source; beyond a megabase the list would not fit the browser's storage). */
 export const MAX_TEMPLATE_BASES = 1_000_000
 
 let cache: AssemblyPart[] | null = null
-let sources: Record<string, { sequence: string; circular: boolean }> = {}
+let nameCache: string | null = null
+let annotateCache: boolean | null = null
+let sources: StoredSources = {}
 let counter = 0
 
 /**
@@ -61,16 +79,16 @@ export function sourceKey(sequence: string, circular = true): string {
   return `${sequence.length}:${h.toString(36)}${circular ? '' : ':linear'}`
 }
 
-function load(): AssemblyPart[] {
-  if (cache) return cache
-  const stored = readJSON<unknown>(KEY, [])
-  const stash = readJSON<Record<string, { sequence: string; circular: boolean }>>(SOURCES_KEY, {})
-  sources = stash && typeof stash === 'object' ? stash : {}
-  const list = Array.isArray(stored)
+/**
+ * The parts a stored list stands for, with each part's source construct taken from `stash` by its key: the ONE reading of the stored form, used by the list (browser storage) and by a
+ * saved Custom cloning window (`cloningDocument.ts`), so that a field of a part that travels in one travels in the other. An entry that is no part is left out.
+ */
+export function partsOfStoredForm(stored: unknown, stash: StoredSources): AssemblyPart[] {
+  return Array.isArray(stored)
     ? stored
         .filter((p): p is StoredPart => !!p && typeof p === 'object' && typeof (p as StoredPart).sequence === 'string' && typeof (p as StoredPart).name === 'string')
         .map((p): AssemblyPart => {
-          const src = p.tk ? sources[p.tk] : undefined
+          const src = p.tk ? stash[p.tk] : undefined
           return {
             id: String(p.id),
             name: p.name,
@@ -78,27 +96,25 @@ function load(): AssemblyPart[] {
             source: String(p.source ?? ''),
             reversed: p.rev ? true : undefined,
             annotations: Array.isArray(p.an) ? p.an : undefined,
+            unmarked: p.um ? true : undefined,
+            madeBy: p.mb === 'annealed' || p.mb === 'overlap' ? p.mb : undefined,
             // the part's own flag first: a list saved before sources were told apart by topology holds one flag per source, the last part's, and the part's own `tc` is the one it was added with
             template: src && typeof p.ts === 'number' ? { sequence: src.sequence, circular: typeof p.tc === 'boolean' ? p.tc : src.circular, start: p.ts } : undefined,
           }
         })
     : []
-  for (const p of list) {
-    const n = Number(String(p.id).replace(/\D/g, ''))
-    if (Number.isFinite(n)) counter = Math.max(counter, n)
-  }
-  cache = list
-  return list
 }
 
-function save(next: AssemblyPart[]) {
-  cache = next
+/** The stored form of a list (the inverse of `partsOfStoredForm`): the parts, and every source construct once under its key. The one writing of it, for the same two users. */
+export function storedFormOf(list: readonly AssemblyPart[]): { stored: StoredPart[]; sources: StoredSources } {
   const stored: StoredPart[] = []
-  const used: Record<string, { sequence: string; circular: boolean }> = {}
-  for (const p of next) {
+  const used: StoredSources = {}
+  for (const p of list) {
     const s: StoredPart = { id: p.id, name: p.name, sequence: p.sequence, source: p.source }
     if (p.reversed) s.rev = true
     if (p.annotations?.length) s.an = p.annotations
+    if (p.unmarked) s.um = true
+    if (p.madeBy) s.mb = p.madeBy
     if (p.template) {
       const key = sourceKey(p.template.sequence, p.template.circular)
       used[key] = { sequence: p.template.sequence, circular: p.template.circular }
@@ -108,6 +124,39 @@ function save(next: AssemblyPart[]) {
     }
     stored.push(s)
   }
+  return { stored, sources: used }
+}
+
+/** The largest number among the ids of a list ("p12" is 12): the next part made gets a number after it. */
+function raiseCounterTo(list: readonly AssemblyPart[]) {
+  for (const p of list) {
+    const n = Number(String(p.id).replace(/\D/g, ''))
+    if (Number.isFinite(n)) counter = Math.max(counter, n)
+  }
+}
+
+function load(): AssemblyPart[] {
+  if (cache) return cache
+  const stored = readJSON<unknown>(KEY, [])
+  const stash = readJSON<StoredSources>(SOURCES_KEY, {})
+  sources = stash && typeof stash === 'object' ? stash : {}
+  const list = partsOfStoredForm(stored, sources)
+  raiseCounterTo(list)
+  cache = list
+  return list
+}
+
+function save(next: AssemblyPart[], name?: string, annotate?: boolean) {
+  cache = next
+  if (name !== undefined) {
+    nameCache = name
+    writeJSON(NAME_KEY, name)
+  }
+  if (annotate !== undefined) {
+    annotateCache = annotate
+    writeRememberedAnnotateSetting(ANNOTATE_KEY, annotate)
+  }
+  const { stored, sources: used } = storedFormOf(next)
   sources = used
   writeJSON(SOURCES_KEY, used)
   writeJSON(KEY, stored)
@@ -115,6 +164,33 @@ function save(next: AssemblyPart[]) {
 }
 
 export const getAssemblyParts = (): AssemblyPart[] => load()
+
+/**
+ * The name the list carries: the design it was handed over from (`replaceAssemblyParts`), empty for a list made from the maps. Custom cloning names its product after it. It lives and goes with the list: replaced by
+ * the next hand-over, cleared with the list (Clear, or the last part removed), kept while parts are added to or taken out of a list that stays.
+ */
+export function getAssemblyName(): string {
+  if (nameCache === null) {
+    const stored = readJSON<unknown>(NAME_KEY, '')
+    nameCache = typeof stored === 'string' ? stored : ''
+  }
+  return nameCache
+}
+
+/**
+ * The setting of the whole list: whether its parts are written into the finished construct as features named after them ("Annotate parts"; on where nothing was chosen). It applies to every part of the
+ * list (`setAnnotateParts`) and is the default of a part added later (`partFrom`); the switch of a single part is the exception (`setAssemblyPartUnmarked`) and does not change it. It is a setting of the user and is
+ * remembered like the others: set by the hand-over of a design, kept while parts are added or taken out, and left as it is by Clear (`clearAssemblyParts`). A page reads it with `useSyncExternalStore(subscribeAssemblyParts, getAnnotateParts)`.
+ */
+export function getAnnotateParts(): boolean {
+  if (annotateCache === null) annotateCache = readRememberedAnnotateSetting(ANNOTATE_KEY)
+  return annotateCache
+}
+
+/** "Annotate parts" for the whole list in ONE write: every part present is written as a feature named after it (`on`) or not, and so is every part added later. */
+export function setAnnotateParts(on: boolean) {
+  save(load().map((p) => ({ ...p, unmarked: on ? undefined : true })), undefined, on)
+}
 
 /**
  * Tell `onChange` whenever the list changes in this page (every write of it says so by ASSEMBLY_PARTS_CHANGED_EVENT); returns the way to stop. With `getAssemblyParts` this is the way for
@@ -133,26 +209,85 @@ export function uniqueName(name: string, taken: readonly string[]): string {
   for (let i = 2; ; i++) if (!taken.includes(`${base} (${i})`)) return `${base} (${i})`
 }
 
-export function addAssemblyPart(input: { name: string; sequence: string; source: string; template?: PartTemplate; annotations?: PartAnnotation[] }): AssemblyPart {
-  const list = load()
-  const part: AssemblyPart = {
+/** What a part is made of when it is put in the list (the id is the list's). `reversed`: the bases are already the reverse strand of the source (see `reversedPart`). */
+export interface AssemblyPartInput {
+  name: string
+  sequence: string
+  source: string
+  template?: PartTemplate
+  annotations?: PartAnnotation[]
+  reversed?: boolean
+  unmarked?: boolean
+}
+
+/**
+ * The part the list holds for `input`, named so that no part of `list` has its name. The one place that makes a part (adding one and replacing the list both go through it). A part whose input says
+ * nothing about `unmarked` follows the setting of the list (`annotate`); one that says (a block of a design that was switched either way) keeps its own choice.
+ */
+function partFrom(input: AssemblyPartInput, list: readonly AssemblyPart[], annotate: boolean = getAnnotateParts()): AssemblyPart {
+  return {
     id: `p${++counter}`,
     name: uniqueName(input.name, list.map((p) => p.name)),
     sequence: input.sequence.toUpperCase(),
     source: input.source,
+    reversed: input.reversed ? true : undefined,
+    unmarked: (input.unmarked ?? !annotate) ? true : undefined,
     template: input.template && input.template.sequence.length <= MAX_TEMPLATE_BASES ? { ...input.template, sequence: input.template.sequence.toUpperCase() } : undefined,
     annotations: input.annotations?.length ? input.annotations : undefined,
   }
+}
+
+export function addAssemblyPart(input: AssemblyPartInput): AssemblyPart {
+  const list = load()
+  const part = partFrom(input, list)
   save([...list, part])
   return part
 }
 
-export function removeAssemblyPart(id: string) {
-  save(load().filter((p) => p.id !== id))
+/**
+ * The whole list replaced by `inputs`, in their order, in ONE write (the list changes once, so a window that shows it draws once), and named `name` (the design it comes from; empty for none). `annotate`: the
+ * setting of the list that goes with it (the design's "Annotate blocks"); left out, the setting stays as it is.
+ */
+export function replaceAssemblyParts(inputs: readonly AssemblyPartInput[], name = '', annotate?: boolean): AssemblyPart[] {
+  const setting = annotate ?? getAnnotateParts()
+  const list: AssemblyPart[] = []
+  for (const input of inputs) list.push(partFrom(input, list, setting))
+  save(list, list.length ? name.trim() : '', annotate)
+  return list
 }
 
+/**
+ * The list replaced by `parts` EXACTLY as they are, ids included: a saved Custom cloning window names its parts by these ids in the plan it holds (`cloningDocument.ts`), so a part may not
+ * be given a new one (`replaceAssemblyParts` makes new parts and numbers them). The next part made gets an id after the highest of them. The list-level values of the file go with them: the name the
+ * list carried and the setting "Annotate parts", which is the default of a part added later (the switch of each part came with the part).
+ */
+export function restoreAssemblyParts(parts: readonly AssemblyPart[], list: { name: string; annotateParts: boolean }): void {
+  load()
+  raiseCounterTo(parts)
+  save([...parts], list.name, list.annotateParts)
+}
+
+export function removeAssemblyPart(id: string) {
+  const left = load().filter((p) => p.id !== id)
+  save(left, left.length ? undefined : '') // a list with no part left has no name either
+}
+
+/** Take every part out and the name of the list with them. The setting "Annotate parts" stays as it is: it is a setting of the user, independent of Clear (his decision of 29.11.2026). */
 export function clearAssemblyParts() {
-  save([])
+  save([], '')
+}
+
+/**
+ * A part is written into the finished construct as a feature named after it (the default), or not (`unmarked`: the annotation of its source stands for it). The switch of the parts
+ * list and the hand-over of a Designer block both set it here; nothing else about the part changes.
+ */
+export function setAssemblyPartUnmarked(id: string, unmarked: boolean) {
+  save(load().map((p) => (p.id === id ? { ...p, unmarked: unmarked ? true : undefined } : p)))
+}
+
+/** How a part is made, where not by PCR on its template: annealed oligos or overlap extension (`undefined` takes it back to PCR). Nothing else about the part changes. */
+export function setAssemblyPartMadeBy(id: string, madeBy: MadeBy | undefined) {
+  save(load().map((p) => (p.id === id ? { ...p, madeBy } : p)))
 }
 
 export function renameAssemblyPart(id: string, name: string) {
@@ -192,6 +327,8 @@ export function moveAssemblyPart(id: string, delta: -1 | 1) {
 /** Test hook: forget the cached list so the next read goes to storage again. */
 export function resetAssemblyPartsCache() {
   cache = null
+  nameCache = null
+  annotateCache = null
   counter = 0
   sources = {}
 }

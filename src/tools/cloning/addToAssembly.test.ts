@@ -1,4 +1,4 @@
-// "Add to assembly" opens the Custom cloning window whenever there is none, not only for the first part ever added: the list outlives the
+// "Add to Custom cloning" opens the Custom cloning window whenever there is none, not only for the first part ever added: the list outlives the
 // window and the session, so a part added to an old list used to join it in silence (reported 25.10.2026: then no assembly window opens).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,7 +10,7 @@ import { addRangeToAssembly } from './addToAssembly'
 import { OPEN_CUSTOM_CLONING_EVENT, addAssemblyPart, getAssemblyParts, resetAssemblyPartsCache } from './assemblyParts'
 import { memoryStorage } from '../../enzymes/localStorageMock'
 
-describe('Add to assembly', () => {
+describe('Add to Custom cloning', () => {
   const store = new Map<string, string>()
   let sent: string[]
   beforeEach(() => {

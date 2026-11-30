@@ -6,13 +6,18 @@
 // search is LIVE: no search button, results update as you type (and while the index is still
 // filling, so a big folder shows hits immediately instead of making you wait for the last file).
 // Files that fail to parse are counted and reported honestly rather than silently skipped.
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useDragGesture } from '../util/useDragGesture'
 import { useDebouncedValue } from '../util/useDebouncedValue'
 import { keyActivate } from '../util/keyActivate'
 import { readFolderFile } from '../io/quickOpen'
 import { useLibraryIndex } from './useLibraryIndex'
-import { FolderChips, ScanNotice } from '../workspace/FolderBar'
+import AddHitMenu from './AddHitMenu'
+import { FolderChips, FolderScanStatus, ScanNotice } from '../workspace/FolderBar'
+import ChooseFolderButton from '../workspace/ChooseFolderButton'
+import { NextFieldGo, nextFieldClass } from '../ui/nextStepField'
+// R61: the chosen search mode is pressed, not blue; the one blue is the next step (Add plasmid folder… while there is none).
+import { segmentButtonClass } from '../ui/segmentButton'
 import {
   searchLibrary,
   warmProteinFrames,
@@ -68,11 +73,12 @@ export default function LibrarySearchView({
   onOpenFile: (file: File, opts?: { select?: { start: number; end: number }; sourceKey?: string }) => void
 }) {
   // Folders + the index built from them: one shared hook (also used by the Golden Gate window).
-  const { folderSet, index, scanning, scan, rescan } = useLibraryIndex()
+  const { folderSet, index, scanning, walking, scan, rescan } = useLibraryIndex()
   const startDrag = useDragGesture()
 
   const [mode, setMode] = useState<SearchMode>('feature')
   const [text, setText] = useState('')
+  const queryRef = useRef<HTMLInputElement>(null)
   // Typing must stay responsive on a big library: the input updates instantly, the SEARCH runs on
   // a slightly debounced copy of the text.
   const [debouncedText] = useDebouncedValue(text, 120)
@@ -247,7 +253,7 @@ export default function LibrarySearchView({
             <button
               key={m.id}
               type="button"
-              className={`bp3-button bp3-small ${mode === m.id ? 'bp3-intent-primary' : ''}`}
+              className={segmentButtonClass(mode === m.id)}
               title={m.hint}
               onClick={() => setMode(m.id)}
             >
@@ -258,16 +264,20 @@ export default function LibrarySearchView({
         <span style={{ ...inlineLabel, marginLeft: 10 }}>Query</span>
         {/* A search field that looks like one (module review 2026-10-11): framed by the app-wide
             field rule in index.css, with the search glyph. */}
-        <div className="bp3-input-group bp3-small" style={{ flex: 1, minWidth: 160 }}>
-          <span className="bp3-icon bp3-icon-search" />
+        {/* UI prototype 5: once a folder is chosen and nothing is typed, the query is THE input field that is the next step
+            (src/ui/nextStepField.tsx); the search runs as one types, so the attached "Search" puts the caret in the field. */}
+        <div className={`bp3-input-group bp3-small ${nextFieldClass(folders.length > 0 && text === '')}`} style={{ flex: 1, minWidth: 160 }}>
+          <span className="bp3-icon bp3-icon-search app-next-field__glyph" />
           <input
-            className="bp3-input bp3-small"
+            ref={queryRef}
+            className="bp3-input bp3-small app-next-field__input"
             style={{ width: '100%' }}
             placeholder={MODES.find((m) => m.id === mode)!.hint}
             value={text}
-            autoFocus
+            autoFocus={folders.length > 0}
             onChange={(e) => setText(e.target.value)}
           />
+          <NextFieldGo label="Search" isNext={folders.length > 0 && text === ''} title="Results update with each keystroke" onClick={() => queryRef.current?.focus()} />
         </div>
         {text && (
           <button type="button" className="bp3-button bp3-minimal bp3-small" title="Clear query" onClick={() => setText('')}>
@@ -304,6 +314,8 @@ export default function LibrarySearchView({
               ⟳ Rescan
             </button>
           )}
+          {/* UI prototype c: listing and reading the folder are visible where "Add folder…" was pressed, not only as a number at the far right. */}
+          <FolderScanStatus scanning={walking} count={null} reading={scanning} />
         </FolderChips>
         {/* status: always says what the result list currently reflects */}
         <span style={{ ...statusStyle, marginLeft: 'auto', borderTop: 'none', paddingTop: 0 }}>
@@ -354,10 +366,17 @@ export default function LibrarySearchView({
       {/* RESULTS — a real table: one row per FOUND THING (never per file, a project rule), each
           characteristic in its OWN resizable column under a sticky header (user 2026-07-23). The
           LEFT chevron expands a multi-file group; strand is a horizontal →/← chip, never a caret. */}
-      {(() => {
+      {/* UI prototype F5/D2: with no folder there is nothing to search, so the place of the results holds the one next step,
+          the same button as on the start screen; the query field no longer takes the caret in this state. */}
+      {folders.length === 0 ? (
+        <div style={noFolderStyle}>
+          <ChooseFolderButton large onChoose={addFolder} />
+        </div>
+      ) : (() => {
         const cols = COLUMNS[mode]
-        const template = `${GUTTER_W}px ` + cols.map((c) => `${colW[c.key] ?? c.defaultW}px`).join(' ')
-        const totalW = GUTTER_W + cols.reduce((s, c) => s + (colW[c.key] ?? c.defaultW), 0)
+        // the last column holds the "Add to" button of the row (it is no characteristic: it is not sorted and not resized)
+        const template = `${GUTTER_W}px ` + cols.map((c) => `${colW[c.key] ?? c.defaultW}px`).join(' ') + ` ${ADD_W}px`
+        const totalW = GUTTER_W + cols.reduce((s, c) => s + (colW[c.key] ?? c.defaultW), 0) + ADD_W
 
         // Render one characteristic cell for a hit. Same order as the header ⇒ columns stay aligned.
         const cell = (col: Col, h: FlatHit, d: ReturnType<typeof describe>, g: (typeof groups)[number], open: boolean) => {
@@ -440,6 +459,7 @@ export default function LibrarySearchView({
                     <span style={resizeHandleStyle} onMouseDown={(e) => startResize(e, c)} title="Drag to resize" />
                   </span>
                 ))}
+                <span />
               </div>
 
               {sortedGroups.slice(0, RENDER_CAP).map((g) => {
@@ -450,6 +470,7 @@ export default function LibrarySearchView({
                 return (
                   <div key={g.key} style={groupBlockStyle}>
                     <div
+                      className="app-hit-row"
                       style={{ ...hitRowStyle, gridTemplateColumns: template }}
                       role="button"
                       tabIndex={0}
@@ -475,6 +496,7 @@ export default function LibrarySearchView({
                         {multi ? <span style={{ ...chevronStyle, transform: open ? 'rotate(90deg)' : 'none' }}>▸</span> : null}
                       </span>
                       {cols.map((c) => <span key={c.key}>{cell(c, h, d, g, open)}</span>)}
+                      <span style={addCell}><AddHitMenu hit={h} mode={mode} folders={folders} matches={g.count} /></span>
                     </div>
 
                     {/* Expanded members: one file per indented row, aligned under the name column. */}
@@ -485,7 +507,8 @@ export default function LibrarySearchView({
                             key={`${idOfFile(m.record.folderIdx, m.record.rel)}:${i}`}
                             role="button"
                             tabIndex={0}
-                            style={memberRowStyle}
+                            className="app-hit-row"
+                            style={{ ...memberRowStyle, maxWidth: totalW }}
                             onClick={() => void openHit(m)}
                             onKeyDown={keyActivate(() => void openHit(m))}
                             onMouseEnter={(e) => (e.currentTarget.style.background = ROW_HOVER)}
@@ -496,6 +519,7 @@ export default function LibrarySearchView({
                             <span style={{ ...numCell, opacity: 0.6, flex: '0 0 auto' }}>
                               {formatNumber(m.start)}<span style={{ opacity: 0.5 }}>-</span>{formatNumber(m.end)}
                             </span>
+                            <AddHitMenu hit={m} mode={mode} folders={folders} />
                           </div>
                         ))}
                       </div>
@@ -531,6 +555,10 @@ interface Col {
   min: number
 }
 const GUTTER_W = 28
+/** The width of the last column, the one with the "Add to" button of each row. */
+const ADD_W = 100
+// the button stands at the right end of the table's columns; the rows of an expanded group end at the same place (memberRowStyle in the member list), so that the buttons stand in one line
+const addCell: CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '2px 8px' }
 const COLUMNS: Record<SearchMode, Col[]> = {
   feature: [
     { key: 'name', label: 'Feature', defaultW: 190, min: 90 },
@@ -615,6 +643,7 @@ const memberRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', g
 const memberFileStyle: CSSProperties = { flex: 1, minWidth: 0, fontSize: 12, color: ACCENT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 const overflowNoteStyle: CSSProperties = { padding: '6px', fontSize: 11, opacity: 0.55, fontStyle: 'italic' }
 const emptyStyle: CSSProperties = { padding: 12, opacity: 0.6, fontSize: 12 }
+const noFolderStyle: CSSProperties = { flex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 80 }
 
 /** The group pill: matches AND files, because a file can hold the same find more than once.
  *  "5 matches · 3 files", or just "2 matches" when they all sit in one file. */

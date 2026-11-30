@@ -149,8 +149,9 @@ export function chooseAnnealing(
   }
   if (sawAny) {
     const parts: string[] = []
-    if (reasons.gc) parts.push(`fewer than ${rules.minAnnealGc} G/C`)
-    if (reasons.clamp) parts.push(`fewer than ${rules.clampGc} G/C in the last five nt`)
+    // where the G/C rules are labels (the second pass), a candidate that misses them is no refusal: only what is still in the way is named
+    if (reasons.gc && !rules.allowRuleMisses) parts.push(`fewer than ${rules.minAnnealGc} G/C`)
+    if (reasons.clamp && !rules.allowRuleMisses) parts.push(`fewer than ${rules.clampGc} G/C in the last five nt`)
     if (reasons.unique) parts.push('its 3′ end is not unique on the template')
     reason = `no annealing part of ${rules.minAnnealLen} to ${rules.maxPrimerLen - tailLen} nt passes (${parts.join('; ') || 'too long with the tail'})`
   }

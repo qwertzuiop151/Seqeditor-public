@@ -6,10 +6,14 @@ import { useConfirm } from '../../workspace/confirmService'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
 import { formatNumber } from '../../util/formatNumber'
 import { CHROME_MUTED } from '../../ui/chromeColors'
-import { toolMuted } from '../toolWindowStyles'
-import { clearAssemblyParts, moveAssemblyPart, removeAssemblyPart, renameAssemblyPart, reverseAssemblyPart, type AssemblyPart } from './assemblyParts'
-import { carriedBy, junctionsByPart } from './cloningViewModel'
-import type { CloningPlan, Junction } from './cloningTypes'
+import { toolMuted, toolStickyBar } from '../toolWindowStyles'
+import { AnnotateSwitch, ANNOTATE_PART_TOOLTIP_CUSTOM_CLONING } from '../../ui/AnnotateSwitch'
+import { clearAssemblyParts, moveAssemblyPart, removeAssemblyPart, renameAssemblyPart, reverseAssemblyPart, setAssemblyPartMadeBy, setAssemblyPartUnmarked, type AssemblyPart } from './assemblyParts'
+import { carriedHosts, junctionsByPart } from './cloningViewModel'
+import type { CloningPlan, CloningRules, Junction } from './cloningTypes'
+import MadeByChoice from './MadeByChoice'
+import type { Chemistry } from './planCloning'
+import { NoPartsYet } from './PartsEmptyState'
 
 const mono: CSSProperties = { fontFamily: 'ui-monospace, monospace', fontSize: 12 }
 const COLUMNS = '22px minmax(0, 1fr) 52px 30px 84px'
@@ -23,26 +27,31 @@ export interface PartsColumnProps {
   onPin: (partId: string, overhang: string | null) => void
   /** Whether a Type IIS overhang can be chosen at all (not for a Gibson plan). */
   overhangsChoosable: boolean
+  /** The method of the window: which ways to make a part apply to a part (annealed oligos are planned with Type IIS only). The window's own default, Type IIS, where none is given. */
+  chemistry?: Chemistry
   /** One pot: the enzymes in the tube, the enzyme the user fixed for a junction (by the id of the part it follows), and how to fix or release one. Left out: the junction shows its enzyme only. */
   onePot?: { enzymes: string[]; pins: Record<string, string>; onPin: (partId: string, enzyme: string | null) => void }
+  /** The limits and rules the planners work with (the settings of the window), for the lengths up to which a part is carried, annealed or made by overlap extension; the defaults where none are given. */
+  rules?: CloningRules
 }
 
-export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosable, onePot }: PartsColumnProps) {
+export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosable, chemistry = 'typeIIS', onePot, rules }: PartsColumnProps) {
   const confirm = useConfirm()
   const junctions = junctionsByPart(plan)
-  const carried = carriedBy(plan)
+  const carried = carriedHosts(plan)
 
   const removePart = async (p: AssemblyPart) => {
-    const ok = await confirm({ title: 'Remove part', message: `Remove ${p.name} from the assembly?`, confirmLabel: 'Remove', danger: true })
+    const ok = await confirm({ title: 'Remove part', message: `Remove ${p.name} from the parts?`, confirmLabel: 'Remove', danger: true })
     if (ok) removeAssemblyPart(p.id)
   }
   const clearAll = async () => {
-    const ok = await confirm({ title: 'Clear assembly', message: `Remove all ${parts.length} parts from the assembly?`, confirmLabel: 'Clear', danger: true })
+    const ok = await confirm({ title: 'Clear parts', message: `Remove all ${parts.length} parts?`, confirmLabel: 'Clear', danger: true })
     if (ok) clearAssemblyParts()
   }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0, overflow: 'auto' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+      {/* the heading with the total and "Clear" stays in view while a long list of parts scrolls under it (30.11.2026) */}
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, ...toolStickyBar() }}>
         <span style={{ fontWeight: 600 }}>Parts</span>
         <span style={toolMuted}>{parts.length ? `${formatNumber(parts.reduce((s, p) => s + p.sequence.length, 0))} bp in a circle` : ''}</span>
         <span style={{ flex: 1 }} />
@@ -53,7 +62,7 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
         )}
       </div>
 
-      {parts.length === 0 && <div style={toolMuted}>No parts yet. Right-click a selection or a feature on a map and choose Add to assembly.</div>}
+      {parts.length === 0 && <NoPartsYet />}
 
       {parts.length > 0 && (
         <div role="list" aria-label="Parts in circle order">
@@ -94,7 +103,11 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
                     <div style={{ ...toolMuted, fontSize: 11, padding: '0 6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.source}>
                       {p.source}
                     </div>
-                    {host && <div style={{ color: '#7fb4ec', fontSize: 11, padding: '0 6px' }}>carried in the primer of {host}</div>}
+                    {host && <div style={{ color: '#7fb4ec', fontSize: 11, padding: '0 6px' }}>{host.length > 1 ? `carried in the primers of ${host.join(' and ')}` : `carried in the primer of ${host[0]}`}</div>}
+                    {/* the same switch as the block of a design and the part of Golden Gate: whether the finished construct gets a feature named after this part (issue #219); a part that came from a block that was switched off shows it off */}
+                    <label title={ANNOTATE_PART_TOOLTIP_CUSTOM_CLONING} style={{ ...toolMuted, display: 'block', fontSize: 11, padding: '0 6px' }}>
+                      <AnnotateSwitch thing="part" checked={!p.unmarked} onChange={(on) => setAssemblyPartUnmarked(p.id, !on)} />
+                    </label>
                   </div>
                   <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{formatNumber(p.sequence.length)}</span>
                   <button
@@ -119,6 +132,8 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
                     </button>
                   </span>
                 </div>
+                {/* "Made by": a line of its own under the row of the part, the whole width of the list. The name column is too narrow for three options, and they ran over the length and the buttons of the row (layout sheet of 30.11.2026, variant A chosen) */}
+                <MadeByChoice partName={p.name} length={p.sequence.length} chemistry={chemistry} current={p.madeBy} onChoose={(way) => setAssemblyPartMadeBy(p.id, way)} rules={rules} />
                 <JunctionRow junction={j} pin={pins[p.id]} choosable={overhangsChoosable} onPin={(seq) => onPin(p.id, seq)} closes={i === parts.length - 1} onePot={onePot ? { enzymes: onePot.enzymes, pin: onePot.pins[p.id], onPin: (name) => onePot.onPin(p.id, name) } : undefined} />
               </div>
             )

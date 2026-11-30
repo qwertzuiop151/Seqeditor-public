@@ -139,8 +139,9 @@ describe('the view the window opens on, and what it carries into Manual', () => 
 
     await show(frame({ sequence: T }))
     expect(button('Manual').attributes!['aria-checked']).toBe('true')
-    expect(button('Suggested').attributes!.disabled).toBe('')
-    expect(button('Design').attributes!.disabled).toBe('')
+    // REVISED in the UI prototype P3: the two views used to be greyed without a region; they are open to choose and say what a region is (that note: the test of the window started without a region)
+    expect(button('Suggested').attributes!.disabled).toBeUndefined()
+    expect(button('Design').attributes!.disabled).toBeUndefined()
   })
 
   it('the primers a map handed over are completed from the oligo table by name', async () => {

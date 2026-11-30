@@ -108,7 +108,7 @@ export function readOligoSources(): Promise<StoredOligoTable[]> {
     const found = locatedPaths(stored, next)
     if (found.size) saveStoredOligoTables(loadStoredOligoTables().map((t) => (!t.folder && !t.path && found.has(t.name) ? { ...t, path: found.get(t.name) } : t)))
     const problems = readProblems(next, performance.now() - t0)
-    if (problems && problems !== lastRecorded) recordHandledError(problems, { where: 'oligo lists' })
+    if (problems && problems !== lastRecorded) recordHandledError(problems, { where: 'oligo tables' })
     lastRecorded = problems
     return next
   })
@@ -377,7 +377,7 @@ export function useOligoTables(active: boolean): OligoTablesApi {
         }),
       )
       const parts = [...changes]
-      if (noSource.length) parts.push(`no stored file location and not found beside the other lists, add the file again: ${noSource.join(', ')}`)
+      if (noSource.length) parts.push(`no stored file location and not found beside the other tables, add the file again: ${noSource.join(', ')}`)
       if (failed.length) parts.push(`could not be read: ${failed.join('; ')}`)
       const say = failed.length || noSource.length ? window.toastr?.warning : window.toastr?.info
       say?.(parts.join('; ') + '.', 'Oligo tables rescanned')

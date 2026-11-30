@@ -9,10 +9,9 @@
 // the live present without stale closures) with a render tick. Discrete edits push a new
 // entry; continuous edits (resize drag, text typing, colour picker) COALESCE by a key so
 // one gesture = one undo step.
-import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useEffect, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { useDragGesture } from '../util/useDragGesture'
 import {
-  createEmptyDesign,
   insertBox,
   removeBox,
   resizeBox,
@@ -26,19 +25,38 @@ import {
   dropIndexForRects,
   insertionToReorderIndex,
   designTypeOptions,
+  committableName,
+  isFreshDesign,
+  blockTooltip,
+  fillBox,
+  clearBoxPart,
+  setAnnotateAllBlocks,
+  unmarkedFlagsOfBlocks,
+  RESIZE_TOOLTIP,
   DEFAULT_PX_PER_UNIT,
 } from './designModel'
 import type { Design, DesignBox } from './designTypes'
-import { saveDesignAsOutcome, saveDesignOutcome, type DesignSaveApi, type DesignSaveOutcome, type DesignSaveTarget } from './designFile'
+import { EXPORT_TOOLTIP, exportUnavailableReason, saveDesignAsOutcome, saveDesignOutcome, type DesignSaveApi, type DesignSaveOutcome, type DesignSaveTarget } from './designFile'
+import { blockSourceLine } from './blockPart'
+import { AnnotateAllButton, AnnotateSwitch } from '../ui/AnnotateSwitch'
+import { useRememberAnnotateSetting } from '../ui/rememberedAnnotateSetting'
+import { ANNOTATE_BLOCKS_KEY, createNewDesign } from './rememberedAnnotateBlocks'
+import { annotateStateOf } from '../ui/annotateState'
+import ResizeGrip from '../ui/ResizeGrip'
+import { readSequenceViewWish, sequenceViewHeight, writeSequenceViewWish } from './designerSequenceViewSize'
+import { cancelWaiting, getWaitingBlock, registerDesignTarget, subscribeDesignTargets, waitForSequence } from './designBlockTargets'
+import { SEND_TOOLTIP, handoverBlocker, handoverRefusal, partsInAssembly, sendDesignToAssembly } from './designToAssembly'
 import { useConfirm } from '../workspace/confirmService'
 import { usePrompt } from '../workspace/promptService'
-import { isEditableTarget } from '../util/dom'
+import { isEditableTarget, isTextEntryTarget } from '../util/dom'
+import { startRename } from '../ui/startRename'
 import { readableText } from '../util/color'
 import {
   initHistory,
   pushHistory,
   undoHistory,
   redoHistory,
+  discardPresent,
   canUndo as histCanUndo,
   canRedo as histCanRedo,
   type HistoryState,
@@ -75,23 +93,35 @@ interface DesignEditorProps {
   // FB-38: publish this window's Save / Save-As up to the global bar (mount → handle,
   // unmount → null).
   onSaveApi?: (api: SaveApi | null) => void
+  // Asked once, on mount: does this window hold a design just created (File > New design), whose title starts in rename mode
+  //? A design read from a file has its name already and takes the keyboard on its root instead.
+  startsInRename?: () => boolean
 }
 
 type HistState = HistoryState<Design>
+
+// The sequence of the selected block, in the real OVE Sequence View: loaded when a block that holds a sequence is first selected (OVE's store and stylesheet stay out of the module graph of the window until then).
+const BlockSequenceView = lazy(() => import('./BlockSequenceView'))
+
+/** The tooltip of the divider between the strip of blocks and the sequence view. */
+export const SEQUENCE_VIEW_GRIP_TOOLTIP = 'Drag to change the size of the sequence view'
 
 const BOX_HEIGHT = 64
 const TRACK_PAD = 24
 const DRAG_THRESHOLD = 5 // px of movement before a box-press becomes a reorder drag
 
-export default function DesignEditor({ initialDesign, onChange, onExportGenbank, onUndoApi, onSaveApi }: DesignEditorProps) {
+export default function DesignEditor({ initialDesign, onChange, onExportGenbank, onUndoApi, onSaveApi, startsInRename }: DesignEditorProps) {
   const startDrag = useDragGesture()
   const prompt = usePrompt()
   const histRef = useRef<HistState | null>(null)
   if (histRef.current === null) {
-    histRef.current = initHistory(initialDesign ?? createEmptyDesign())
+    histRef.current = initHistory(initialDesign ?? createNewDesign())
   }
   const hist = histRef.current
   const design = hist.present
+  // The setting "Annotate blocks" is remembered for the designs made next (rememberedAnnotateBlocks.ts): every change of it in this window is (the button, and undo or redo of it), never the setting
+  // a design has when it opens (ui/rememberedAnnotateSetting.ts).
+  useRememberAnnotateSetting(ANNOTATE_BLOCKS_KEY, design.annotateBlocks !== false)
 
   const [, forceRender] = useReducer((c: number) => c + 1, 0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -112,7 +142,17 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
   const confirm = useConfirm()
   const lastKey = useRef<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const titleRef = useRef<HTMLInputElement>(null)
   const boxRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+  // The height of the sequence view under the blocks: a wish (remembered between sessions) within what the window leaves; the window is measured, the view follows its size.
+  const [windowHeight, setWindowHeight] = useState(0)
+  const [viewWish, setViewWish] = useState<number | null>(readSequenceViewWish)
+  const viewGesture = useRef({ from: 0, last: 0 })
+  // Issue #219: this window is known to the sequence windows (their right-click menus offer its blocks) and may hold the ONE block that waits for a
+  // sequence from another window. `edit` reads the history through refs, so the function registered once on mount stays right for the window's life.
+  const [targetKey, setTargetKey] = useState<string | null>(null)
+  const waitingBlock = useSyncExternalStore(subscribeDesignTargets, getWaitingBlock)
+  const waitingId = waitingBlock && waitingBlock.key === targetKey ? waitingBlock.blockId : null
 
   const setHist = (next: HistState) => {
     histRef.current = next
@@ -147,6 +187,35 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
   }
 
   const selected = design.boxes.find((b) => b.id === selectedId) ?? null
+
+  useEffect(() => {
+    const reg = registerDesignTarget({
+      design: () => histRef.current!.present,
+      fill: (blockId, part) => {
+        const before = histRef.current!.present
+        const next = fillBox(before, blockId, part)
+        if (next === before) return false // the block is gone
+        edit(next)
+        return true
+      },
+    })
+    setTargetKey(reg.key)
+    return reg.unregister
+  }, [])
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const measure = () => setWindowHeight(el.clientHeight)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // A block that waits and is gone (deleted, or taken away by an undo) waits no more.
+  useEffect(() => {
+    if (waitingId && !design.boxes.some((b) => b.id === waitingId)) cancelWaiting()
+  }, [waitingId, design])
 
   // Resize the box's right edge: convert TOTAL pixel delta from gesture start back into
   // abstract units (pure helper), coalesced into one undo step. `lastKey` is reset at
@@ -196,10 +265,13 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
     })
   }
 
+  // A new block starts in rename mode: its default name is selected in the block, so typing names it at once.
   const doInsert = (index: number) => {
     const next = insertBox(design, index)
     edit(next)
-    setSelectedId(next.boxes[Math.min(index, next.boxes.length - 1)].id)
+    const added = next.boxes[Math.min(index, next.boxes.length - 1)].id
+    setSelectedId(added)
+    setEditingId(added)
   }
   const doDelete = async (id: string) => {
     // A project rule: destructive actions confirm first (even though delete is undoable).
@@ -229,18 +301,85 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
     rootRef.current?.focus()
   }
 
-  // Take keyboard focus when this design window mounts so Ctrl+Z/Y works immediately.
-  useEffect(() => {
+  // Issue #219: the whole design goes to Custom cloning as its parts, or nothing does. Where the list holds parts already, they are replaced (ask first, #11).
+  const doSend = async () => {
+    const current = histRef.current!.present
+    const refusal = handoverRefusal(current)
+    if (refusal !== null) {
+      window.toastr?.warning(refusal, 'Custom cloning')
+      return
+    }
+    const held = partsInAssembly()
+    if (held > 0) {
+      const ok = await confirm({
+        title: 'Replace parts',
+        message: (
+          <>
+            Custom cloning holds {held} part{held === 1 ? '' : 's'}. Replace {held === 1 ? 'it' : 'them'} with the {current.boxes.length} block{current.boxes.length === 1 ? '' : 's'} of{' '}
+            <strong>{current.title.trim() || 'this design'}</strong>?
+          </>
+        ),
+        confirmLabel: 'Replace',
+        danger: true,
+      })
+      if (!ok) {
+        rootRef.current?.focus()
+        return
+      }
+    }
+    sendDesignToAssembly(histRef.current!.present)
+  }
+  // Removing a sequence is undone with Ctrl+Z like a delete, and asks first like one (#11).
+  const doRemoveSequence = async (id: string) => {
+    const box = histRef.current!.present.boxes.find((b) => b.id === id)
+    if (!box?.part) return
+    const ok = await confirm({
+      title: 'Remove sequence',
+      message: (
+        <>
+          Remove the sequence of <strong>{box.name.trim() || 'this block'}</strong>? Ctrl+Z restores it.
+        </>
+      ),
+      confirmLabel: 'Remove',
+      danger: true,
+    })
+    if (ok) edit(clearBoxPart(histRef.current!.present, id))
     rootRef.current?.focus()
+  }
+
+  // Take keyboard focus when this design window mounts so Ctrl+Z/Y works immediately. A new design starts with its title in rename
+  // mode instead: "Untitled design" is selected, typing replaces it, Enter keeps it and Escape returns to it.
+  useEffect(() => {
+    if (startsInRename?.()) startRename(titleRef.current)
+    else rootRef.current?.focus()
   }, [])
+
+  // Enter or Escape in the title field hands the keyboard back to the design. Escape also takes back what was typed since the field
+  // was entered: the title is written on every keystroke as one coalesced undo step (key 'title', reset on focus), and that step is
+  // discarded, not undone, so it does not come back with Ctrl+Y.
+  const onTitleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Enter' && e.key !== 'Escape') return
+    e.preventDefault()
+    if (e.key === 'Escape' && lastKey.current === 'title') {
+      lastKey.current = null
+      setHist(discardPresent(histRef.current!))
+    }
+    rootRef.current?.focus()
+  }
 
   const focusRoot = () => {
     // Give the root keyboard focus (for Ctrl+Z/Y) without stealing it from a field.
-    if (isEditableTarget(document.activeElement)) return
+    if (isTextEntryTarget(document.activeElement)) return
     rootRef.current?.focus()
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Issue #219: Escape in this window ends the wait of its block (the block shows the wait; the same as its Cancel button).
+    if (e.key === 'Escape' && waitingId && !isTextEntryTarget(document.activeElement)) {
+      e.preventDefault()
+      cancelWaiting()
+      return
+    }
     // FB-41 / a project rule: Delete (or Backspace) removes the SELECTED box — same as the
     // inspector's Delete button, still behind the confirm. Skipped while typing
     // in a field so Backspace edits text there instead of deleting the box.
@@ -253,7 +392,7 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
     if (!(e.ctrlKey || e.metaKey)) return
     // In a text field (the block-name field, the inspector) Ctrl+Z and Ctrl+Y belong to the field:
     // they undo the typing. Taken here, Ctrl+Z after "insert a block, type its name" removed the block.
-    if (isEditableTarget(e.target)) return
+    if (isTextEntryTarget(e.target)) return
     const k = e.key.toLowerCase()
     if (k === 'z' && !e.shiftKey) {
       e.preventDefault()
@@ -266,6 +405,11 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
 
   const canUndo = histCanUndo(hist)
   const canRedo = histCanRedo(hist)
+  const exportReason = exportUnavailableReason(design)
+  const fresh = isFreshDesign(design)
+  // Issue #219 and a project rule: the blue is the one next step. With every block holding a sequence that is the hand-over to Custom cloning; before, Export GenBank.
+  const sendBlocker = handoverBlocker(design)
+  const allFilled = design.boxes.length > 0 && sendBlocker === null
 
   // FB-21: publish undo/redo up to the global bar. Re-runs when availability flips (and
   // on mount) so the top-bar buttons enable/disable correctly; the undo/redo closures act
@@ -317,14 +461,16 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
     drag != null && drag.insertion === insertion && insertion !== dragFromIndex && insertion !== dragFromIndex + 1
 
   return (
-    <div ref={rootRef} tabIndex={0} onKeyDown={onKeyDown} style={rootStyle}>
+    <div ref={rootRef} tabIndex={0} onKeyDown={onKeyDown} onMouseDown={focusRoot} style={rootStyle}>
       {/* Title bar + undo/redo */}
       <div style={titleBarStyle}>
         <input
-          className="field-bare"
+          ref={titleRef}
+          className="field-bare design-title-field"
           value={design.title}
           onChange={(e) => edit(setTitle(design, e.target.value), 'title')}
           onFocus={() => (lastKey.current = null)}
+          onKeyDown={onTitleKeyDown}
           placeholder="Design title"
           style={titleInputStyle}
           aria-label="Design title"
@@ -332,12 +478,32 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
         {/* FB-20: per-design Export lives HERE (not the global bar). FB-21: undo/redo
             moved OUT to the global top bar (they apply to every window). Ctrl+Z/Y still
             work inside this window via onKeyDown. */}
+        {/* One button for the name annotation of every block, beside the hand-over (his wish of 29.11.2026); the switch of a single block in its edit row is the exception. With no block that holds a sequence it shows the setting the next one follows. */}
+        <AnnotateAllButton thing="blocks" state={annotateStateOf(unmarkedFlagsOfBlocks(design), design.annotateBlocks !== false)} onSet={(on) => edit(setAnnotateAllBlocks(design, on))} />
+        {/* Issue #219: the design as the parts of Custom cloning. Not greyed out while blocks miss a sequence: the press says which. */}
+        <button
+          type="button"
+          onClick={() => void doSend()}
+          disabled={design.boxes.length === 0}
+          title={sendBlocker ?? SEND_TOOLTIP}
+          className={`bp3-button bp3-small bp3-icon-send-to${allFilled ? ' bp3-intent-primary' : ''}`}
+          style={{ whiteSpace: 'nowrap' }}
+        >
+          Send to Custom cloning
+        </button>
         {onExportGenbank && (
+          // UI prototype F10 / R61 (28.11.2026): the export carries the result out of the window, so it is a real button beside the title
+          // (#50, #54). Blue (#61) once the design holds more than the untouched first block (Designer review 29.11.2026, finding 5):
+          // before that the one next step is Add block.
           <button
             type="button"
-            onClick={() => onExportGenbank(design)}
-            title="Export as a GenBank construct with placeholder bases (N)"
-            style={exportBtnStyle}
+            onClick={() => {
+              if (exportReason === null) onExportGenbank(design)
+            }}
+            disabled={exportReason !== null}
+            title={exportReason ?? EXPORT_TOOLTIP}
+            className={`bp3-button bp3-small bp3-icon-export${exportReason === null && !fresh && !allFilled ? ' bp3-intent-primary' : ''}`}
+            style={{ whiteSpace: 'nowrap' }}
           >
             Export GenBank
           </button>
@@ -347,10 +513,11 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
         </span>
       </div>
 
-      {/* The scrolling track */}
-      <div style={trackScrollStyle} onMouseDown={() => setSelectedId(null)}>
+      {/* The scrolling track. N7 (UI prototype 28.11.2026): while a block is selected the track takes only its own height, so the
+          block's edit row stands directly under the blocks instead of at the bottom edge of the window (~950 px away). */}
+      <div style={selected ? { ...trackScrollStyle, flex: '0 1 auto' } : trackScrollStyle} onMouseDown={() => setSelectedId(null)}>
         <div style={trackRowStyle} onMouseDown={(e) => e.stopPropagation()}>
-          <InsertHandle onClick={() => doInsert(0)} title="Insert block at the start" active={dropActive(0)} />
+          {design.boxes.length > 0 && <InsertHandle onClick={() => doInsert(0)} title="Insert block at the start" active={dropActive(0)} />}
           {design.boxes.map((box, i) => (
             <div key={box.id} style={{ display: 'flex', alignItems: 'center' }}>
               <BoxView
@@ -360,6 +527,8 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
                 selected={box.id === selectedId}
                 editing={box.id === editingId}
                 dimmed={drag?.id === box.id}
+                waiting={box.id === waitingId}
+                onCancelWaiting={cancelWaiting}
                 registerRef={(el) => {
                   if (el) boxRefs.current.set(box.id, el)
                   else boxRefs.current.delete(box.id)
@@ -368,16 +537,33 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
                 onStartEdit={() => setEditingId(box.id)}
                 onRename={(name) => edit(renameBox(histRef.current!.present, box.id, name))}
                 onEndEdit={() => setEditingId(null)}
+                onKeyboardDone={() => rootRef.current?.focus()}
                 onStartResize={(e) => startResize(e, box)}
               />
-              <InsertHandle onClick={() => doInsert(i + 1)} title="Insert block here" active={dropActive(i + 1)} />
+              {i < design.boxes.length - 1 ? (
+                <InsertHandle onClick={() => doInsert(i + 1)} title="Insert block here" active={dropActive(i + 1)} />
+              ) : (
+                // after the last block the gap is only the drop target of a reorder; adding at the end is the button below
+                <DropGap active={dropActive(i + 1)} />
+              )}
             </div>
           ))}
+          {/* Findings 1 and 5 of the Designer review (29.11.2026): adding a block is a real button with a verb label at the end of
+              the row, where the new block appears (#59), and the window's blue step while the design is fresh (#61). */}
+          <button
+            type="button"
+            className={`bp3-button bp3-icon-add${fresh ? ' bp3-intent-primary' : ''}`}
+            onClick={() => doInsert(design.boxes.length)}
+            style={{ marginLeft: design.boxes.length > 0 ? 6 : 0, flex: '0 0 auto' }}
+          >
+            Add block
+          </button>
           {/* The one sentence a newcomer needs on a page that is otherwise a single blue block
               (UX review 09.10., S4-10). Gone once the sketch has a few blocks. */}
           {design.boxes.length <= 2 && (
             <div style={{ opacity: 0.55, fontSize: 12.5, padding: '14px 12px 0', maxWidth: 560, lineHeight: 1.5 }}>
-              Construct sketch from named blocks. Click a block to edit it; + inserts a block.
+              {/* with no block there is nothing to click and no "+" (Designer review 29.11.2026, finding 9) */}
+              {design.boxes.length === 0 ? 'Construct sketch from named blocks.' : 'Construct sketch from named blocks. Click a block to edit it; + inserts a block.'}
             </div>
           )}
         </div>
@@ -390,7 +576,37 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
           index={design.boxes.findIndex((b) => b.id === selected.id)}
           onPatch={(patch, key) => edit(updateBox(histRef.current!.present, selected.id, patch), key)}
           onDelete={() => doDelete(selected.id)}
+          waiting={selected.id === waitingId}
+          onWait={() => targetKey && waitForSequence(targetKey, selected.id)}
+          onCancelWaiting={cancelWaiting}
+          onRemoveSequence={() => void doRemoveSequence(selected.id)}
         />
+      )}
+      {/* the rest of the window under the edit row: a click there deselects, as a click on the empty track does */}
+      {selected && <div style={{ flex: 1 }} onMouseDown={() => setSelectedId(null)} />}
+      {/* Issue #219: the selected block that holds a sequence shows it in the lower part of the window, in the real Sequence View with the annotations of the part; a block without a sequence shows nothing here.
+          The divider above it is dragged (the app's one grip, ui/ResizeGrip.tsx, laid across the width) and the height is remembered. */}
+      {selected?.part && (
+        <div data-block-sequence-pane style={{ flex: '0 0 auto', position: 'relative', height: sequenceViewHeight(viewWish, windowHeight), borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+          <ResizeGrip
+            title={SEQUENCE_VIEW_GRIP_TOOLTIP}
+            onStart={() => {
+              const from = sequenceViewHeight(viewWish, windowHeight)
+              viewGesture.current = { from, last: from }
+            }}
+            onResize={(_dx, dy) => {
+              // dragging the divider up makes the view taller
+              const next = sequenceViewHeight(viewGesture.current.from - dy, windowHeight)
+              viewGesture.current.last = next
+              setViewWish(next)
+            }}
+            onEnd={() => writeSequenceViewWish(viewGesture.current.last)}
+            style={{ left: 0, right: 0, top: -5, bottom: 'auto', width: 'auto', height: 10, zIndex: 3, cursor: 'ns-resize', background: 'linear-gradient(to bottom, transparent 4px, rgba(255,255,255,0.22) 4px 6px, transparent 6px)' }}
+          />
+          <Suspense fallback={null}>
+            <BlockSequenceView box={selected} height={sequenceViewHeight(viewWish, windowHeight)} />
+          </Suspense>
+        </div>
       )}
     </div>
   )
@@ -405,11 +621,14 @@ function BoxView({
   selected,
   editing,
   dimmed,
+  waiting,
+  onCancelWaiting,
   registerRef,
   onPress,
   onStartEdit,
   onRename,
   onEndEdit,
+  onKeyboardDone,
   onStartResize,
 }: {
   box: DesignBox
@@ -418,11 +637,15 @@ function BoxView({
   selected: boolean
   editing: boolean
   dimmed: boolean
+  /** The block waits for a sequence from another window (issue #219). */
+  waiting: boolean
+  onCancelWaiting: () => void
   registerRef: (el: HTMLDivElement | null) => void
   onPress: (e: React.MouseEvent) => void
   onStartEdit: () => void
   onRename: (name: string) => void
   onEndEdit: () => void
+  onKeyboardDone: () => void
   onStartResize: (e: React.MouseEvent) => void
 }) {
   const width = Math.max(28, widthForLength(box.length, pxPerUnit))
@@ -433,16 +656,17 @@ function BoxView({
       ref={registerRef}
       onMouseDown={onPress}
       onDoubleClick={onStartEdit}
-      title={box.name}
+      title={blockTooltip(box, waiting)}
       style={{
         position: 'relative',
         width,
         height: BOX_HEIGHT,
         background: fill,
         color: readableText(fill),
-        opacity: dimmed ? 0.4 : 1,
+        opacity: dimmed ? 0.4 : waiting ? 0.65 : 1,
         borderRadius: 4,
-        border: selected ? '2px solid #ffffff' : '2px solid rgba(0,0,0,0.25)',
+        // a block that waits is outlined with a dashed line (its text says so too: colour alone carries nothing)
+        border: waiting ? '2px dashed #ffffff' : selected ? '2px solid #ffffff' : '2px solid rgba(0,0,0,0.25)',
         boxShadow: selected ? '0 0 0 2px #4a90d9' : 'none',
         display: 'flex',
         alignItems: 'center',
@@ -454,18 +678,50 @@ function BoxView({
       }}
     >
       {editing ? (
-        <BoxNameInput initial={box.name} onCommit={onRename} onEndEdit={onEndEdit} />
+        <BoxNameInput initial={box.name} onCommit={onRename} onEndEdit={onEndEdit} onKeyboardDone={onKeyboardDone} />
       ) : (
-        <span style={{ padding: '0 8px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-          {arrow && box.direction === 'reverse' ? arrow : ''}
-          {box.name}
-          {arrow && box.direction === 'forward' ? arrow : ''}
+        <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 0, maxWidth: '100%', padding: '0 8px' }}>
+          <span style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', maxWidth: '100%' }}>
+            {arrow && box.direction === 'reverse' ? arrow : ''}
+            {box.name}
+            {arrow && box.direction === 'forward' ? arrow : ''}
+          </span>
+          {/* Designer review 29.11.2026, finding 6: the chosen type had no visible effect; it is the block's second line, the
+              feature key it becomes on export. */}
+          {box.type && (
+            <span data-block-type style={{ fontSize: 10.5, opacity: 0.8, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', maxWidth: '100%' }}>
+              {box.type}
+            </span>
+          )}
+          {/* Issue #219: the third line says what the block waits for, or where its sequence came from (the real length is in the tooltip only). */}
+          {waiting ? (
+            <span data-block-waiting style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, whiteSpace: 'nowrap', maxWidth: '100%' }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Waiting</span>
+              <button
+                type="button"
+                className="bp3-button bp3-small"
+                aria-label="Cancel waiting"
+                title="Stop waiting for a sequence (Escape)"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={onCancelWaiting}
+                style={{ minHeight: 18, minWidth: 18, padding: '0 5px', fontSize: 13, lineHeight: 1, flex: '0 0 auto' }}
+              >
+                ×
+              </button>
+            </span>
+          ) : (
+            box.part && (
+              <span data-block-source style={{ fontSize: 10, opacity: 0.8, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', maxWidth: '100%' }}>
+                {blockSourceLine(box.part)}
+              </span>
+            )
+          )}
         </span>
       )}
       {/* Right-edge resize grip */}
       <div
         onMouseDown={onStartResize}
-        title="Drag to resize"
+        title={RESIZE_TOOLTIP}
         style={{ position: 'absolute', right: 0, top: 0, width: 8, height: '100%', cursor: 'ew-resize', background: 'rgba(0,0,0,0.18)' }}
       />
     </div>
@@ -493,10 +749,13 @@ function BoxNameInput({
   initial,
   onCommit,
   onEndEdit,
+  onKeyboardDone,
 }: {
   initial: string
   onCommit: (name: string) => void
   onEndEdit: () => void
+  // Enter or Escape ended the edit: the keyboard goes back to the design (Ctrl+Z, Delete), not to <body>.
+  onKeyboardDone: () => void
 }) {
   // The typed value. A ref, not state: the field stays UNCONTROLLED (`defaultValue`), so tracking
   // it costs no re-render per keystroke. `null` = never edited, which must not overwrite the name.
@@ -505,17 +764,18 @@ function BoxNameInput({
   const commit = (value: string | null) => {
     if (settled.current) return
     settled.current = true
-    if (value != null) onCommit(value.trim() || initial)
+    if (value != null) onCommit(committableName(value.trim()) ?? initial)
   }
   useEffect(() => () => commit(typed.current), [])
+  // FB-22 and a project rule: the field opens in rename mode, focused with the whole name selected, so a double-click (or a new
+  // block) + typing replaces the name directly, no manual clearing first.
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => startRename(field.current), [])
   return (
     <input
+      ref={field}
       className="field-bare"
-      autoFocus
       defaultValue={initial}
-      // FB-22: preselect the whole name so a double-click + type replaces it directly,
-      // no manual clearing first.
-      onFocus={(e) => e.target.select()}
       onChange={(e) => {
         typed.current = e.target.value
       }}
@@ -524,10 +784,14 @@ function BoxNameInput({
         onEndEdit()
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        if (e.key === 'Enter') {
+          ;(e.target as HTMLInputElement).blur()
+          onKeyboardDone()
+        }
         if (e.key === 'Escape') {
           settled.current = true // cancel: nothing is written, here or on unmount
           onEndEdit()
+          onKeyboardDone()
         }
       }}
       onMouseDown={(e) => e.stopPropagation()}
@@ -538,37 +802,54 @@ function BoxNameInput({
 }
 
 // ---- the "+" affordance between/around boxes (also the reorder drop indicator) ----
+// Designer review 29.11.2026, finding 10: the "+" was an unstyled glyph; it is the app's one button look, small.
+// While a dragged block hovers over this gap, the gap is drawn as the blue drop bar instead.
 
 function InsertHandle({ onClick, title, active }: { onClick: () => void; title: string; active?: boolean }) {
+  if (active) return <div aria-hidden style={{ width: 6, height: BOX_HEIGHT, margin: '0 2px', borderRadius: 4, background: '#4a90d9', flex: '0 0 auto' }} />
   return (
     <button
       type="button"
+      className="bp3-button bp3-small"
       title={title}
+      aria-label={title}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={onClick}
-      style={{
-        width: active ? 6 : 20,
-        height: BOX_HEIGHT,
-        margin: '0 2px',
-        border: 'none',
-        borderRadius: 4,
-        background: active ? '#4a90d9' : 'transparent',
-        color: '#9fb2c8',
-        cursor: 'pointer',
-        fontSize: 18,
-        lineHeight: 1,
-        flex: '0 0 auto',
-        transition: 'width 80ms, background 80ms',
-      }}
-      onMouseEnter={(e) => {
-        if (!active) e.currentTarget.style.background = 'rgba(255,255,255,0.08)'
-      }}
-      onMouseLeave={(e) => {
-        if (!active) e.currentTarget.style.background = 'transparent'
-      }}
+      style={{ margin: '0 3px', minWidth: 24, padding: '0 6px', flex: '0 0 auto' }}
     >
-      {active ? '' : '+'}
+      +
     </button>
+  )
+}
+
+// The edit row's Name field. While the field is being typed in it shows what is typed (an empty field included); the BLOCK takes
+// only a real name (committableName), so emptying the field never leaves a nameless block, and leaving the field shows the name
+// in force again: the same fallback as the in-block rename (Designer review 29.11.2026, B5). The block holds the last name typed
+// at every moment, so no blur has to arrive for it to be kept (the lesson of issue #125).
+function InspectorNameInput({ name, onName }: { name: string; onName: (name: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <input
+      value={draft ?? name}
+      onFocus={() => setDraft(name)}
+      onChange={(e) => {
+        setDraft(e.target.value)
+        const next = committableName(e.target.value)
+        if (next !== null) onName(next)
+      }}
+      onBlur={() => setDraft(null)}
+      style={inputStyle}
+    />
+  )
+}
+
+// The gap after the last block: no "+" (the Add block button follows), but still the place a dragged block can be dropped.
+function DropGap({ active }: { active: boolean }) {
+  return (
+    <div
+      aria-hidden
+      style={{ width: active ? 6 : 8, height: BOX_HEIGHT, margin: '0 2px', borderRadius: 4, background: active ? '#4a90d9' : 'transparent', flex: '0 0 auto' }}
+    />
   )
 }
 
@@ -579,18 +860,26 @@ function Inspector({
   index,
   onPatch,
   onDelete,
+  waiting,
+  onWait,
+  onCancelWaiting,
+  onRemoveSequence,
 }: {
   box: DesignBox
   index: number
   onPatch: (patch: Partial<DesignBox>, coalesceKey?: string) => void
   onDelete: () => void
+  waiting: boolean
+  onWait: () => void
+  onCancelWaiting: () => void
+  onRemoveSequence: () => void
 }) {
   const swatch = box.color ?? colorForIndex(index)
   return (
     <div style={inspectorStyle}>
       <label style={fieldStyle}>
         <span style={labelStyle}>Name</span>
-        <input value={box.name} onChange={(e) => onPatch({ name: e.target.value }, `name:${box.id}`)} style={inputStyle} />
+        <InspectorNameInput key={box.id} name={box.name} onName={(name) => onPatch({ name }, `name:${box.id}`)} />
       </label>
       <label style={fieldStyle}>
         <span style={labelStyle}>Type</span>
@@ -628,11 +917,39 @@ function Inspector({
           style={{ ...inputStyle, padding: 0, height: 26, width: 44 }}
         />
       </label>
+      {/* Issue #219: the block gets its sequence from a map in another window (right-click there), or while it waits, from the next Add to Custom cloning. */}
+      <div style={fieldStyle}>
+        <span style={labelStyle}>Sequence</span>
+        <span style={{ display: 'flex', gap: 6 }}>
+          {waiting ? (
+            <button type="button" className="bp3-button" onClick={onCancelWaiting} title="Stop waiting for a sequence (Escape)">
+              Cancel waiting
+            </button>
+          ) : (
+            <button type="button" className="bp3-button" onClick={onWait} title="The next Add to Custom cloning in a sequence window fills this block">
+              Get sequence from another window
+            </button>
+          )}
+          {box.part && (
+            <button type="button" className="bp3-button bp3-icon-remove" onClick={onRemoveSequence} title="Remove the sequence of this block; Ctrl+Z restores it">
+              Remove sequence
+            </button>
+          )}
+        </span>
+      </div>
+      {/* A block that holds a sequence: whether the block itself is written as a feature named after it (export and Custom cloning). Off where the sequence already carries its own annotation. */}
+      {box.part && (
+        <label style={fieldStyle} title="Writes this block as a feature named after it into the exported map and the product of Custom cloning. Off where the sequence already carries its own annotation.">
+          <span style={labelStyle}>Annotation</span>
+          <AnnotateSwitch thing="block" checked={!box.unmarked} onChange={(on) => onPatch({ unmarked: on ? undefined : true })} style={{ height: 26 }} />
+        </label>
+      )}
       <label style={{ ...fieldStyle, flex: 1, minWidth: 160 }}>
         <span style={labelStyle}>Note</span>
         <input value={box.note ?? ''} onChange={(e) => onPatch({ note: e.target.value || undefined }, `note:${box.id}`)} style={inputStyle} />
       </label>
-      <button type="button" onClick={onDelete} style={deleteBtnStyle} title="Delete block">
+      {/* finding 10: the app's one button look (#54), no red style of its own; the confirm that follows marks the danger */}
+      <button type="button" className="bp3-button bp3-icon-trash" onClick={onDelete} title="Delete block; Ctrl+Z restores it">
         Delete
       </button>
     </div>
@@ -657,10 +974,10 @@ const titleBarStyle: CSSProperties = {
   padding: '8px 12px',
   borderBottom: '1px solid rgba(255,255,255,0.08)',
 }
+// The frame is drawn by `.design-title-field` in index.css: invisible at rest, a field frame on hover and focus (finding 11).
 const titleInputStyle: CSSProperties = {
   flex: 1,
   background: 'transparent',
-  border: '1px solid transparent',
   borderRadius: 4,
   color: '#e8ecf2',
   font: '600 15px system-ui',
@@ -686,24 +1003,4 @@ const inputStyle: CSSProperties = {
   color: '#e8ecf2',
   font: '13px system-ui',
   padding: '4px 6px',
-}
-const deleteBtnStyle: CSSProperties = {
-  background: '#5a2530',
-  border: '1px solid #8a3546',
-  borderRadius: 4,
-  color: '#ffd9df',
-  cursor: 'pointer',
-  font: '13px system-ui',
-  padding: '5px 12px',
-}
-const exportBtnStyle: CSSProperties = {
-  height: 26,
-  padding: '0 10px',
-  border: '1px solid rgba(255,255,255,0.14)',
-  borderRadius: 4,
-  background: '#0e1116',
-  color: '#e8ecf2',
-  cursor: 'pointer',
-  font: '12px system-ui',
-  whiteSpace: 'nowrap',
 }

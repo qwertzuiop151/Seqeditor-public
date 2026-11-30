@@ -1,7 +1,10 @@
 // The names of the oligos of a plan. The planners number what they design ("Primer 1" ...); the user names the oligos the way the lab does (oDC310)
 // and the name has to hold everywhere at once: the oligo list, the junction lines, the steps, the product and the map, and the oligo tables they are
 // added to. So the plan is renamed ONCE, here, and every view reads the renamed plan. A name belongs to an oligo by its SEQUENCE: a re-plan that
-// numbers the same oligo differently keeps its name, and a name never follows a number onto another oligo. Pure.
+// numbers the same oligo differently keeps its name, and a name never follows a number onto another oligo.
+// THE CHOSEN LIST DEFINES THE NAMES of the oligos it holds (the file is the truth): an oligo of the plan that the list the user works in holds, found by its bases, is shown
+// under the name it has THERE, whatever name was remembered for it; choosing another list re-labels at once, with no button. Another loaded list gives no names. An oligo the chosen list
+// does not hold is shown under the name remembered for it, else under the planners' name. What is remembered is never overwritten by a list's names. Pure.
 import { readJSON } from '../../util/localStore'
 import { storedKey } from '../../util/storedKey'
 import { cleanBases } from '../../util/dna'
@@ -25,15 +28,53 @@ export const cleanPrimerName = (name: string): string => name.trim().replace(/\s
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/** The bases of an oligo as the tables and the plan compare them: capitals, no digits, spaces or 5'/3' marks, U as T (an oligo is its bases, however a cell writes them). */
+export const primerBases = (sequence: string): string => cleanBases(sequence)
+
+/**
+ * The names a list gives its oligos, by their bases: the name of the FIRST row that has those bases (a row without a name or without bases gives nothing). Called with the oligos of the
+ * CHOSEN list only; nothing is given where no list is chosen.
+ */
+export function listNamesByBases(oligos: readonly Oligo[] | undefined): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const o of oligos ?? []) {
+    const key = primerBases(o.sequence)
+    const name = cleanPrimerName(o.name)
+    if (key && name && !out.has(key)) out.set(key, name)
+  }
+  return out
+}
+
+/**
+ * THE one answer to "under which name is this oligo shown": the name the chosen list gives it by its bases; else, for an oligo of the lab's tables (`tableName`: the name it has there), that name;
+ * else the name remembered for it; else '' (the caller's own name stands: the planners' number, the design's proposal). Custom cloning (applyPrimerNames) and the Design part of the PCR
+ * window both ask this and nothing else. Another loaded list gives a name only through `tableName`, to an oligo of the lab that the plan uses; it never overrides the chosen list.
+ */
+export function ownPrimerName(sequence: string, names: PrimerNames, listNames: ReadonlyMap<string, string>, tableName?: string): string {
+  return listNames.get(primerBases(sequence)) ?? tableName ?? cleanPrimerName(names[primerKey(sequence)] ?? '')
+}
+
+/** Whether the chosen list holds the oligo of this sequence: its name is then the list's, and the field of its name is no place to change it (the file is where a name is changed). */
+export const isNamedByList = (sequence: string, listNames: ReadonlyMap<string, string>): boolean => listNames.has(primerBases(sequence))
+
+/**
+ * The oligos of `newOligos` that the chosen list does not hold, by their bases: what "Add to oligo tables" still has to write. A row of the list with bases and no name holds its oligo too
+ * (it is in the file; it gives no name, `listNamesByBases`). The two windows that number and add oligos ask this one function for the step they are at.
+ */
+export function oligosMissingFromList<T extends { sequence: string }>(newOligos: readonly T[], listOligos: readonly Oligo[] | undefined): T[] {
+  const held = new Set((listOligos ?? []).map((o) => primerBases(o.sequence)))
+  return newOligos.filter((o) => !held.has(primerBases(o.sequence)))
+}
+
 /**
  * The plan with every oligo that has a name of its own under that name, in the oligo list, in the PCRs that name it, in the steps and in the warnings.
- * An existing oligo (one of the lab's tables) keeps the name it has there. Without any name of its own the plan itself is returned.
+ * Every oligo is named by `ownPrimerName`: by the chosen list (`listNames`, listNamesByBases) where that holds it; an existing oligo (one of the lab's tables) otherwise keeps the name it has
+ * there; a new one otherwise has its remembered name. Without any name of its own the plan itself is returned.
  */
-export function applyPrimerNames(plan: CloningPlan, names: PrimerNames): CloningPlan {
+export function applyPrimerNames(plan: CloningPlan, names: PrimerNames, listNames: ReadonlyMap<string, string> = new Map()): CloningPlan {
   const rename = new Map<string, string>()
   for (const p of plan.primers) {
-    if (p.existing) continue
-    const own = cleanPrimerName(names[primerKey(p.sequence)] ?? '')
+    const own = ownPrimerName(p.sequence, names, listNames, p.existing ? p.name : undefined)
     if (own && own !== p.name) rename.set(p.name, own)
   }
   if (!rename.size) return plan
@@ -49,6 +90,16 @@ export function applyPrimerNames(plan: CloningPlan, names: PrimerNames): Cloning
     warnings: plan.warnings.map(text),
     verification: { ...plan.verification, problems: plan.verification.problems.map(text) },
   }
+}
+
+/**
+ * The names the plan shows for the oligos that have a name of their own (not the planners' number), by sequence: what a saved document keeps of the names, so that a file read again names the oligos as
+ * the window showed them (the names a table gave are in it, as `applyPrimerNames` put them, and not what was remembered). An existing oligo keeps its name in the table and is not in it.
+ */
+export function displayedPrimerNames(plan: CloningPlan, defaults: ReadonlyMap<string, string>): PrimerNames {
+  const out: PrimerNames = {}
+  for (const p of plan.primers) if (!p.existing && p.name !== (defaults.get(primerKey(p.sequence)) ?? p.name)) out[primerKey(p.sequence)] = p.name
+  return out
 }
 
 /** The name the planners gave each oligo, by sequence: what a name falls back to when it is cleared. */

@@ -70,7 +70,7 @@ const show = async (element: ReactElement) => {
 
 const T = dnaFromLowBits(3000, 7)
 const REGION = { start: 1000, end: 1199 } // 200 bp: the product of a pair designed for it is exactly these bases
-const LISTS = { tables: [{ name: 'Lab list', folder: false }], merged: { oligos: [] }, refreshFiles: async () => undefined }
+const LISTS = { tables: [{ name: 'Lab list', folder: false, parse: { oligos: [], skipped: 0 } }], merged: { oligos: [] }, refreshFiles: async () => undefined }
 
 let opened: RegionPair[] = []
 const view = (tableOligos: { name: string; sequence: string }[] = [], over: Partial<Parameters<typeof RegionDesignPanel>[0]> = {}) => (
@@ -167,7 +167,7 @@ describe('an oligo of the list that is the primer at an edge', () => {
     const [fwd, rev] = designRows()
     expect(fwd.name).toBe('oEdgeFwd')
     expect(fwd.sequence).toBe(EDGE_FWD.sequence)
-    expect(fwd.line).toBe('Forward, 5′ end at 1,001, in the oligo list')
+    expect(fwd.line).toBe('Forward, 5′ end at 1,001, in the oligo table')
     expect(fwd.placeholder).toBeUndefined() // no name field: an oligo of the list is not renamed here
     expect(rev.name).toBe('construct 1,001-1,200 rev')
     expect(rev.line).toBe('Reverse, 5′ end at 1,200')
@@ -198,7 +198,7 @@ describe('an oligo of the list that is the primer at an edge', () => {
     await show(view([EDGE_FWD, EDGE_REV]))
     const rows = designRows()
     expect(rows.map((r) => r.name)).toEqual(['oEdgeFwd', 'oEdgeRev'])
-    expect(rows.map((r) => r.line)).toEqual(['Forward, 5′ end at 1,001, in the oligo list', 'Reverse, 5′ end at 1,200, in the oligo list'])
+    expect(rows.map((r) => r.line)).toEqual(['Forward, 5′ end at 1,001, in the oligo table', 'Reverse, 5′ end at 1,200, in the oligo table'])
     expect(['Copy', 'Number oligos', 'Add to oligo tables'].map(isDisabled)).toEqual([true, true, true])
   })
 
@@ -229,6 +229,90 @@ describe('a name the user gave', () => {
     await click('Copy')
     expect(written[0].split('\n')[0]).toBe(`oMineFwd\t${before[0].sequence}`)
     expect(pageText()).toContain('PCR check: oMineFwd + construct 1,001-1,200 rev')
+  })
+})
+
+// 29.11.2026: THE CHOSEN LIST DEFINES THE NAMES of the oligos it holds (cloning/primerNames.ts ownPrimerName, the one function Custom cloning asks as well). Here the list is chosen and switched OFF for
+// the design (`tableOligos` empty), so that a primer it holds is not "existing" but new, and its name must still be the list's, whatever was remembered for it; a finished chain says why it is finished.
+describe('the chosen list gives the names of the oligos it holds', () => {
+  const listsHolding = (oligos: { name: string; sequence: string }[]) => ({ ...LISTS, tables: [{ name: 'Lab list', folder: false, parse: { oligos, skipped: 0 } }] })
+  /** The two primers the view designs for the region, read from a first look at the view with no list. */
+  async function designed() {
+    const m = await show(view())
+    const rows = designRows()
+    await m.unmount()
+    mounted.splice(mounted.indexOf(m), 1)
+    return rows
+  }
+  const nameCells = (text: string) => everyNode(dom.document.body).filter((n) => n.attributes?.title === text)
+  const unmountAll = async () => {
+    for (const m of mounted.splice(0)) await m.unmount()
+  }
+  const FROM_LIST = 'Name from Lab list, which holds this oligo'
+
+  it('a new primer the list holds is shown under the name the list gives it, although another name was remembered for it, and it has no field to change the name in', async () => {
+    const [fwd] = await designed()
+    await settled(() => void withPrimerName({}, fwd.sequence, 'oRemembered')) // given earlier, e.g. by numbering with another list
+    await show(view([], { tables: listsHolding([{ name: 'oLab001', sequence: `5'-${fwd.sequence.toLowerCase()}-3'` }]) as never }))
+    const [f, r] = designRows()
+    expect(f.name).toBe('oLab001')
+    expect(f.placeholder).toBeUndefined() // read-only: no name field
+    expect(nameCells(FROM_LIST)).toHaveLength(1) // the tooltip says where the name comes from, on that one name only
+    expect(f.line).toBe('Forward, 5′ end at 1,001') // it is still a new primer of this design, not "in the oligo table"
+    expect(r.name).toBe('construct 1,001-1,200 rev') // the other primer is named in its field as before
+    expect(r.placeholder).toBe('construct 1,001-1,200 rev')
+  })
+
+  it('the remembered name is not lost: with no list that holds the primer it is shown again, and what is remembered was never overwritten by a name of the list', async () => {
+    const [fwd] = await designed()
+    await settled(() => void withPrimerName({}, fwd.sequence, 'oRemembered'))
+    const m = await show(view([], { tables: listsHolding([{ name: 'oLab001', sequence: fwd.sequence }]) as never }))
+    expect(designRows()[0].name).toBe('oLab001')
+    await m.unmount()
+    mounted.splice(mounted.indexOf(m), 1)
+    await show(view([], { tables: listsHolding([]) as never }))
+    expect(designRows()[0].name).toBe('oRemembered')
+  })
+
+  it('hands Number oligos and Add to oligo tables the name of the list for the primer it holds, and numbering stays possible while the list lacks the other one', async () => {
+    const [fwd, rev] = await designed()
+    await show(view([], { tables: listsHolding([{ name: 'oLab001', sequence: fwd.sequence }]) as never }))
+    expect(['Number oligos', 'Add to oligo tables'].map(isDisabled)).toEqual([false, false])
+    await click('Number oligos')
+    expect((chain.numbered[0] as { newOligos: unknown }).newOligos).toEqual([{ name: 'oLab001', sequence: fwd.sequence }, { name: rev.name, sequence: rev.sequence }])
+  })
+
+  it('every new primer named and held by the chosen list: both buttons are disabled and say why, on the buttons and beside the tile', async () => {
+    const [fwd, rev] = await designed()
+    await show(view([], { tables: listsHolding([{ name: 'oLab001', sequence: fwd.sequence }, { name: 'oLab002', sequence: rev.sequence }]) as never }))
+    expect(designRows().map((r) => r.name)).toEqual(['oLab001', 'oLab002'])
+    const SAID = 'Every new oligo has its name and is in Lab list.'
+    expect(['Number oligos', 'Add to oligo tables'].map(isDisabled)).toEqual([true, true])
+    expect(['Number oligos', 'Add to oligo tables'].map((l) => button(l).attributes?.title)).toEqual([SAID, SAID])
+    expect(pageText()).toContain(SAID)
+  })
+
+  it('a primer that is an oligo of the lab keeps its name in the tables, unless the chosen list holds the same bases under another name: then it is shown under that one', async () => {
+    await show(view([EDGE_FWD]))
+    expect(designRows()[0].name).toBe('oEdgeFwd')
+    await unmountAll()
+    await show(view([EDGE_FWD], { tables: listsHolding([{ name: 'oOther', sequence: EDGE_FWD.sequence }]) as never }))
+    const [fwd, rev] = designRows()
+    expect(fwd.name).toBe('oOther')
+    expect(fwd.line).toBe('Forward, 5′ end at 1,001, in the oligo table') // still an oligo of the lab, not a new one
+    expect(rev.name).toBe('construct 1,001-1,200 rev')
+  })
+
+  it('both primers are oligos of the lab already: nothing new, and the buttons say that', async () => {
+    await show(view([EDGE_FWD, EDGE_REV]))
+    const SAID = 'The design has no new oligo to number.'
+    expect(['Number oligos', 'Add to oligo tables'].map((l) => button(l).attributes?.title)).toEqual([SAID, SAID])
+    expect(pageText()).toContain(SAID)
+  })
+
+  it('a button that can act has no such sentence as its tooltip', async () => {
+    await show(view())
+    expect(['Number oligos', 'Add to oligo tables'].map((l) => button(l).attributes?.title)).toEqual([undefined, undefined])
   })
 })
 

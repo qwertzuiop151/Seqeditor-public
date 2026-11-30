@@ -12,6 +12,7 @@
 // They act on the window in front: the top bar wraps this in that window's EditorNameContext.
 import { useEffect, useRef, useState } from 'react'
 import { useOutsideClose } from './useOutsideClose'
+import { OPEN_DISPLAY_OPTIONS_EVENT } from './topBarEvents'
 import ViewToggles from '../editor/ViewMenu'
 import TranslationPanel from '../seqview/TranslationControls'
 import FontSizeControl from '../seqview/FontSizeControl'
@@ -36,6 +37,12 @@ export default function DisplayOptions({
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open])
+  // N6: the Tools menu row "Display options" opens this panel (the row raised the construct first).
+  useEffect(() => {
+    const onOpen = () => setOpen(true)
+    window.addEventListener(OPEN_DISPLAY_OPTIONS_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_DISPLAY_OPTIONS_EVENT, onOpen)
+  }, [])
   // The window in front changed to one without a sequence view: the options have nothing to act on.
   useEffect(() => {
     if (!enabled) setOpen(false)

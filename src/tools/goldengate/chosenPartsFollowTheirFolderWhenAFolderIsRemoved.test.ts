@@ -87,7 +87,8 @@ describe('the Golden Gate window', () => {
   const src = readFileSync(new URL('./GoldenGateView.tsx', import.meta.url), 'utf8')
 
   it('keeps what is chosen as files and makes the ids of its lists from them', () => {
-    for (const call of ['idsOfChosen(selected, recordFolders)', 'withChosen(s, id, recordFolders)', 'withoutChosen(s, id, recordFolders)']) expect(src.includes(call), call).toBe(true)
+    // `withChosen(s, id, recordFolders` goes on with the setting of the assembly (`!annotateParts`, revised 29.11.2026): a part chosen now follows the button "Annotate parts"
+    for (const call of ['idsOfChosen(selected, recordFolders)', 'withChosen(s, id, recordFolders', 'withoutChosen(s, id, recordFolders)']) expect(src.includes(call), call).toBe(true)
   })
 
   it('never reads a chosen part as an id again: the lists go through selectedIds', () => {

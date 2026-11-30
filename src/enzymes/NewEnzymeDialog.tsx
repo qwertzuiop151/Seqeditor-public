@@ -153,7 +153,8 @@ export default function NewEnzymeDialog({
           <button type="button" className="bp3-button bp3-minimal" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="bp3-button bp3-intent-success" onClick={submit} disabled={!canAdd}>
+          {/* UI prototype F14 / R61: the dialog's one next step is blue like every other (#50, #61), not green. */}
+          <button type="button" className={canAdd ? 'bp3-button bp3-intent-primary' : 'bp3-button'} onClick={submit} disabled={!canAdd}>
             Add enzyme
           </button>
         </div>

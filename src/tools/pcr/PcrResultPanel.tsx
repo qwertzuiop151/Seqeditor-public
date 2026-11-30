@@ -2,9 +2,13 @@
 // and bold), and the binding sites of every primer with their 3′ positions. ONE definition for both windows that show a PCR: the PCR check (any reaction) and Find PCR
 // primers (the chosen pair), where it replaced a gel over all pairs (03.11.2026: better a PCR check for the chosen PCR,
 // which integrates the PCR check module into this one completely). It renders its parts one below the other; the host gives them the column.
+//
+// WHERE A PRIMER BINDS WITH MISMATCHES (the setting "Mismatches (max)", mismatchedBindingSites.ts) the result has a section of its own for the products and one for the sites, under the
+// exact ones, each product and site LABELLED with its mismatches (how many, and which bases counted from the 3′ end). The exact products and sites are drawn exactly as before, and where
+// no site has mismatches nothing is added. The gel draws the products of both sections, each as a lane (the gel does not single out a band).
 import { useMemo, type CSSProperties } from 'react'
 import { primerFloor, type BindingSite, type PcrResult } from './inSilicoPcr'
-import { crossedProductNotes, productsDrawn, productsDrawnNote } from './pcrWorkbench'
+import { crossedProductNotes, mismatchBases, mismatchNotListedLines, mismatchPlaces, productMismatchLines, productsDrawn, productsDrawnNote } from './pcrWorkbench'
 import VirtualGel from '../digest/VirtualGel'
 
 export default function PcrResultPanel({ result }: { result: PcrResult }) {
@@ -21,21 +25,30 @@ export default function PcrResultPanel({ result }: { result: PcrResult }) {
   // rule of the digest windows, 2026-10-11).
   const products = useMemo(() => [...drawn].sort((a, b) => b.length - a.length), [drawn])
 
+  // The products of sites with mismatches, drawn by the same rule (at most MAX_PRODUCTS_DRAWN, the shortest) and listed in the same order.
+  const { drawn: mismatchDrawn, total: mismatchTotal } = useMemo(() => productsDrawn(result.mismatchAmplicons), [result.mismatchAmplicons])
+  const mismatchProducts = useMemo(() => [...mismatchDrawn].sort((a, b) => b.length - a.length), [mismatchDrawn])
+
   // Gel = ONE lane per possible amplicon (a single band each), sorted small→large. Every possible
   // product is laid out separately so a duplicated-binding primer's extra band is its own lane.
   const lanes = useMemo(
     () =>
-      drawn.map((a) => ({
-        label: `${a.fwdPrimer} + ${a.revPrimer}`,
-        fragments: [a.length],
-      })),
+      [...drawn, ...mismatchDrawn]
+        .sort((a, b) => a.length - b.length)
+        .map((a) => ({
+          label: `${a.fwdPrimer} + ${a.revPrimer}`,
+          fragments: [a.length],
+        })),
     // The gel is homogeneous: a second band is already the finding, and the user judges it.
-    [drawn],
+    [drawn, mismatchDrawn],
   )
 
 
   const drawnNote = productsDrawnNote(drawn.length, total)
   const crossedNotes = useMemo(() => crossedProductNotes(drawn), [drawn])
+  const mismatchDrawnNote = productsDrawnNote(mismatchDrawn.length, mismatchTotal)
+  const mismatchCrossedNotes = useMemo(() => crossedProductNotes(mismatchDrawn), [mismatchDrawn])
+  const notListed = mismatchNotListedLines(result)
 
   const posLabel = (s: BindingSite) => `${s.pos3}${s.strand === 1 ? ' (fwd)' : ' (rev)'}`
 
@@ -50,6 +63,11 @@ export default function PcrResultPanel({ result }: { result: PcrResult }) {
           Not analysed (shorter than {primerFloor(result.k)} nt): {namesOf(result.shortPrimers)}
         </div>
       )}
+      {notListed.map((text) => (
+        <div key={text} style={warn}>
+          {text}
+        </div>
+      ))}
 
       {lanes.length > 0 && <VirtualGel lanes={lanes} seqLen={result.templateLen} />}
 
@@ -80,6 +98,38 @@ export default function PcrResultPanel({ result }: { result: PcrResult }) {
         )}
       </div>
 
+      {result.mismatchAmplicons.length > 0 && (
+        <div>
+          <div style={sub}>Products with mismatches ({result.mismatchAmplicons.length})</div>
+          {mismatchDrawnNote && <div style={note}>{mismatchDrawnNote}</div>}
+          {mismatchCrossedNotes.map((text) => (
+            <div key={text} style={note}>
+              {text}
+            </div>
+          ))}
+          <table style={table}>
+            <thead>
+              <tr><th style={th}>Size (bp)</th><th style={th}>Primer pair</th><th style={th}>Mismatches</th></tr>
+            </thead>
+            <tbody>
+              {mismatchProducts.map((a, i) => (
+                <tr key={i}>
+                  <td style={{ ...td, ...productSize }}>{a.length}</td>
+                  <td style={{ ...td, ...productPair }}>{a.fwdPrimer} + {a.revPrimer}</td>
+                  <td style={td}>
+                    {productMismatchLines(a).map((line, j) => (
+                      <div key={j} title={line.title}>
+                        {line.text}
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <div>
         <div style={sub}>Binding sites {result.sites.length ? `(${result.sites.length})` : ''}</div>
         {result.sites.length === 0 ? (
@@ -105,6 +155,26 @@ export default function PcrResultPanel({ result }: { result: PcrResult }) {
           </table>
         )}
       </div>
+
+      {result.mismatchSites.length > 0 && (
+        <div>
+          <div style={sub}>Binding sites with mismatches ({result.mismatchSites.length})</div>
+          <table style={table}>
+            <thead>
+              <tr><th style={th}>Primer</th><th style={th}>3′ position</th><th style={th}>Mismatches</th></tr>
+            </thead>
+            <tbody>
+              {result.mismatchSites.map((s) => (
+                <tr key={`${s.primer}:${s.pos3}:${s.strand}`}>
+                  <td style={{ ...td, fontWeight: 600 }}>{s.primer}</td>
+                  <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{posLabel(s)}</td>
+                  <td style={td} title={mismatchBases(s.mismatches ?? [])}>{mismatchPlaces(s.mismatches ?? [])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   )
 }

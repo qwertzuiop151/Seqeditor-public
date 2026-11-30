@@ -116,7 +116,7 @@ describe('what was chosen', () => {
 
   it('is what the Custom cloning window draws while the plan is pending', () => {
     const view = readFileSync(new URL('./CloningView.tsx', import.meta.url), 'utf8')
-    expect(view).toContain('useCloningPlan(job, parts)')
+    expect(view).toContain('useCloningPlan(job, planParts, restored)') // revised 29.11.2026: the switch "Annotate part" does not plan again, so the planners get the list without it (planParts); a saved window gives its plan back (restored)
     expect(view).toContain('useShownAfterDelay(pending, PLANNING_SHOWN_AFTER_MS)')
     expect(view).toMatch(/\{planning && <div style=\{\{ \.\.\.toolMuted, flex: 'none' \}\}>\{PLANNING_NOTE_TEXT\}<\/div>\}/)
     expect(view).toContain('opacity: planning ? OLD_PLAN_OPACITY : undefined')

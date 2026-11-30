@@ -3,7 +3,7 @@
 // the AT/GC status strip, and the shared hover tooltip. Mirrors EditorShell's <Editor>
 // config but per-document. The shared top bar (Open/Save on the focused window) lives in
 // Workspace; per-window editing uses OVE's own View/Tools menus + right-click + hotkeys.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { NO_ANNOTATION_LIMITS } from '../editor/noAnnotationLimits'
 import { Editor } from '@teselagen/ove'
 import { getSeqData, getSlice } from '../ove/selectors'
@@ -11,12 +11,25 @@ import { useEnzymeUniverse } from '../enzymes/useEnzymeUniverse'
 import { useEditorName } from '../editor/editorNameContext'
 import { focusedToolList, menuFilter, OPEN_FIND_EVENT } from '../editor/toolbar'
 import FindPopup from '../editor/FindPopup'
+import WindowTabRowActions from './WindowTabRowActions'
+import { useQuickOpenApi } from './QuickOpen'
+import { folderKey } from '../io/useFolderSet'
+import { listFolderFiles, nativeFolderRef } from '../io/quickOpen'
+import { dismissFolderOffer, folderToOffer, readDismissedFolders } from './singleFileFolderOffer'
+import store from '../ove/store'
+import { useOveSelector } from '../ove/useOveSelector'
+import { applyFilter, readFilter } from '../enzymes/enzymeFilterController'
+import { lastChosenSelection } from '../enzymes/enzymeSelectionStore'
 import { isEditableTarget } from '../util/dom'
 import { useCaptureKeydown } from '../util/useCaptureKeydown'
 import { customPanelMap } from '../map/panelMap'
 import { pickPrimerFromOveAnnotation, primerFromOveAnnotation } from '../map/primerPickMode'
-import { PCR_PRIMERS_FOR_REGION_EVENT, PCR_WITH_PRIMER_EVENT } from './topBarEvents'
-import { addRangeToAssembly } from '../tools/cloning/addToAssembly'
+import { PCR_PRIMERS_FOR_REGION_EVENT, PCR_PRIMERS_MENU_LABEL, PCR_WITH_PRIMER_EVENT, RANGE_TOOL_MENU_ITEMS, RUN_TOOL_ON_RANGE_EVENT } from './topBarEvents'
+import { setMapSelection } from '../map/selection'
+import { addRangeToAssembly, addRangeToBlock } from '../tools/cloning/addToAssembly'
+import { addToMenuItems } from '../designer/designBlockMenu'
+import { REMOVE_SITE_MENU_LABEL, SILENT_MUTATIONS_TOOL_ID, siteRemovalTarget, type RightClickedCutsite } from '../tools/silent/cutSiteQuickPath'
+import { frameFeaturesOf } from '../util/readingFrame'
 import { createPrimerFromSelection, renamePrimer } from '../editor/primerActions'
 import { openAnnotationEditor } from '../editor/openAnnotationEditor'
 import { reverseComplementSelectionEdit, selectAll } from '../editor/editActions'
@@ -31,7 +44,7 @@ import SelectionDragTooltip from '../map/SelectionDragTooltip'
 import { installReadingAnchor, type ReadingAnchor } from '../seqview/scrollAnchor'
 import SequenceMapTooltip from '../seqview/SequenceMapTooltip'
 import EnzymesInSelectionDialog from '../enzymes/EnzymesInSelectionDialog'
-import { OPEN_ENZYMES_HERE_EVENT } from '../enzymes/enzymeEvents'
+import { OPEN_ENZYMES_EVENT, OPEN_ENZYMES_HERE_EVENT } from '../enzymes/enzymeEvents'
 import { useConfirm, type ConfirmFn } from './confirmService'
 import { usePrompt } from './promptService'
 import { withoutNativeNewPrimer } from '../editor/nativeCreateMenu'
@@ -154,8 +167,11 @@ export default function DocPane({
   onSaved,
   onSave,
   onSaveAs,
+  sourcePath,
 }: {
   focused?: boolean
+  /** The absolute path the construct was opened from, if any (UI prototype e: its folder may be offered as a plasmid folder). */
+  sourcePath?: string
   /** The window's title (the construct's filename) — used to label outgoing work, e.g. the NCBI
    *  BLAST job so its results page says which construct and range it came from (issue #53). */
   title?: string
@@ -172,6 +188,29 @@ export default function DocPane({
   const editorName = useEditorName()
   const confirm = useConfirm()
   const promptText = usePrompt()
+  // UI prototype F2: the window's enzyme set is empty, so no cut site is drawn (the same reading as the hint in the display options).
+  const noEnzymes = useOveSelector(() => readFilter(store, editorName).length === 0)
+  // D1: the set chosen last for any construct, offered (never applied) while this window has none; read again when the window comes to front.
+  const lastSet = useMemo(() => (noEnzymes ? lastChosenSelection() : null), [noEnzymes, focused])
+  // UI prototype e: a single file opened from a folder that is not a plasmid folder yet offers exactly that folder (singleFileFolderOffer.ts).
+  const qo = useQuickOpenApi()
+  const [offerTick, setOfferTick] = useState(0)
+  const folderPaths = (qo?.folders ?? []).map(folderKey)
+  const folderPathsKey = folderPaths.join('\u0000')
+  const offer = useMemo(
+    () => (qo?.supported && qo.restored ? folderToOffer(sourcePath, folderPaths, readDismissedFolders()) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [qo?.supported, qo?.restored, sourcePath, folderPathsKey, offerTick],
+  )
+  const [offerCount, setOfferCount] = useState<{ dir: string; n: number } | null>(null)
+  useEffect(() => {
+    if (!offer) return
+    let live = true
+    void listFolderFiles(nativeFolderRef(offer.dir)).then((s) => { if (live) setOfferCount({ dir: offer.dir, n: s.files.length }) }, () => undefined)
+    return () => {
+      live = false
+    }
+  }, [offer?.dir])
 
   // issue #34/issue #64: create a primer, then open OVE's OWN annotation dialog on it — the same popup a
   // double-click on an existing primer gives (strand, range, GC content, 3' stability), with the
@@ -210,22 +249,52 @@ export default function DocPane({
     return [{ text: 'PCR specificity check with this primer', onClick: open }, ...items]
   }
 
-  // "Find PCR primers": the range to be amplified goes to the Workspace, which runs the module on this window (PCR_PRIMERS_FOR_REGION_EVENT).
+  // "PCR primers for this region": the range to be amplified goes to the Workspace, which runs the module on this window (PCR_PRIMERS_FOR_REGION_EVENT).
   const findPrimersFor = (region: { start: number; end: number }) =>
     window.dispatchEvent(new CustomEvent(PCR_PRIMERS_FOR_REGION_EVENT, { detail: { editorName, region } }))
   const withRegionPrimersItem = (items: unknown[], opts: { annotation?: { start?: number; end?: number } }) => {
     const a = opts?.annotation
     if (!a || a.start == null || a.end == null || a.start < 0) return items
     const { start, end } = a
-    return [{ text: 'Find PCR primers…', onClick: () => findPrimersFor({ start, end }) }, ...items]
+    return [{ text: PCR_PRIMERS_MENU_LABEL, onClick: () => findPrimersFor({ start, end }) }, ...items]
+  }
+  // Codon optimization and Silent mutations on a range (UI prototype P10): the range is selected first (the one write path, map/selection.ts), and the Workspace runs the tool on the window it is selected in.
+  const runToolOn = (toolId: string, range: { start: number; end: number }) => {
+    setMapSelection(range.start, range.end, editorName)
+    window.dispatchEvent(new CustomEvent(RUN_TOOL_ON_RANGE_EVENT, { detail: { editorName, toolId } }))
+  }
+  const rangeToolItems = (range: { start: number; end: number }) => RANGE_TOOL_MENU_ITEMS.map((m) => ({ text: m.text, onClick: () => runToolOn(m.toolId, range) }))
+  const withRangeToolItems = (items: unknown[], opts: { annotation?: { start?: number; end?: number } }) => {
+    const a = opts?.annotation
+    if (!a || a.start == null || a.end == null || a.start < 0) return items
+    return [...rangeToolItems({ start: a.start, end: a.end }), ...items]
+  }
+  // The right-click menu of a CUT SITE (OVE's own has the one entry "View Cut Site Properties"): where the whole recognition site lies in a coding region, an entry that removes it by a silent mutation, the quick path to
+  // Silent mutations with that site chosen (tools/silent/cutSiteQuickPath.ts). The recognition site is selected first (the one write path, map/selection.ts) and the Workspace starts the tool with the enzyme as its seed.
+  const withSilentSiteItem = (items: unknown[], opts: { annotation?: RightClickedCutsite }) => {
+    const sd = getSeqData(editorName)
+    const target = siteRemovalTarget(frameFeaturesOf(sd?.features as Record<string, unknown> | undefined), opts?.annotation, sd?.sequence?.length ?? 0)
+    if (!target) return items
+    const { range, seed } = target
+    const run = () => {
+      setMapSelection(range.start, range.end, editorName)
+      window.dispatchEvent(new CustomEvent(RUN_TOOL_ON_RANGE_EVENT, { detail: { editorName, toolId: SILENT_MUTATIONS_TOOL_ID, seed } }))
+    }
+    return [{ text: REMOVE_SITE_MENU_LABEL, onClick: run }, ...items]
   }
 
-  // "Add to assembly": a feature, primer or part is taken as its own range, named as it is on the map.
+  // "Add to Custom cloning": a feature, primer or part is taken as its own range, named as it is on the map. Beside it "Add to Designer block" offers the blocks of the open
+  // Designer windows (issue #219); the entry itself says where the range goes while a block waits for a sequence. Built when the menu opens, so it is current.
+  const addToItems = (range: { start: number; end: number; name?: string }) =>
+    addToMenuItems(
+      () => void addRangeToAssembly(editorName, title, range),
+      (designKey, blockId) => void addRangeToBlock(editorName, title, range, designKey, blockId),
+    )
   const withAssemblyItem = (items: unknown[], opts: { annotation?: { name?: string; start?: number; end?: number } }) => {
     const a = opts?.annotation
     if (!a || a.start == null || a.end == null || a.start < 0) return items
     const { start, end, name } = a
-    return [{ text: 'Add to assembly', onClick: () => void addRangeToAssembly(editorName, title, { start, end, name }) }, ...items]
+    return [...addToItems({ start, end, name }), ...items]
   }
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -527,24 +596,26 @@ export default function DocPane({
                 // issue #47: enzymes that cut inside the marked range, and where.
                 { text: 'Enzymes cutting here…', onClick: () => setEnzymesRange({ start, end }) },
                 // 03.11.2026: primer pairs from the oligo tables whose PCR product contains the range, each simulated.
-                { text: 'Find PCR primers…', onClick: () => findPrimersFor({ start, end }) },
-                { text: 'Add to assembly', onClick: () => void addRangeToAssembly(editorName, title, { start, end }) },
+                { text: PCR_PRIMERS_MENU_LABEL, onClick: () => findPrimersFor({ start, end }) },
+                ...rangeToolItems({ start, end }),
+                ...addToItems({ start, end }),
                 '--',
                 ...safe,
               ]
             },
+            cutsiteRightClicked: (items: unknown[], opts: { annotation?: RightClickedCutsite }) => withSilentSiteItem(items, opts),
             // Destructive-delete guard: right-clicking a feature / primer / part and
             // choosing "Delete" pops a confirm first; on OK we delete the right-clicked
             // annotation ourselves via updateEditor (author 2026-07-14).
             featureRightClicked: (items: unknown[], opts: { annotation?: { id?: string; type?: string; name?: string; start?: number; end?: number } }) =>
-              withRegionPrimersItem(withAssemblyItem(withPcrItem(withBlastItem(
+              withRangeToolItems(withRegionPrimersItem(withAssemblyItem(withPcrItem(withBlastItem(
                 guardDeletes(withoutUnsafeNativeItems(items), confirm, 'feature', () =>
                   removeAnnotationById(editorName, 'features', opts?.annotation?.id),
                   opts?.annotation?.name,
                 ),
                 opts,
                 'feature',
-              ), opts), opts), opts),
+              ), opts), opts), opts), opts),
             primerRightClicked: (items: unknown[], opts: { annotation?: { id?: string; type?: string; name?: string; start?: number; end?: number } }) =>
               withPcrItem(withBlastItem(
                 guardDeletes(withoutUnsafeNativeItems(items), confirm, 'primer', () =>
@@ -555,14 +626,14 @@ export default function DocPane({
                 'primer',
               ), opts),
             partRightClicked: (items: unknown[], opts: { annotation?: { id?: string; name?: string; start?: number; end?: number } }) =>
-              withRegionPrimersItem(withAssemblyItem(withBlastItem(
+              withRangeToolItems(withRegionPrimersItem(withAssemblyItem(withBlastItem(
                 guardDeletes(withoutUnsafeNativeItems(items), confirm, 'part', () =>
                   removeAnnotationById(editorName, 'parts', opts?.annotation?.id),
                   opts?.annotation?.name,
                 ),
                 opts,
                 'part',
-              ), opts), opts),
+              ), opts), opts), opts),
           }}
           panelMap={customPanelMap}
           // Which tabs OVE's Properties panel shows. Three of its eight are deliberately dropped
@@ -585,6 +656,22 @@ export default function DocPane({
         />
         {/* FB-29: non-modal find bar, floats top-right over the editor (never covers it). */}
         <FindPopup open={findOpen} onClose={() => setFindOpen(false)} editorName={editorName} resetToken={findReset} />
+        {/* UI prototype F1: Find visible in the window's tab row; opens the same popup as Ctrl+F. */}
+        <WindowTabRowActions
+          findOpen={findOpen}
+          onFind={() => setFindOpen(true)}
+          noEnzymes={noEnzymes}
+          onChooseEnzymes={() => window.dispatchEvent(new Event(OPEN_ENZYMES_EVENT))}
+          lastSet={lastSet}
+          onApplyLastSet={() => lastSet && applyFilter(lastSet.map((e) => ({ ...e })), store, editorName)}
+          folderOffer={offer ? { name: offer.name, count: offerCount?.dir === offer.dir ? offerCount.n : null } : null}
+          onAddFolder={() => offer && void qo?.addFolderPath(offer.dir)}
+          onNotNow={() => {
+            if (!offer) return
+            dismissFolderOffer(offer.dir)
+            setOfferTick((n) => n + 1)
+          }}
+        />
         {/* issue #47: enzymes cutting inside the right-clicked selection. */}
         <EnzymesInSelectionDialog range={enzymesRange} docTitle={title} onClose={() => setEnzymesRange(null)} />
       </div>

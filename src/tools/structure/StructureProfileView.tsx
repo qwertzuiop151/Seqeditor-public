@@ -9,12 +9,15 @@ import { EditorNameContext } from '../../editor/editorNameContext'
 import { useSequenceData } from '../../map/useMapData'
 import { useElementSize } from '../../map/useElementSize'
 import { formatNumber } from '../../util/formatNumber'
-import WindowProfileChart, { PROFILE_ACCENT, profilePlotWidth } from '../profile/WindowProfileChart'
+import WindowProfileChart, { PROFILE_ACCENT, PROFILE_SURFACE, profilePlotWidth } from '../profile/WindowProfileChart'
 import { nearestBand, windowRangeAt, type ProfileBand } from '../profile/windowSeries'
 import { DEFAULT_STRUCTURE_WINDOW, STRUCTURE_WINDOW_SIZES, structureAxis, structureProfile } from './structureProfile'
 import { useWindowFold } from './useWindowFold'
 import type { WindowFoldJob } from './windowFoldWorker'
 import type { FoldMolecule } from './windowFold'
+// R61: the chosen molecule and window are pressed, not blue (the profile shows its result at once).
+import { segmentButtonClass } from '../../ui/segmentButton'
+import { toolStickyBar } from '../toolWindowStyles'
 
 export interface StructurePayload {
   sequence: string
@@ -67,6 +70,8 @@ function StructureProfileBody({ payload, api }: { payload: StructurePayload; api
 
   return (
     <div ref={box} style={wrapStyle}>
+      {/* the title with the molecule and window choice and the figures stay in view when the window is too small for the chart (30.11.2026) */}
+      <div style={toolStickyBar(PROFILE_SURFACE)}>
       <div style={headerStyle}>
         <span style={{ fontWeight: 600 }}>{docTitle}</span>
         <span style={mutedStyle}>
@@ -74,13 +79,13 @@ function StructureProfileBody({ payload, api }: { payload: StructurePayload; api
         </span>
         <span style={{ marginLeft: 'auto' }}>Molecule</span>
         {MOLECULES.map((m) => (
-          <button key={m.id} type="button" className={`bp3-button bp3-small ${molecule === m.id ? 'bp3-intent-primary' : 'bp3-minimal'}`} title={`${m.label}, ${m.params} parameters`} onClick={() => setMolecule(m.id)}>
+          <button key={m.id} type="button" className={segmentButtonClass(molecule === m.id)} title={`${m.label}, ${m.params} parameters`} onClick={() => setMolecule(m.id)}>
             {m.label}
           </button>
         ))}
         <span style={{ marginLeft: 12 }}>Window (nt)</span>
         {STRUCTURE_WINDOW_SIZES.map((w) => (
-          <button key={w} type="button" className={`bp3-button bp3-small ${window_ === w ? 'bp3-intent-primary' : 'bp3-minimal'}`} title={`${w} nt window`} onClick={() => setWindow(w)}>
+          <button key={w} type="button" className={segmentButtonClass(window_ === w)} title={`${w} nt window`} onClick={() => setWindow(w)}>
             {w}
           </button>
         ))}
@@ -100,6 +105,7 @@ function StructureProfileBody({ payload, api }: { payload: StructurePayload; api
               ? `${formatNumber(readout.position)} bp · ${kcal(readout.mean)}${readout.max - readout.min > 0.05 ? ` (${readout.min.toFixed(1)} to ${readout.max.toFixed(1)})` : ''}`
               : 'Click to select the window'}
         </span>
+      </div>
       </div>
 
       <div style={{ opacity: profile ? 1 : 0.35 }}>
@@ -126,7 +132,7 @@ function StructureProfileBody({ payload, api }: { payload: StructurePayload; api
   )
 }
 
-const wrapStyle: CSSProperties = { display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', color: '#e8ecf2', font: '13px system-ui, sans-serif', background: '#161a21' }
+const wrapStyle: CSSProperties = { display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', color: '#e8ecf2', font: '13px system-ui, sans-serif', background: PROFILE_SURFACE }
 const headerStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px 6px' }
 const statsStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 14, padding: '0 12px 8px' }
 const mutedStyle: CSSProperties = { color: 'rgba(255,255,255,0.55)' }

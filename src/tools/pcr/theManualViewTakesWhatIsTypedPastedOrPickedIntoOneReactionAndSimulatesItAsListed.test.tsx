@@ -226,3 +226,35 @@ describe('the PCR on the right', () => {
     expect(rowsOf('Primer')).toEqual([['oX', '1', '1025 (fwd)'], ['oR', '1', '2001 (rev)']])
   })
 })
+
+// A project rule: where the next step is a field, that field carries the emphasis of the next step (ui/nextStepField.tsx, the class `is-next` on the wrapper of the input). In the Manual view the first step is to put a
+// primer into the reaction, and the way in is the search field: it is the next step until a primer is there, and not while text is typed (the list under it is the step then) or once the reaction has a primer
+// (its result is what is read, more primers are optional).
+describe('the search field is the next step while the reaction is empty', () => {
+  const isNext = () => (field().parentNode?.attributes?.class ?? '').split(' ').includes('is-next')
+
+  it('carries the emphasis on an empty reaction and an empty field, with and without oligo tables', async () => {
+    await show(<Frame />)
+    expect(isNext()).toBe(true)
+    await mounted.pop()!.unmount()
+    await show(<Frame table={[]} />)
+    expect(isNext()).toBe(true)
+  })
+
+  it('gives it up while text is typed, takes it back when the field is emptied again, and gives it up for good once a primer is in the reaction', async () => {
+    await show(<Frame />)
+    await typeInto('o')
+    expect(isNext()).toBe(false)
+    await typeInto('')
+    expect(isNext()).toBe(true)
+    await typeInto('o')
+    await clickOffered('+ oBeta')
+    expect(reaction()).toHaveLength(1)
+    expect(isNext()).toBe(false)
+  })
+
+  it('is not the next step where the reaction starts with primers (a reaction seeded from a menu or from the oligo list)', async () => {
+    await show(<Frame seed={[{ name: 'oAlpha', sequence: ALPHA }]} />)
+    expect(isNext()).toBe(false)
+  })
+})

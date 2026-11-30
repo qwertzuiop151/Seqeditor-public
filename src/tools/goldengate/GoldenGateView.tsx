@@ -7,6 +7,7 @@
 // system only names the overhangs and gives the enzyme (overhangSystems.ts).
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { FolderChips, ScanNotice } from '../../workspace/FolderBar'
+import ChooseFolderButton from '../../workspace/ChooseFolderButton'
 import { useLibraryIndex } from '../../search/useLibraryIndex'
 import { folderKey } from '../../io/useFolderSet'
 import { useConfirm } from '../../workspace/confirmService'
@@ -15,19 +16,27 @@ import { keyActivate } from '../../util/keyActivate'
 import { genbankTextOfRebuilt } from '../../io/exportSequence'
 import { formatNumber } from '../../util/formatNumber'
 import { CHROME_BG, CHROME_MUTED } from '../../ui/chromeColors'
-import { toolBody, toolHeader, toolMuted, toolNote, toolRoot, toolTable, toolTd, toolTh } from '../toolWindowStyles'
+import { toolBody, toolHeader, toolMuted, toolNote, toolRoot, toolStickyBar, toolTable, toolTd, toolTh } from '../toolWindowStyles'
 import { useEnzymeDefs } from '../../enzymes/useEnzymeUniverse'
+import type { ToolResultApi } from '../toolTypes'
 import { productFileName, productOf } from './assemble'
-import { noAssemblyMessage, noRingMessage, productUnavailableReason } from './assemblyState'
-import { idsOfChosen, withChosen, withoutChosen, type ChosenPart } from './chosenParts'
-import { COUNTER_SELECTION_MARKERS } from './counterSelection'
+import { noAssemblyMessage, noRingMessage, productUnavailableReason, searchIsTheNextStep } from './assemblyState'
+import { nextFieldClass } from '../../ui/nextStepField'
+import { chipContent } from './candidateChips'
+import { stepButton } from '../../ui/nextStep'
+import { idsOfChosen, unmarkedFlagsOfChosen, unmarkedIdsOfChosen, withAllMarkingOf, withChosen, withMarkingOf, withoutChosen, type ChosenPart } from './chosenParts'
+import { AnnotateAllButton, AnnotateSwitch, ANNOTATE_PART_TOOLTIP_GOLDEN_GATE } from '../../ui/AnnotateSwitch'
+import { annotateStateOf } from '../../ui/annotateState'
+import { useRememberAnnotateSetting } from '../../ui/rememberedAnnotateSetting'
+import { GOLDEN_GATE_ANNOTATE_KEY, openingAnnotateParts } from './rememberedAnnotateParts'
 import { GOLDEN_GATE_FOLDERS_KEY } from './goldenGateFolders'
 import { COMBINED_FEATURE_EXAMPLE } from '../../search/librarySearch'
-import { groupIdentical, groupMemberNames, onePerPlasmid, type FragmentGroup, type IndexedFragment } from './fragmentIndex'
+import { groupIdentical, groupMemberNames, onePerPlasmid, recordId, type FragmentGroup, type IndexedFragment } from './fragmentIndex'
 import {
+  copyOfSystem,
   deleteUserSystem,
   isEditedBuiltIn,
-  newSystemId,
+  newSystemDraft,
   overhangLabel,
   saveUserSystem,
   setSelectedSystemId,
@@ -38,6 +47,16 @@ import SystemEditor from './SystemEditor'
 import { useSystems } from './useSystems'
 import { MAX_ROWS, useFragmentsAndAssembly } from './useFragmentsAndAssembly'
 import WipBadge from '../../ui/WipBadge'
+import { useToolDocument } from '../../workspace/useToolDocument'
+import {
+  foldersWithSaved,
+  goldenGateDocumentOfPayload,
+  goldenGateEmptyReason,
+  goldenGateSnapshotOf,
+  recordsOfSaved,
+  savedPlasmidsOf,
+  serializeGoldenGateDocument,
+} from './goldenGateDocument'
 
 // The header of the fragment list stays in view while the list scrolls. Its text is dimmed by colour, not by opacity: an opaque header is
 // what keeps the rows scrolling beneath it from showing through.
@@ -53,14 +72,20 @@ const listTh: CSSProperties = {
   boxShadow: 'inset 0 -1px 0 rgba(255,255,255,0.15)',
 }
 
-export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: string, content: string) => void }) {
+export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: ToolResultApi['openFile']; payload?: unknown }) {
   const confirm = useConfirm()
+  // A window opened from a file (.seqgoldengate, goldenGateDocument.ts) starts from what the file holds: its plasmids, its system and the enzyme as they were. A window opened empty has no document.
+  const saved = useMemo(() => goldenGateDocumentOfPayload(payload), [payload])
   // the systems and the chosen one are read from the store of overhangSystems.ts, not copied into this window (useSystems.ts)
   const { systems, systemId } = useSystems()
-  const system = systems.find((s) => s.id === systemId) ?? systems[0]
+  // A saved window works with the system and the enzyme it was saved with, and leaves this PC's list and choice of systems alone (a system of the user's own is no entry of another PC's list); choosing a system, or
+  // saving the one in force from its settings, hands the window back to the store, which it follows as every window does.
+  const [savedSystem, setSavedSystem] = useState(() => (saved ? { system: saved.system, enzyme: saved.enzyme } : null))
+  const system = savedSystem ? savedSystem.system : (systems.find((s) => s.id === systemId) ?? systems[0])
+  const systemRows = savedSystem && !systems.some((s) => s.id === savedSystem.system.id) ? [...systems, savedSystem.system] : systems
   // The enzymes are read again when they change (a custom enzyme made while this window is open): the system's enzyme is resolved under the current definitions.
   const enzymeDefs = useEnzymeDefs()
-  const enzyme = useMemo(() => (system ? resolveEnzyme(system.enzyme) : undefined), [system, enzymeDefs])
+  const enzyme = useMemo(() => (savedSystem ? (savedSystem.enzyme ?? undefined) : system ? resolveEnzyme(system.enzyme) : undefined), [system, enzymeDefs, savedSystem])
   // the window's OWN folders (the kit's plasmids), never the general plasmid folders of Quick-open and Search library. The files are read again every time the window opens (the stored index
   // shows meanwhile): the product is built from the files as they are now (whole-app review stage 2, ggB-01).
   const { folderSet, index: growingIndex, completeIndex, scanning, scan, rescan } = useLibraryIndex(GOLDEN_GATE_FOLDERS_KEY, { rescanStoredIndex: true })
@@ -73,7 +98,11 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
   // the search runs on the settled copy of the text; adding a part empties the field and the copy together (add)
   const [debounced, setDebounced] = useDebouncedValue(query, 120)
   // what is chosen is kept as FILES (folder and path), not as the ids the lists carry: such an id names the folder by its number in the set (chosenParts.ts)
-  const [selected, setSelected] = useState<ChosenPart[]>([])
+  const [selected, setSelected] = useState<ChosenPart[]>(() => saved?.plasmids.map((p) => p.chosen) ?? [])
+  // the setting of the assembly "Annotate parts" (the button beside Open product): it applies to every chosen part and is the default of a part chosen later; the switch of a part is the exception.
+  // A window opened from a file has the setting of its file, any other opens with the one chosen last (remembered in local storage, rememberedAnnotateParts.ts).
+  const [annotateParts, setAnnotateParts] = useState(() => openingAnnotateParts(saved?.list.annotateParts))
+  useRememberAnnotateSetting(GOLDEN_GATE_ANNOTATE_KEY, annotateParts)
   const [editing, setEditing] = useState<OverhangSystem | null>(null)
 
   const records = index?.records
@@ -82,21 +111,38 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
   const folderIds = folderSet.folders.map(folderKey)
   const recordsOf = useRef<{ records: typeof records; folders: string[] }>({ records, folders: folderIds })
   if (recordsOf.current.records !== records) recordsOf.current = { records, folders: folderIds }
-  const recordFolders = recordsOf.current.folders
+  // the folders of the plasmids a saved window brought stand after those of the set, so that every chosen part has the number the lists carry it under (goldenGateDocument.foldersWithSaved)
+  const recordFolders = useMemo(() => foldersWithSaved(recordsOf.current.folders, saved?.plasmids ?? []), [recordsOf.current.folders, saved])
+  const heldRecords = useMemo(() => (saved ? recordsOfSaved(saved.plasmids, recordFolders) : undefined), [saved, recordFolders])
   const selectedIds = useMemo(() => idsOfChosen(selected, recordFolders), [selected, recordFolders])
+  // the chosen parts whose plasmid is not written as a feature of its own in the product (the switch "Annotate part" of the assembly table)
+  const unmarkedIds = useMemo(() => unmarkedIdsOfChosen(selected, recordFolders), [selected, recordFolders])
   const [showEmpty, setShowEmpty] = useState(false)
-  const { emptyCount, fragments, selectedParts, state, rows, groups, shownGroups, shownKeys, gaps, ends, assemblyRows } = useFragmentsAndAssembly({ records, enzyme, system, query: debounced, showEmpty, selectedIds })
+  const { emptyCount, fragments, selectedParts, state, rows, groups, shownGroups, shownKeys, gaps, ends, assemblyRows } = useFragmentsAndAssembly({ records, heldRecords, enzyme, system, query: debounced, showEmpty, selectedIds })
   const label = (o: string) => overhangLabel(system, o)
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const [productName, setProductName] = useState('')
+  const [productName, setProductName] = useState(saved?.list.productName ?? '')
   const expand = (key: string) => setExpanded((s) => new Set(s).add(key))
+
+  // What the Workspace saves, opens again and guards (workspace/toolDocuments.ts): this window as a document, read as it is on screen. A plasmid is saved as the full record the window works with.
+  const recordById = useMemo(() => new Map([...(records ?? []), ...(heldRecords ?? [])].map((r) => [recordId(r), r])), [records, heldRecords])
+  const plasmidsNow = () => savedPlasmidsOf(selected, recordFolders, (id) => recordById.get(id))
+  useToolDocument(payload, {
+    serialize: () => {
+      if (!system) throw new Error('No overhang system is chosen.')
+      return serializeGoldenGateDocument({ plasmids: plasmidsNow(), system, enzyme: enzyme ?? null, list: { annotateParts, productName } })
+    },
+    snapshot: () => goldenGateSnapshotOf(plasmidsNow(), system, { annotateParts, productName }),
+    emptyReason: () => goldenGateEmptyReason(plasmidsNow()),
+    suggestedBaseName: () => productName.trim() || null,
+  })
 
   const searchRef = useRef<HTMLInputElement>(null)
   // Choosing a part ends that search: the field is emptied (the filter with it, both sides at once) and
   // takes the focus back, so the next part can be typed straight away.
   const add = (id: string) => {
-    setSelected((s) => withChosen(s, id, recordFolders))
+    setSelected((s) => withChosen(s, id, recordFolders, !annotateParts))
     setQuery('')
     setDebounced('')
     searchRef.current?.focus()
@@ -107,6 +153,7 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
     const n = selectedParts.length
     const ok = await confirm({ title: 'Clear assembly', message: `Remove ${n === 1 ? 'the part' : `all ${n} parts`} from the assembly?`, confirmLabel: 'Clear', danger: true })
     if (!ok) return
+    // what the window holds is taken out; the setting of the user stays as it is, independent of Clear (his decision of 29.11.2026)
     setSelected([])
     setProductName('')
   }
@@ -119,11 +166,13 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
     if (!state?.ring || !productOk) return
     // the name the user typed (cleaned for a file name), else the default
     const name = productFileName(productName, `Assembly of ${state.ring.placements.length} parts`)
-    const product = productOf(state.ring, label, name)
-    onOpenFile(`${name}.gb`, genbankTextOfRebuilt({ ...product }))
+    const product = productOf(state.ring, label, name, unmarkedIds)
+    // the product opens with the enzyme of the system ticked: its cut sites are shown at once (30.11.2026)
+    onOpenFile(`${name}.gb`, genbankTextOfRebuilt({ ...product }), { enzymes: enzyme ? [enzyme.name] : [] })
   }
 
-  const startNew = () => setEditing({ id: newSystemId(), name: '', enzyme: system?.enzyme ?? 'BsaI', overhangs: [], placeholders: [...COUNTER_SELECTION_MARKERS] })
+  // a new system opens its editor in rename mode with the proposed name selected (SystemEditor.tsx, a project rule)
+  const startNew = () => setEditing(newSystemDraft(systems, system?.enzyme))
   const startEdit = () => {
     if (system) setEditing({ ...system })
   }
@@ -134,8 +183,16 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
     <div style={toolRoot}>
       <div style={{ ...toolHeader, flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <span style={toolMuted}>System</span>
-        <select className="bp3-input bp3-small" style={{ width: 170 }} value={system?.id ?? ''} onChange={(e) => setSelectedSystemId(e.target.value)}>
-          {systems.map((s) => (
+        <select
+          className="bp3-input bp3-small"
+          style={{ width: 170 }}
+          value={system?.id ?? ''}
+          onChange={(e) => {
+            setSavedSystem(null)
+            setSelectedSystemId(e.target.value)
+          }}
+        >
+          {systemRows.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
             </option>
@@ -171,9 +228,10 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
           onSave={(s) => {
             saveUserSystem(s)
             setSelectedSystemId(s.id)
+            setSavedSystem(null)
             setEditing(null)
           }}
-          onDuplicate={(s) => setEditing({ ...s, id: newSystemId(), name: `${s.name} (copy)`, builtIn: false })}
+          onDuplicate={(s) => setEditing(copyOfSystem(s))}
           onDelete={async () => {
             // a shipped system is not deleted, its edits are dropped
             const shipped = !!editing.builtIn
@@ -185,6 +243,7 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
             if (!ok) return
             deleteUserSystem(editing.id)
             if (!shipped) setSelectedSystemId(systems[0]?.id ?? '')
+            setSavedSystem(null)
             setEditing(null)
           }}
         />
@@ -197,21 +256,15 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
           {folderSet.restored && folderSet.folders.length === 0 && (
             <div>
-              <button
-                type="button"
-                className="bp3-button bp3-intent-primary"
-                title="The folder with the plasmids of this system; subfolders are included"
-                onClick={() => void folderSet.addFolder()}
-              >
-                Choose plasmid folder…
-              </button>
+              {/* the one "Add plasmid folder…" button of the app (data-link look, blue because the folder is the next required step: a project rule) */}
+              <ChooseFolderButton onChoose={() => void folderSet.addFolder()} title="The folder with the plasmids of this system; subfolders are included" />
             </div>
           )}
           {folderSet.folders.length > 0 && (
             <>
-          <div className="bp3-input-group bp3-small">
-            <span className="bp3-icon bp3-icon-search" />
-            <input className="bp3-input bp3-small" style={{ width: '100%' }} placeholder="Plasmid, feature or overhang" title={`A plus sign combines features of one plasmid, e.g. "${COMBINED_FEATURE_EXAMPLE}"`} ref={searchRef} value={query} autoFocus onChange={(e) => setQuery(e.target.value)} />
+          <div className={`bp3-input-group bp3-small ${nextFieldClass(searchIsTheNextStep(selected.length, query))}`}>
+            <span className="bp3-icon bp3-icon-search app-next-field__glyph" />
+            <input className="bp3-input bp3-small app-next-field__input" style={{ width: '100%' }} placeholder="Plasmid, feature or overhang" title={`A plus sign combines features of one plasmid, e.g. "${COMBINED_FEATURE_EXAMPLE}"`} ref={searchRef} value={query} autoFocus onChange={(e) => setQuery(e.target.value)} />
           </div>
           <div style={toolMuted}>
             {scanning
@@ -254,7 +307,8 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
 
         {/* RIGHT: the assembly */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, overflow: 'auto' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {/* the title row with the buttons that carry the product out of the window stays in view while the assembly scrolls under it (30.11.2026) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, ...toolStickyBar() }}>
             <strong>Assembly</strong>
             <span style={{ flex: 1 }} />
             {selectedParts.length > 0 && (
@@ -273,12 +327,23 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
                 if (e.key === 'Enter' && productOk) openProduct()
               }}
             />
-            <button type="button" className="bp3-button bp3-small bp3-intent-primary" disabled={!productOk} title={productReason ?? undefined} onClick={openProduct}>
+            {/* blue only while it can act: the ring is closed (UI prototype R61: the blue moves from the folder, through the choice of parts, to the product) */}
+            <button type="button" className={stepButton(productOk)} disabled={!productOk} title={productReason ?? undefined} onClick={openProduct}>
               Open product
             </button>
+            {/* One button for the name annotation of every chosen part, beside the product it changes (his wish of 29.11.2026); with no part it shows the setting the next part follows */}
+            <AnnotateAllButton
+              thing="parts"
+              state={annotateStateOf(unmarkedFlagsOfChosen(selected), annotateParts)}
+              onSet={(on) => {
+                setAnnotateParts(on)
+                setSelected((s) => withAllMarkingOf(s, !on))
+              }}
+            />
           </div>
 
-          {!state && <div style={toolMuted}>{noAssemblyMessage(selectedParts.length)}</div>}
+          {/* Where nothing is chosen the sentence is the instruction of the window (P11): normal contrast, not a muted note */}
+          {!state && <div style={{ fontSize: 13 }}>{noAssemblyMessage(selectedParts.length)}</div>}
 
           {state && (
             <>
@@ -327,7 +392,13 @@ export default function GoldenGateView({ onOpenFile }: { onOpenFile: (filename: 
                       group.map((r, ri) => (
                         // one table for every chain, so the columns line up; a heavier rule starts the next chain
                         <tr key={r.id} style={gi > 0 && ri === 0 ? { borderTop: '2px solid rgba(255,255,255,0.22)' } : undefined}>
-                          <td style={toolTd}>{r.name}</td>
+                          <td style={toolTd}>
+                            {r.name}
+                            {/* the same switch as the block of a design and the part of Custom cloning (issue #219): whether the product gets a feature named after this plasmid; the annotations of the plasmid stay either way */}
+                            <label title={ANNOTATE_PART_TOOLTIP_GOLDEN_GATE} style={{ ...toolMuted, display: 'block', fontSize: 11 }}>
+                              <AnnotateSwitch thing="part" checked={!unmarkedIds.has(r.id)} onChange={(on) => setSelected((s) => withMarkingOf(s, r.id, recordFolders, !on))} />
+                            </label>
+                          </td>
                           <td style={{ ...toolTd, whiteSpace: 'nowrap' }}>{r.left ? `${label(r.left)} to ${label(r.right)}${r.reversed ? ' (reversed)' : ''}` : ''}</td>
                           <td style={{ ...toolTd, textAlign: 'right' }}>{r.length != null ? formatNumber(r.length) : ''}</td>
                           {state.ring && <td style={{ ...toolTd, textAlign: 'right', color: CHROME_MUTED }}>{r.span}</td>}
@@ -401,6 +472,10 @@ function CandidateChips({ candidates, all, onAdd, onMore }: { candidates: Indexe
         >
           {g.first.partName}
           {g.members.length > 1 && <span style={{ color: CHROME_MUTED, marginLeft: 6 }}>×{formatNumber(g.members.length)}</span>}
+          {/* what the fragment holds, beside the plasmid name (P11): the first-time user chooses among names such as "019 (pGGC015)" without knowing what they are; the tooltip keeps the full list */}
+          {chipContent(g.first) && (
+            <span style={{ color: CHROME_MUTED, marginLeft: 6, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', verticalAlign: 'bottom' }}>{chipContent(g.first)}</span>
+          )}
         </button>
       ))}
       {!all && groups.length > CHIPS_SHOWN && (

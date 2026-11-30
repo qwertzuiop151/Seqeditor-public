@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { requestCloningPlan } from './cloningPlanClient'
 import type { CloningPlanJob, PlanOutcome } from './cloningPlanJob'
 
-interface PlannedJob<M> {
+export interface PlannedJob<M> {
   plan: PlanOutcome
   /** The job the plan was made for. */
   job: CloningPlanJob
@@ -18,19 +18,33 @@ interface PlannedJob<M> {
 }
 
 /**
+ * A plan a saved window came back with (cloningDocument.ts). It is the plan on screen for as long as `answers` is true, which the window says: the plan was made for the inputs the window has now.
+ * Nothing is asked of the planners then, whatever else changed (the oligo tables, the enzyme library of this PC: the file holds the plan that was made), and the plan is not pending. The moment an
+ * input is changed `answers` is false and the window plans as it always does, until the inputs are the saved ones again.
+ */
+export interface RestoredPlan<M> {
+  planned: PlannedJob<M>
+  answers: boolean
+}
+
+/**
  * `job`: what to plan, null for nothing to plan (no plan then, at once). `meta` is kept beside the job it is given with and handed back with its plan.
  * Returns the newest plan that is done, and whether it is the plan of `job` (`pending` is true while a newer plan is on its way).
  */
-export function useCloningPlan<M>(job: CloningPlanJob | null, meta: M): { plan: PlanOutcome | null; planned: PlannedJob<M> | null; pending: boolean } {
-  const [planned, setPlanned] = useState<PlannedJob<M> | null>(null)
+export function useCloningPlan<M>(job: CloningPlanJob | null, meta: M, restored?: RestoredPlan<M>): { plan: PlanOutcome | null; planned: PlannedJob<M> | null; pending: boolean } {
+  // The restored plan is also where the window stands when its inputs are first changed: it stays on screen (dimmed, with the line that says a plan is on its way) until the new plan lands, as any plan does
+  const [planned, setPlanned] = useState<PlannedJob<M> | null>(() => restored?.planned ?? null)
+  const held = !!restored?.answers
   // Asked once per job. `meta` is not a dependency on purpose: it belongs to the job it was given with and changes only with it.
   useEffect(() => {
+    if (held) return
     if (!job) {
       setPlanned(null)
       return
     }
     return requestCloningPlan(job, (plan) => setPlanned({ plan, job, meta }))
-  }, [job])
+  }, [job, held])
+  if (held) return { plan: restored!.planned.plan, planned: restored!.planned, pending: false }
   if (!job) return { plan: null, planned: null, pending: false }
   return { plan: planned?.plan ?? null, planned, pending: planned?.job !== job }
 }

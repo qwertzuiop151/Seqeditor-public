@@ -183,9 +183,12 @@ export function refreshEnzymeUniverse(s: Store = store, editorName: string = EDI
  * later and issue #68 asked for. Both rules hold at once because the memory is keyed by construct,
  * not by window.
  */
-export function seedFilterForEditor(editorName: string, s: Store = store, constructKey?: string): void {
+export function seedFilterForEditor(editorName: string, s: Store = store, constructKey?: string, enzymes?: readonly string[]): void {
   const remembered = constructKey ? loadConstructSelection(constructKey) : null
-  const entries = remembered && remembered.length ? remembered : [{ ...NONE_ENTRY }]
+  // `enzymes`: a document a module made (the product of a cloning plan) opens with the enzymes that module used ticked, so that its cut sites are shown at once (30.11.2026). They win over a
+  // remembered selection (a name seen before is no reason for the product of another plan to open without them) and are no user change: they are recorded below like any other seed.
+  const named = [...new Set((enzymes ?? []).map((n) => n.trim()).filter(Boolean))]
+  const entries: FilterEntry[] = named.length ? named.map((name) => ({ value: enzymeFilterValue(name), label: name })) : remembered && remembered.length ? remembered : [{ ...NONE_ENTRY }]
   // The editor is put on the watch list only AFTER the seed is in the store and recorded. The watcher runs synchronously inside the
   // dispatch; registered before it, the editor had no recorded state yet, so the seed itself was taken for a user change and stored:
   // an empty entry for every construct that was merely opened, each taking one of the 300 remembered slots and pushing real selections

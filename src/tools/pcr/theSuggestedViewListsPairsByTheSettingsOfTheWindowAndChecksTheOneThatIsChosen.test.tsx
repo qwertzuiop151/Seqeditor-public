@@ -9,6 +9,7 @@ import type { ReactElement } from 'react'
 import RegionPairsPanel from './RegionPrimersView'
 import type { RegionPair } from './primersForRegion'
 import { dnaFromLowBits, rc } from '../cloning/cloningTestSequences'
+import { listOf, oligoTablesApi } from '../../io/oligoTablesApiForTests'
 import { dom, everyNode, pageText, click, type ShimNode } from '../../workspace/headlessDomNodesForComponentTests'
 
 // the Sequence View of a pair, as far as this file reads it: which two primers it draws and how far the product reaches beyond the region on each side
@@ -83,6 +84,8 @@ const view = (over: Partial<Parameters<typeof RegionPairsPanel>[0]> = {}) => (
     mode="full"
     maxProduct={100000}
     onOpenInManual={() => undefined}
+    tables={oligoTablesApi([listOf('lab.xlsx', 9)])}
+    onDesign={() => undefined}
     {...over}
   />
 )

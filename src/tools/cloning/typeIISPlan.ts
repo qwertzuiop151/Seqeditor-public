@@ -46,6 +46,9 @@ export interface TypeIISOptions {
   timeBudgetMs?: number
 }
 
+/** Whether part `i` is made from annealed oligos (an annealed duplex is a molecule without primers: typeIISDesign.designTube). */
+const madeOf = (prepared: PreparedParts, i: number): 'annealed' | undefined => (prepared.parts[i].madeBy === 'annealed' ? 'annealed' : undefined)
+
 /** The reaction that joins the parts of one arc (a chain with plain, existing or tailed outer primers), with the first enzyme that works. */
 export function designChainTube(
   prepared: PreparedParts,
@@ -96,6 +99,13 @@ function designGrouping(prepared: PreparedParts, arcs: number[][], analyses: Enz
   const finalTemplates: Tpl[] = []
   const templates = partTemplates(prepared)
   let tubeNo = 0
+  // An annealed duplex has no primers, so it can stand only where two neighbours present their ends to it: an arc of its own (the final reaction joins it), never inside a chain of several parts
+  // (whose outer ends are PCR primers) and never at its end.
+  const inChain = arcs.find((arc) => arc.length > 1 && arc.some((i) => prepared.parts[i].madeBy === 'annealed'))
+  if (inChain) {
+    reasons.push(`${inChain.map((i) => spans[i].name).join(' + ')}: an annealed duplex stands in an arc of its own, not inside a chain of parts joined in an earlier reaction`)
+    return null
+  }
   for (const [ai, arc] of arcs.entries()) {
     finalMolecules.push(arcMolecule(spans, arc, ai + 1))
     if (arc.length === 1) {
@@ -120,7 +130,7 @@ function designGrouping(prepared: PreparedParts, arcs: number[][], analyses: Enz
   const pins = arcs.map((arc) => overhangs?.[arc[arc.length - 1]])
   for (const a of analyses) {
     if (!a.report.cleanEverywhere) continue
-    const res = designTube({ target, molecules: finalMolecules, templates: finalTemplates, closed: true, geo: a.geo, rules, pins })
+    const res = designTube({ target, molecules: finalMolecules, templates: finalTemplates, closed: true, geo: a.geo, rules, pins, made: arcs.map((arc) => (arc.length === 1 ? madeOf(prepared, arc[0]) : undefined)) })
     if (res.ok) {
       tubes.push({ kind: 'typeIIS', stage: 2, label: `Tube ${TUBE_LABELS[tubeNo]}`, geo: a.geo, closed: true, design: res.design, outputId: null })
       return tubes
@@ -174,7 +184,7 @@ function planOnePot(prepared: PreparedParts, analyses: EnzymeAnalysis[], rules: 
     tried++
     const geos = assign.map((e) => analyses[e].geo)
     const label = geos.map((g) => g.name).join(' ')
-    const res = designTube({ target: prepared.target, molecules, templates, closed: true, geo: geos[0], geos, tubeSites, cache, rules, pins })
+    const res = designTube({ target: prepared.target, molecules, templates, closed: true, geo: geos[0], geos, tubeSites, cache, rules, pins, made: prepared.parts.map((_, i) => madeOf(prepared, i)) })
     if (!res.ok) {
       reasons.push(`${label}: ${res.reason}${res.details.length ? ` (${res.details.join('; ')})` : ''}`)
       continue
@@ -280,7 +290,7 @@ export function planTypeIIS(input: CloningPart[], options: TypeIISOptions = {}):
       if (!a.report.cleanEverywhere) continue
       const molecules: Molecule[] = prepared.spans.map(moleculeOfSpan)
       const pins = prepared.parts.map((_, i) => options.overhangs?.[i])
-      const res = designTube({ target: prepared.target, molecules, templates: prepared.parts.map((_, i) => partTpl(prepared, i)), closed: true, geo: a.geo, rules, pins })
+      const res = designTube({ target: prepared.target, molecules, templates: prepared.parts.map((_, i) => partTpl(prepared, i)), closed: true, geo: a.geo, rules, pins, made: prepared.parts.map((_, i) => madeOf(prepared, i)) })
       if (res.ok) {
         const plan = buildPlanFromTubes(prepared, [{ kind: 'typeIIS', stage: 1, label: 'Tube A', geo: a.geo, closed: true, design: res.design, outputId: null }], reports, [...unusable])
         if (stages === 'single' || isClean(plan)) return plan

@@ -285,10 +285,12 @@ function readGroupStyle(isRef: boolean): React.CSSProperties {
  * own title, column count and colour legend gave way to them (two bars that only ate
  * space). Without it the panel keeps its original header (the dev spike page).
  */
-export default function AlignmentPanel({ headerLeft, onBasesSelected }: {
+export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNextStep = true }: {
   headerLeft?: React.ReactNode
   /** The selected bases as a module receives them (BLAST from the top bar), or null when nothing is selected. */
   onBasesSelected?: (sel: AlignBasesSelection | null) => void
+  /** The host's word on whether exporting is the module's one next step; false while the result is out of date. */
+  exportIsNextStep?: boolean
 } = {}) {
   const {
     alignments, activeAlignmentId, sequences,
@@ -1145,15 +1147,18 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected }: {
           )
         })()}
         {sel && (
-          <button type="button" className="bp3-button bp3-intent-primary bp3-small" onClick={blastSelection}
+          // R61 (UI prototype 28.11.2026): with a selection, Copy is the one blue next step; BLAST is the other way out, normal look.
+          <button type="button" className="bp3-button bp3-small" onClick={blastSelection}
             title="BLAST the selected bases at NCBI (opens in the browser); several rows are sent as one query per row">
             BLAST
           </button>
         )}
 
-        <button onClick={() => exportFasta(activeAlignment)}
-          className="text-[11px] text-slate-500 hover:text-slate-300 transition-colors px-2 py-1 rounded hover:bg-slate-800"
-          title="Export active alignment as FASTA">FASTA</button>
+        {/* N5 / R61 (UI prototype 28.11.2026): the one export carries the result out of the window, so it is a button (#50, #54), and
+            blue as the next step of the module while nothing is selected; with a selection, Copy is that step. It was 11 px grey text. */}
+        <button type="button" onClick={() => exportFasta(activeAlignment)}
+          className={sel || !exportIsNextStep ? 'bp3-button bp3-small bp3-icon-export' : 'bp3-button bp3-intent-primary bp3-small bp3-icon-export'}
+          title="Export the active alignment as FASTA">Export FASTA</button>
         {/* No Save here (2026-09-27): an alignment window is saved like any document, with
             Save / Save As in the top bar — see align/alignSession.ts. */}
 

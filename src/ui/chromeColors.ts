@@ -27,3 +27,13 @@ export const CHROME_TEXT = '#e8ecf2'
 export const CHROME_MUTED = '#9fb2c8'
 /** Hairline separators. Alpha on purpose: it works over both backgrounds. */
 export const CHROME_BORDER = 'rgba(255,255,255,0.08)'
+
+/**
+ * GOLD = the user's own data comes IN here (UI prototype G1, 28.11.2026, the user's prototype item, not yet a rule): add a folder, reads,
+ * an oligo table, a file. One look, drawn by `DataLinkButton` (src/ui/DataLinkButton.tsx) through the class `app-data-link`; the CSS in
+ * src/index.css carries the same values (guarded by src/buttonLook.test.ts). Blue (#61, the one next required step) always wins over gold.
+ */
+export const DATA_LINK_GOLD = '#c9952c'
+export const DATA_LINK_GOLD_HOVER = '#d6a440'
+export const DATA_LINK_GOLD_ACTIVE = '#a87a1f'
+export const DATA_LINK_TEXT = '#1f1606'

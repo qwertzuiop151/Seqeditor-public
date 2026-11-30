@@ -42,13 +42,14 @@ import { beginPickPrimer, cancelPickPrimer, usePickingPrimer } from '../map/prim
 import type { ExportableSequence } from '../io/exportSequence'
 // Designer (FB-18)
 import DesignEditor, { type UndoApi, type SaveApi } from '../designer/DesignEditor'
-import { createEmptyDesign } from '../designer/designModel'
+import { UNTITLED_DESIGN } from '../designer/designModel'
+import { createNewDesign } from '../designer/rememberedAnnotateBlocks'
+import { blockPartSignature } from '../designer/blockPart'
 import {
   readDesignFile,
   saveDesignWindow,
-  exportDesignGenbank,
-  designToGenbankSkeleton,
-  filenameForDesign,
+  exportDesignGenbankAs,
+  exportUnavailableReason,
   SEQDESIGN_EXT,
 } from '../designer/designFile'
 import type { Design } from '../designer/designTypes'
@@ -63,6 +64,7 @@ import { QuickOpenProvider } from './QuickOpen'
 import { focusQuickOpen } from './quickOpenFocus'
 import { buildBarItems, runItem, type BarItem, type BarItemCtx } from './barItems'
 import { useConfirm } from './confirmService'
+import { saveShortcutFor } from './saveShortcut'
 import { slicelessDirtyMerged, useDirtyDocs } from './useDirtyDocs'
 import { describeChanges, sequenceSnapshot, type DocSnapshot } from './describeChanges'
 import { openOrDiscard, settledSave, writeOrReason } from './openAndSaveOutcomes'
@@ -75,15 +77,21 @@ import DocWindow from './DocWindow'
 import DocPane from './DocPane'
 import ErrorBoundary from './ErrorBoundary'
 import { isRemovedHotkey } from '../editor/removedHotkeys'
-import { OPEN_HELP_EVENT, OPEN_TOOLS_MENU_EVENT, PCR_PRIMERS_FOR_REGION_EVENT, PCR_WITH_PRIMER_EVENT } from './topBarEvents'
+import { OPEN_HELP_EVENT, OPEN_TOOLS_MENU_EVENT, PCR_PRIMERS_FOR_REGION_EVENT, PCR_WITH_PRIMER_EVENT, RUN_TOOL_ON_RANGE_EVENT } from './topBarEvents'
+import { OPEN_ENZYMES_EVENT } from '../enzymes/enzymeEvents'
+import { constructForModules } from './constructForModules'
 import { OPEN_CUSTOM_CLONING_EVENT } from '../tools/cloning/assemblyParts'
 import FitToContent from './FitToContent'
 // Modular tools (Digest, Codon, …) — the Workspace only knows the registry, never a single tool.
 import type { ToolContext, ToolDef, ToolResultApi } from '../tools/toolTypes'
 import { UNDOABLE_EDIT } from '../editor/undoableEdit'
 import { identityOfPath, openIdentityOf, sourcePathOf } from '../io/openIdentity'
-import { parseAlignSession, serializeAlignSession, alignSessionSnapshot, ALIGN_SESSION_EXT } from '../align/alignSession'
-import { alignSessionOf, onAlignSessionRegistered } from '../align/alignSessionRegistry'
+import { parseAlignSession, ALIGN_SESSION_EXT } from '../align/alignSession'
+import { onAlignSessionRegistered } from '../align/alignSessionRegistry'
+import { isToolDocumentKind, onToolDocumentRegistered, subscribeToolDocumentChanges, toolDocumentFileOfKind, toolDocumentFileOfName, toolDocumentOf } from './toolDocuments'
+import { getAnnotateParts, getAssemblyName, getAssemblyParts, restoreAssemblyParts } from '../tools/cloning/assemblyParts'
+import { parseCloningDocument, partSignature } from '../tools/cloning/cloningDocument'
+import { parseGoldenGateDocument } from '../tools/goldengate/goldenGateDocument'
 import { alignSelectionOf, subscribeAlignSelection } from '../align/alignSelectionRegistry'
 import { blastQueryAtNcbi, blastSelectionAtNcbi } from '../io/blastAtNcbi'
 import { newReadId } from '../align/loadReads'
@@ -117,10 +125,12 @@ function ChangeList({ lines }: { lines: string[] }) {
   )
 }
 
-// Snapshot for a design doc — title + boxes (view/selection state excluded).
+// Snapshot for a design doc — title + boxes (view/selection state excluded). A block's sequence stands as its short signature (blockPartSignature): this is
+// compared every 1.5 s, and a block can hold the whole construct its sequence was cut out of (issue #219).
 function designSnapshot(design: Design | undefined): DocSnapshot {
   if (!design) return null
-  return { kind: 'design', title: design.title, boxes: design.boxes as { id?: string; label?: string }[] }
+  const boxes = design.boxes.map((b) => (b.part ? { ...b, part: blockPartSignature(b.part) } : b))
+  return { kind: 'design', title: design.title, boxes: boxes as { id?: string; label?: string }[], ...(design.annotateBlocks === false ? { annotateBlocks: false as const } : {}) }
 }
 
 // The window fields (geometry, z, minimized/maximized, preMaxMinimized) come from
@@ -180,10 +190,12 @@ export default function Workspace() {
   // Top bar: reserve its tallest layout so switching focus never shifts the canvas below it.
   // Latest design per design-doc id (design windows have no OVE store).
   const designs = useRef<Record<string, Design>>({})
+  // Design windows just created and not yet named: their editor starts with the title in rename mode, once.
+  const designsToName = useRef<Set<string>>(new Set())
   // Payload per TOOL-result window id (digest/codon/… — read-only, no OVE store, no design).
   const toolPayloads = useRef<Record<string, unknown>>({})
-  /** Where an alignment window was opened from / last saved (.seqaln), for a one-click Save. */
-  const alignSaveTarget = useRef<Record<string, string>>({})
+  /** Where a window that is a document of its own (an alignment, Custom cloning, Golden Gate: workspace/toolDocuments.ts) was opened from / last saved, for a one-click Save. */
+  const toolDocSaveTarget = useRef<Record<string, string>>({})
   // FB-21: undo/redo handles published by each DESIGN window (keyed by doc id). The
   // global top-bar buttons drive the FOCUSED window's history through this.
   const designUndoApi = useRef<Record<string, UndoApi>>({})
@@ -208,9 +220,9 @@ export default function Workspace() {
   // the only thing `useDirtyDocs` must not know, so it is what gets passed in.
   const snapshotFor = useCallback((id: string) => {
     if (designs.current[id]) return designSnapshot(designs.current[id])
-    // An alignment window (savable since 2026-09-27) signs by its session: reads, ticks, result.
-    const al = alignSessionOf(toolPayloads.current[id])
-    if (al) return alignSessionSnapshot(al)
+    // A window that is a document of its own signs by what it holds: an alignment (savable since 2026-09-27) by its reads, ticks and result; Custom cloning and Golden Gate (2026-11-29) by their parts and choices
+    const doc = toolDocumentOf(toolPayloads.current[id])
+    if (doc) return doc.snapshot()
     return contentSnapshot(liveSeq(id))
   }, [])
   const docsRef = useRef(docs)
@@ -231,14 +243,21 @@ export default function Workspace() {
     bumpDirty()
   }, [markCleanRaw])
   const [dirtyIds, setDirtyIds] = useState<ReadonlySet<string>>(() => new Set())
-  // An alignment window's content exists once its view has registered (a reopened .seqaln has its
-  // reads, a new window is empty) — that is its clean baseline for the close guard.
+  // The content of a window that is a document of its own exists once its view has registered (a reopened .seqaln has its reads, a reopened .seqcloning its parts and plan, a new window is empty) —
+  // that is its clean baseline for the close guard. A window also says when what it holds changed, so Save (greyed out with its reason while the window holds nothing) and the dot are not a poll behind.
   useEffect(() => {
-    onAlignSessionRegistered((payload) => {
+    const baseline = (payload: object) => {
       const id = Object.keys(toolPayloads.current).find((k) => toolPayloads.current[k] === payload)
       if (id) markClean(id)
-    })
-    return () => onAlignSessionRegistered(null)
+    }
+    onAlignSessionRegistered(baseline)
+    onToolDocumentRegistered(baseline)
+    const stop = subscribeToolDocumentChanges(bumpDirty)
+    return () => {
+      onAlignSessionRegistered(null)
+      onToolDocumentRegistered(null)
+      stop()
+    }
   }, [markClean])
 
   // A new window's own settings, put in place BEFORE its sequence arrives: sequence-mode, no translations, its char width, and this
@@ -248,7 +267,7 @@ export default function Workspace() {
   // pass ran with OVE's own defaults: an empty enzyme filter, which OVE reads as "every enzyme" (all 353 scanned over the construct), and
   // the CDS translations on (amino acids for every CDS). On a 2.3 Mbp genome with 1070 CDS that was 11 s of the window not responding,
   // for cut sites and translations the window then hid.
-  const prepareWindow = (id: string, title: string) => {
+  const prepareWindow = (id: string, title: string, enzymes?: readonly string[]) => {
     showSequenceMapFirst(id)
     resetTranslationsToDefault(id)
     // issue #21 follow-up: force THIS window's OVE row view to the effective char width so the
@@ -257,7 +276,7 @@ export default function Workspace() {
     // to showing the default 13 — a UI/render mismatch. Setting it per doc aligns all three
     // (OVE cell width, the slice the control reads, and the glyph-scaling CSS var).
     setCharWidth(effectiveCharWidth(), id)
-    seedFilterForEditor(id, store, constructKey(docSourcePath.current[id], title))
+    seedFilterForEditor(id, store, constructKey(docSourcePath.current[id], title), enzymes)
   }
 
   // A newly loaded construct: hide the synthetic source, take over a .sbd's bytes, record the clean baseline.
@@ -286,17 +305,18 @@ export default function Workspace() {
 
   // Next floating geometry / z for a new window (n = current window count).
 
-  const openInNewWindow = (file: File, opts?: { select?: { start: number; end: number }; sourceKey?: string; neverSaved?: boolean }) => {
+  const openInNewWindow = (file: File, opts?: { select?: { start: number; end: number }; sourceKey?: string; neverSaved?: boolean; path?: string; enzymes?: readonly string[] }) => {
     const id = nextDocId()
     // issue #33: if this GenBank file was opened from a real path (Electron drag-drop / file dialog
     // expose File.path), remember it so the first plain Save writes back in place — one click, no
     // picker. Only for .gb/.gbk (we won't silently rewrite a .sbd or other source as GenBank).
-    const srcPath = sourcePathOf(file)
+    // `path`: the file was just WRITTEN there by the app (a Designer export), and the File made from its text carries no path.
+    const srcPath = opts?.path ?? sourcePathOf(file)
     if (srcPath) docSourcePath.current[id] = srcPath
     if (srcPath && isGenbankPath(srcPath)) seqSaveTarget.current[id] = { nativePath: srcPath }
     // OVE boots editors read-only; make this document editable (like main.tsx does for 'main').
     updateEditor(store, id, { readOnly: false })
-    prepareWindow(id, file.name)
+    prepareWindow(id, file.name, opts?.enzymes)
     const newZ = nextZ()
     setDocs((ds) => [
       ...ds,
@@ -308,7 +328,7 @@ export default function Workspace() {
         ...initialDocWindowState(ds.length),
       },
     ])
-    docOpenKey.current[id] = openIdentityOf(file, opts?.sourceKey)
+    docOpenKey.current[id] = opts?.path ? identityOfPath(opts.path) : openIdentityOf(file, opts?.sourceKey)
     // A file the parser rejects (damaged, above the size limit) is reported by openFile with a toast and nothing else. The window made for
     // it above is then taken back, with its open key, source path and save target: left standing it was an empty, editable window that
     // counted as "this file is open", and Ctrl+S in it wrote the typed bases over the unread GenBank file (whole-app review 22.11.2026).
@@ -362,6 +382,16 @@ export default function Workspace() {
       } else void openAlignmentFile(file, key)
       return
     }
+    // A saved Custom cloning or Golden Gate window opens as the window it was saved from; one window per file, as for an alignment.
+    const savedWindow = toolDocumentFileOfName(file.name)
+    if (savedWindow) {
+      const open = Object.keys(docOpenKey.current).find((id) => docOpenKey.current[id] === key)
+      if (open) {
+        focus(open)
+        window.toastr?.info(`${file.name} is already open.`, 'Already open')
+      } else void openSavedWindowFile(file, key, savedWindow.kind)
+      return
+    }
     // A FASTQ file is READS, not a construct: it opens as the reads window (reads/FastqReadsView.tsx),
     // where a read is chosen and can be opened as a sequence of its own. One window per file, as above.
     if (isFastqFileName(file.name)) {
@@ -390,10 +420,12 @@ export default function Workspace() {
     openInNewWindow(file, opts)
   }
 
-  // Open a design window seeded with `design` (a fresh one, or a loaded .seqdesign).
-  const openDesignWindow = (design: Design, title: string) => {
+  // Open a design window seeded with `design` (a fresh one, or a loaded .seqdesign). A fresh one starts with its title in rename
+  // mode; the editor asks once, on mount, by taking its id out of `designsToName`.
+  const openDesignWindow = (design: Design, title: string, isNew = false) => {
     const id = nextDocId()
     designs.current[id] = design
+    if (isNew) designsToName.current.add(id)
     markClean(id)
     const newZ = nextZ()
     setDocs((ds) => [
@@ -408,7 +440,7 @@ export default function Workspace() {
     ])
   }
 
-  const newDesign = () => openDesignWindow(createEmptyDesign(), 'Untitled design')
+  const newDesign = () => openDesignWindow(createNewDesign(), UNTITLED_DESIGN, true)
 
   /**
    * issue #63 — a new EMPTY sequence window (Ctrl+N or the toolbar button). This is the one sequence
@@ -467,6 +499,10 @@ export default function Workspace() {
   // Assigned further down, right after doRedo is declared — the listener below is registered once
   // and always calls the current closure (the same idiom hasUnsavedRef / newSequenceRef use).
   const doRedoRef = useRef<() => void>(() => {})
+  //  Ctrl+S / Ctrl+Shift+S  save in a window whose keys OVE does not own (a design window): the
+  //                same doSave / doSaveAs as the top bar (workspace/saveShortcut.ts). Answered while a
+  //                field has focus too, as everywhere: a text field has no use for Ctrl+S.
+  const saveKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F1') {
@@ -475,6 +511,11 @@ export default function Workspace() {
         return
       }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      if (saveKeyRef.current(e)) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
       const k = e.key.toLowerCase()
       if (e.shiftKey && k === 'p') {
         // Fires even while a field has focus: it is how the module search is REACHED, and the
@@ -539,7 +580,7 @@ export default function Workspace() {
   // Chaining API handed to tool result views: open a result as a new window, or apply it back to
   // the source editor (a length-neutral base substitution → features/coords stay valid).
   const toolResultApi: ToolResultApi = {
-    openFile: (filename, content) => openInNewWindow(new File([content], filename), { neverSaved: true }),
+    openFile: (filename, content, options) => openInNewWindow(new File([content], filename), { neverSaved: true, enzymes: options?.enzymes }),
     // issue #46: open a File as-is (binary-safe, so .sbd hits from the library search open correctly),
     // optionally landing ON the hit (selected + scrolled to) rather than at base 1.
     openExistingFile: (file, opts) => openFileAtRange(file, opts),
@@ -680,7 +721,8 @@ export default function Workspace() {
       seed: opts?.seed,
     }
     const res = await tool.run(ctx)
-    if (res) openToolWindow(tool.resultKind, res.payload, res.title)
+    // N1: remember which construct the module window was started on, so the bar's modules act on it while that window is in front.
+    if (res) toolStartedOn.current[openToolWindow(tool.resultKind, res.payload, res.title)] = id
   }
   // A primer's context menu → the PCR module with that primer in the reaction (PCR_WITH_PRIMER_EVENT). The listener
   // reads runTool through a ref: it is subscribed once, and runTool closes over this render's state.
@@ -707,15 +749,36 @@ export default function Workspace() {
     return () => window.removeEventListener(PCR_PRIMERS_FOR_REGION_EVENT, onRegion)
   }, [])
 
-  // "Add to assembly" opens the custom assembly window when there is none; with one open, a part only joins the list (a window raised on every
-  // "Add to assembly" would cover the map the next part is taken from). Reads the windows through `docsRef` for the same reason as above.
+  // The right-click menus of a selection, a feature and a part -> Codon optimization / Silent mutations on that range (RUN_TOOL_ON_RANGE_EVENT, UI prototype P10). The pane has selected the range, so the tool reads it as
+  // the top bar's button does.
+  useEffect(() => {
+    const onRunTool = (e: Event) => {
+      const d = (e as CustomEvent<{ editorName: string; toolId: string; seed?: unknown }>).detail
+      const tool = d && TOOL_REGISTRY.find((t) => t.id === d.toolId)
+      if (tool) void runToolRef.current(tool, { id: d.editorName, seed: d.seed })
+    }
+    window.addEventListener(RUN_TOOL_ON_RANGE_EVENT, onRunTool)
+    return () => window.removeEventListener(RUN_TOOL_ON_RANGE_EVENT, onRunTool)
+  }, [])
+
+  // "Add to Custom cloning" shows the custom assembly window on EVERY add: it is opened when there is none, and an open one is raised (the tool is a singleton, runTool raises and un-minimizes it). UI prototype
+  // P4b: a part added from a second construct left the window behind its pill, and the first-time user could not see what the add had done. Before, an open window was NOT raised (it would
+  // cover the map the next part is taken from); that is the price, and the commit can be dropped for a user who adds many parts from one map. The tool is run through `runToolRef`, which sees the windows of the latest render.
   useEffect(() => {
     const onOpenCloning = () => {
       const tool = TOOL_REGISTRY.find((t) => t.id === 'custom-cloning')
-      if (tool && !docsRef.current.some((d) => d.kind === tool.resultKind)) void runToolRef.current(tool)
+      if (tool) void runToolRef.current(tool)
     }
     window.addEventListener(OPEN_CUSTOM_CLONING_EVENT, onOpenCloning)
     return () => window.removeEventListener(OPEN_CUSTOM_CLONING_EVENT, onOpenCloning)
+  }, [])
+
+  // UI prototype F2: a sequence window's "Choose enzymes…" opens the one Enzymes dialog, which acts on the focused window
+  // (the click into the window focused it on mousedown, before this click arrived).
+  useEffect(() => {
+    const onOpenEnzymes = () => setEnzymesOpen(true)
+    window.addEventListener(OPEN_ENZYMES_EVENT, onOpenEnzymes)
+    return () => window.removeEventListener(OPEN_ENZYMES_EVENT, onOpenEnzymes)
   }, [])
 
   // A saved alignment (.seqaln, 2026-09-27) reopens as the alignment window it was — reference,
@@ -729,7 +792,80 @@ export default function Workspace() {
       const id = openToolWindow('align-reads', payload, title)
       docOpenKey.current[id] = key
       const src = sourcePathOf(file)
-      if (src) alignSaveTarget.current[id] = src
+      if (src) toolDocSaveTarget.current[id] = src
+    } catch (err) {
+      window.toastr?.error(fileErrorText(err, 'read'), 'Open failed')
+    }
+  }
+
+  /**
+   * A saved Custom cloning window (.seqcloning) or Golden Gate window (.seqgoldengate) opens as the window it was saved from, in the state it was saved in (tools/cloning/cloningDocument.ts,
+   * tools/goldengate/goldenGateDocument.ts): both are single windows, so an open one is REPLACED, after a question where something would be lost: the list of parts of Custom cloning that
+   * the file replaces (the list outlives its window), a window with unsaved changes. Nothing is written into the oligo tables, the folders or the settings of this PC: the file holds what it needs.
+   */
+  const openSavedWindowFile = async (file: File, key: string, kind: string) => {
+    try {
+      const text = await file.text()
+      const base = file.name.replace(/\.[^.]+$/, '')
+      const existing = docsRef.current.find((d) => d.kind === kind)
+      const unsaved = !!existing && isDirty(existing.id)
+      let ok = true
+      if (kind === 'custom-cloning') {
+        const doc = parseCloningDocument(text)
+        // the list is not asked about where it is the file's own (a file opened again after its window was closed on the same PC): nothing would be lost
+        const listed = getAssemblyParts()
+        const sameList =
+          listed.length === doc.parts.length &&
+          listed.every((p, i) => p.id === doc.parts[i].id && partSignature(p) === partSignature(doc.parts[i])) &&
+          getAssemblyName() === doc.list.name &&
+          getAnnotateParts() === doc.list.annotateParts
+        if ((listed.length > 0 && !sameList) || unsaved) {
+          ok = await confirm({
+            title: 'Replace parts',
+            // where the list holds parts the sentence counts them; a window that holds none but has unsaved changes says that only
+            message:
+              listed.length > 0 ? (
+                <>
+                  Custom cloning holds {listed.length} part{listed.length === 1 ? '' : 's'}
+                  {unsaved ? ' and has unsaved changes' : ''}. Replace {listed.length === 1 ? 'it' : 'them'} with the {doc.parts.length} part{doc.parts.length === 1 ? '' : 's'} of <strong>{base}</strong>?
+                </>
+              ) : (
+                <>
+                  Custom cloning has unsaved changes. Replace it with the {doc.parts.length} part{doc.parts.length === 1 ? '' : 's'} of <strong>{base}</strong>?
+                </>
+              ),
+            confirmLabel: 'Replace',
+            danger: true,
+          })
+        }
+        if (!ok) return
+        if (existing) forceClose(existing.id)
+        restoreAssemblyParts(doc.parts, doc.list)
+        const id = openToolWindow(kind, { document: doc }, base)
+        docOpenKey.current[id] = key
+        const src = sourcePathOf(file)
+        if (src) toolDocSaveTarget.current[id] = src
+        return
+      }
+      const doc = parseGoldenGateDocument(text)
+      if (unsaved) {
+        ok = await confirm({
+          title: 'Replace window',
+          message: (
+            <>
+              <strong>{existing!.title}</strong> has unsaved changes. Replace it with <strong>{base}</strong>?
+            </>
+          ),
+          confirmLabel: 'Replace',
+          danger: true,
+        })
+      }
+      if (!ok) return
+      if (existing) forceClose(existing.id)
+      const id = openToolWindow(kind, { document: doc }, base)
+      docOpenKey.current[id] = key
+      const src = sourcePathOf(file)
+      if (src) toolDocSaveTarget.current[id] = src
     } catch (err) {
       window.toastr?.error(fileErrorText(err, 'read'), 'Open failed')
     }
@@ -744,7 +880,7 @@ export default function Workspace() {
       // adopt the filename (minus extension). Setting design.title too keeps DesignEditor's
       // onChange from overwriting the window title back to the default on mount.
       const base = file.name.replace(new RegExp(`\\${SEQDESIGN_EXT}$`, 'i'), '').trim()
-      if (base && (!design.title || design.title === 'Untitled design')) design.title = base
+      if (base && (!design.title || design.title === UNTITLED_DESIGN)) design.title = base
       openDesignWindow(design, design.title || base || file.name)
     } catch (err) {
       window.toastr?.error(fileErrorText(err, 'read'), 'Open failed')
@@ -779,6 +915,9 @@ export default function Workspace() {
   // A module chosen on the start screen while nothing is open: it waits for the next construct and
   // starts on it. Fired from an effect, not from the load callback, so `runTool` and the gates read
   // the window that is focused AFTER the open, not the closure from before it.
+  // UI prototype N1: which construct each module window was started on, and the construct window that was in front last.
+  const toolStartedOn = useRef<Record<string, string>>({})
+  const lastConstructRef = useRef<string | null>(null)
   const [queuedItem, setQueuedItem] = useState<BarItem | null>(null)
   const [queuedFire, setQueuedFire] = useState(0)
   const queuedRef = useRef<BarItem | null>(null)
@@ -809,7 +948,7 @@ export default function Workspace() {
   // route also hands over the file's PATH, so a plain Save writes back with no prompt and the
   // window is recognised as holding that file (issues #33 / #99).
   const openPicker = () => {
-    void pickFilesNatively({ purpose: 'open-construct', title: 'Open construct', extensions: SUPPORTED_EXTS_BARE, filterName: 'Sequence files' })
+    void pickFilesNatively({ purpose: 'open-construct', title: 'Open file', extensions: SUPPORTED_EXTS_BARE, filterName: 'Sequence, design, alignment and assembly files' })
       .then((files) => {
         if (files === null) return pickViaInput(fileInput.current, 'open-construct') // web build: no native dialog
         files.forEach(openAnyFile)
@@ -911,7 +1050,8 @@ export default function Workspace() {
     }, 300)
     return () => window.clearTimeout(t)
   }, [seqEditSignal, dirtyTick, docIdsKey, isDirty])
-  const hasSliceless = docs.some((d) => d.kind === 'design' || d.kind === 'align-reads')
+  const isSliceless = (kind: string) => kind === 'design' || isToolDocumentKind(kind)
+  const hasSliceless = docs.some((d) => isSliceless(d.kind))
   // The slow poll compares ONLY the windows without an OVE slice, and changes state only when one of them changes its answer. It used to
   // bump `dirtyTick`: the whole Workspace and every editor re-rendered every 1.5 s, and the tick, being the sequence memo's key,
   // re-serialised every construct window as well (whole-app review, workspace-windows-06).
@@ -919,7 +1059,7 @@ export default function Workspace() {
     if (!hasSliceless) return
     const t = window.setInterval(() => {
       const answers = docsRef.current
-        .filter((d) => d.kind === 'design' || d.kind === 'align-reads')
+        .filter((d) => isSliceless(d.kind))
         .map((d) => [d.id, isDirty(d.id)] as const)
       setDirtyIds((prev) => slicelessDirtyMerged(prev, answers))
     }, 1500)
@@ -928,6 +1068,10 @@ export default function Workspace() {
 
   const focusedDoc = docs.find((d) => d.id === focusedId) ?? null
   const focusedKind: DocKind | null = focusedDoc?.kind ?? null
+  // N1: the construct window that was in front last (read at render by constructForModules; a window that closed is skipped there).
+  useEffect(() => {
+    if (focusedKind === 'sequence' && focusedId) lastConstructRef.current = focusedId
+  }, [focusedId, focusedKind])
 
   // Whether a module that acts on a RANGE can run at all (issue #128). SUBSCRIBED, not read during
   // render: the history signature above changes when undo/redo availability does — which is why
@@ -1082,40 +1226,40 @@ export default function Workspace() {
     return true
   }
 
-  // An alignment window saves its session as `.seqaln` (align/alignSession.ts). Plain Save writes
-  // to the file it came from or was last saved as; otherwise, and on Save As, the dialog asks.
-  const saveAlignmentDoc = async (id: string, title: string, as: boolean): Promise<boolean> => {
-    const session = alignSessionOf(toolPayloads.current[id])
-    if (!session) return false
-    if (!session.reads.length) {
-      window.toastr?.warning('The alignment contains no reads.', 'Nothing to save')
+  // A window that is a document of its own saves its text as the file of its kind (workspace/toolDocuments.ts): an alignment as `.seqaln`, Custom cloning as `.seqcloning`, Golden Gate as
+  // `.seqgoldengate`. Plain Save writes to the file it came from or was last saved as; otherwise, and on Save As, the dialog asks.
+  const saveToolDocument = async (id: string, title: string, kind: string, as: boolean): Promise<boolean> => {
+    const file = toolDocumentFileOfKind(kind)
+    const doc = toolDocumentOf(toolPayloads.current[id])
+    if (!file || !doc) return false
+    const empty = doc.emptyReason()
+    if (empty) {
+      window.toastr?.warning(empty, 'Nothing to save')
       return false
     }
-    const text = serializeAlignSession(session)
+    // a plan that is still being made is waited for: the file holds the plan of the parts as they are, never of the parts before the last change
+    await doc.settled?.()
+    const text = doc.serialize()
     const nb = nativeSave()
-    const target = alignSaveTarget.current[id]
-    // A new window is titled "Alignment: pDC070.gbk"; offering that as a file name gave
-    // "Alignment: pDC070.gbk.seqaln" (newcomer audit 2026-10-10). The construct leads, no inner
-    // extension, no punctuation. A window reopened from a file already carries its file name.
-    // The prefix is the title alignTool.tsx gives the window: change both together.
-    const fromTitle = /^Alignment: (.+)$/.exec(title)
-    const suggested = `${fromTitle ? `${fromTitle[1].replace(/\.[^.]+$/, '')}_alignment` : title}.${ALIGN_SESSION_EXT}`
+    const target = toolDocSaveTarget.current[id]
+    const suggested = file.suggestedName(title, doc.suggestedBaseName?.() ?? null)
+    const extension = new RegExp(`\\.${file.ext}$`, 'i')
     try {
       if (nb) {
-        const path = !as && target ? target : await nb.saveDialog(suggested, [ALIGN_SESSION_EXT])
+        const path = !as && target ? target : await nb.saveDialog(suggested, [file.ext])
         if (!path) return false
         await nb.writeFile(path, text)
-        alignSaveTarget.current[id] = path
+        toolDocSaveTarget.current[id] = path
         docOpenKey.current[id] = identityOfPath(path)
-        patch(id, { title: (path.split(/[\\/]/).pop() ?? title).replace(new RegExp(`\\.${ALIGN_SESSION_EXT}$`, 'i'), '') })
+        patch(id, { title: (path.split(/[\\/]/).pop() ?? title).replace(extension, '') })
         window.toastr?.success('Saved.', 'Save')
         return true
       }
       const res = await saveTextAs(text, {
         suggestedName: suggested,
-        description: 'SeqEditor alignment',
-        accept: { 'application/json': [`.${ALIGN_SESSION_EXT}`] },
-        ensureExt: (name: string) => (name.toLowerCase().endsWith(`.${ALIGN_SESSION_EXT}`) ? name : `${name}.${ALIGN_SESSION_EXT}`),
+        description: file.description,
+        accept: { 'application/json': [`.${file.ext}`] },
+        ensureExt: (name: string) => (extension.test(name) ? name : `${name}.${file.ext}`),
         askName: prompt,
       })
       return !!res
@@ -1128,7 +1272,7 @@ export default function Workspace() {
   const saveDoc = async (id: string, opts: { as?: boolean; warnEmpty?: boolean } = {}): Promise<boolean> => {
     const doc = docs.find((d) => d.id === id)
     if (!doc) return false
-    if (doc.kind === 'align-reads') return saveAlignmentDoc(id, doc.title, !!opts.as)
+    if (isToolDocumentKind(doc.kind)) return saveToolDocument(id, doc.title, doc.kind, !!opts.as)
     if (doc.kind === 'design') {
       // FB-38: route through the design window's own Save API so Save-As can rename the design
       // (updating the window title immediately). Fall back to the raw savers if the handle
@@ -1262,14 +1406,52 @@ export default function Workspace() {
       if (ok) markClean(id)
     })
   }
+  saveKeyRef.current = (e) => {
+    const which = saveShortcutFor(e, focusedKind)
+    if (!which) return false
+    if (which === 'saveAs') doSaveAs()
+    else doSave()
+    return true
+  }
   // FB-20: export a design as a GenBank N-skeleton AND open it right away in a new
   // sequence window. Called from the design window's own Export button (not the top bar).
   // Keeps "Export" producing a real .gb file, then routes the same bytes through the
   // standard open path so the construct is immediately live in the editor.
-  const exportAndOpenDesign = (design: Design) => {
-    exportDesignGenbank(design) // the file on disk
-    const file = new File([designToGenbankSkeleton(design)], filenameForDesign(design, 'gb'), { type: 'text/plain' })
-    openInNewWindow(file) // ...and open it as a new editor window
+  // B4 (Designer review 29.11.2026): the window is the written FILE's window (one window per file, issue #99). Exporting again to
+  // the same file replaces its window instead of adding a second one with the same name; a window holding unsaved changes is
+  // replaced only after a confirm (#11), otherwise it is raised and kept.
+  const exportAndOpenDesign = async (design: Design) => {
+    if (exportUnavailableReason(design) !== null) return
+    const out = await exportDesignGenbankAs(design, prompt)
+    if (!out) return // cancelled, or the write failed (reported by the save path)
+    const file = new File([out.text], out.name, { type: 'text/plain' })
+    if (out.path) {
+      const key = identityOfPath(out.path)
+      const existing = Object.keys(docOpenKey.current).find((id) => docOpenKey.current[id] === key)
+      if (existing) {
+        if (isDirty(existing)) {
+          const title = docsRef.current.find((d) => d.id === existing)?.title ?? out.name
+          const ok = await confirm({
+            title: 'Replace window',
+            message: (
+              <>
+                <strong>{title}</strong> has unsaved changes. Replace it with the exported file?
+              </>
+            ),
+            confirmLabel: 'Replace',
+            danger: true,
+          })
+          if (!ok) {
+            focus(existing)
+            return
+          }
+        }
+        forceClose(existing)
+      }
+      openInNewWindow(file, { path: out.path })
+      return
+    }
+    openInNewWindow(file) // a download (no native dialog): the app does not know where the file went
   }
 
   // FB-21: a design window (de)registers its undo/redo handle for the global bar.
@@ -1287,7 +1469,7 @@ export default function Workspace() {
     unregisterEditor(id)
     delete designs.current[id]
     delete toolPayloads.current[id]
-    delete alignSaveTarget.current[id]
+    delete toolDocSaveTarget.current[id]
     delete seqSaveTarget.current[id]
     // Erase the file identity too, or the construct could never be opened again after closing its
     // window — the duplicate guard (issue #99) reads this map, not the window list.
@@ -1392,13 +1574,37 @@ export default function Workspace() {
 
   // The bar's registry and context, built HERE because two consumers read them: the top bar (and
   // its Tools menu and help) and the start screen's module list. One list, one context.
+  // UI prototype N1: the construct the bar's modules act on, also while a module window is in front (constructForModules.ts).
+  const constructId = constructForModules(focusedId, docs, toolStartedOn.current, lastConstructRef.current)
+  const constructInFront = focusedKind === 'sequence'
+  // Save is greyed out, with the reason, while the window in front holds nothing a file could keep (an assembly without parts): a disabled control says why (the project rules, issue #197)
+  const saveBlockedReason = focusedId && focusedKind && isToolDocumentKind(focusedKind) ? (toolDocumentOf(toolPayloads.current[focusedId])?.emptyReason() ?? null) : null
   const barCtx: BarItemCtx = {
     focusedId,
     focusedKind,
     focusedTitle: focusedDoc?.title ?? 'sequence',
-    runTool: (t) => void runTool(t),
-    openEnzymes: () => setEnzymesOpen(true),
-    openAnnotatePrimers: () => setAnnotateOpen(true),
+    constructId,
+    // A dialog or popup of the construct window needs that window in front: raise it first, then act once the focus has landed.
+    withConstruct: (fn) => {
+      if (constructInFront || !constructId) return fn()
+      focus(constructId)
+      window.setTimeout(fn, 0)
+    },
+    // N6: the Tools row "Open a construct" does what the Ctrl paths do: the bar's field, else the file picker.
+    openConstruct: () => {
+      if (!focusQuickOpen()) openPicker()
+    },
+    // A module window opens on top in any case, so the construct is passed by id rather than raised.
+    runTool: (t) => void (constructInFront || !constructId || t.needsDoc === false ? runTool(t) : runTool(t, { id: constructId })),
+    // The Enzymes dialog and Annotate primers act on the FOCUSED construct: raise it in the same update, the dialog renders for it.
+    openEnzymes: () => {
+      if (!constructInFront && constructId) focus(constructId)
+      setEnzymesOpen(true)
+    },
+    openAnnotatePrimers: () => {
+      if (!constructInFront && constructId) focus(constructId)
+      setAnnotateOpen(true)
+    },
     newDesign,
     queueItem: (item) => {
       setQueuedItem(item)
@@ -1432,6 +1638,7 @@ export default function Workspace() {
         openPicker={openPicker}
         doSave={doSave}
         doSaveAs={doSaveAs}
+        saveBlockedReason={saveBlockedReason}
         openAnyFile={openAnyFile}
         openFeedback={() => setFeedbackOpen(true)}
       />
@@ -1530,6 +1737,7 @@ export default function Workspace() {
                   if (design.title !== d.title) patch(d.id, { title: design.title })
                 }}
                 onExportGenbank={exportAndOpenDesign}
+                startsInRename={() => designsToName.current.delete(d.id)}
                 onUndoApi={(api) => registerDesignUndo(d.id, api)}
                 onSaveApi={(api) => {
                   if (api) designSaveApi.current[d.id] = api
@@ -1538,7 +1746,7 @@ export default function Workspace() {
               />
             ) : d.kind === 'sequence' ? (
               <EditorNameContext.Provider value={d.id}>
-                <DocPane focused={focusedId === d.id} minimized={d.minimized} maximized={d.maximized} title={d.title} onSaved={() => markClean(d.id)} onSave={doSave} onSaveAs={doSaveAs} />
+                <DocPane focused={focusedId === d.id} minimized={d.minimized} maximized={d.maximized} title={d.title} onSaved={() => markClean(d.id)} onSave={doSave} onSaveAs={doSaveAs} sourcePath={docSourcePath.current[d.id]} />
               </EditorNameContext.Provider>
             ) : d.kind === FASTQ_READS_KIND ? (
               // The reads of a FASTQ file: a window kind of its own, opened by a file and not by a tool.

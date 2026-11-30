@@ -41,6 +41,27 @@ export function recentRank(recent: string[], key: string): number {
   return i < 0 ? Infinity : i
 }
 
+/**
+ * The items that were opened recently, most recent first, at most `limit` (UI prototype F3: the start screen shows them without a
+ * click). A remembered key whose file is not in the list any more (moved, folder removed) is skipped, never shown as a dead row.
+ */
+export function recentItems<T>(items: readonly T[], recent: readonly string[], keyOf: (item: T) => string, limit: number): T[] {
+  if (recent.length === 0 || limit <= 0) return []
+  const wanted = new Set(recent)
+  const byKey = new Map<string, T>()
+  for (const it of items) {
+    const k = keyOf(it)
+    if (wanted.has(k) && !byKey.has(k)) byKey.set(k, it)
+  }
+  const out: T[] = []
+  for (const k of recent) {
+    const it = byKey.get(k)
+    if (it !== undefined) out.push(it)
+    if (out.length >= limit) break
+  }
+  return out
+}
+
 export function readStoredRecent(): string[] {
   try {
     const raw = localStorage.getItem(RECENT_KEY)

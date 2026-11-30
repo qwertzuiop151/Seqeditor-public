@@ -18,7 +18,9 @@ describe('the Sequence View of a primer pair', () => {
     expect(embedded).toMatch(/fitUncapped \? want : Math\.min\(want, Math\.round\(window\.innerHeight \* 0\.6\)\)/)
     expect(embedded).toMatch(/fitUncapped\?: boolean/)
     // the other embedded views do not ask for it: the limit keeps a long list under the view reachable
-    for (const f of ['../cloning/JunctionLines.tsx', '../silent/SilentMutationsView.tsx']) expect(read(f)).not.toMatch(/fitUncapped/)
+    expect(read('../silent/SilentMutationsView.tsx')).not.toMatch(/fitUncapped/)
+    // the junction rows keep the limit; only the row of a part made by overlap extension, a whole product of several rows, is measured to all of them (since 30.11.2026: no double scrolling)
+    expect(read('../cloning/JunctionLines.tsx')).toMatch(/fitUncapped=\{!junction\}/)
   })
 
   it('a height the user dragged still wins (a number is not "fit")', () => {

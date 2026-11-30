@@ -41,6 +41,8 @@ export interface LibraryIndexApi {
    */
   completeIndex: LibraryIndexState | null
   scanning: { done: number; total: number } | null
+  /** UI prototype c: the folder walk before the files are read; the sequence files found so far (null when no walk runs). */
+  walking: { found: number } | null
   /** Whether the folder WALK was complete; distinct from `index.failed` (files found but unreadable). */
   scan: ScanNoticeState | null
   /** Re-read all folders. */
@@ -62,6 +64,8 @@ export interface LibraryIndexOwnerState {
   index: LibraryIndexState | null
   completeIndex: LibraryIndexState | null
   scanning: { done: number; total: number } | null
+  /** How far the walk of the folders is, while it runs (the files are read after it): a big folder does not look as if nothing happens. */
+  walking: { found: number } | null
   scan: ScanNoticeState | null
 }
 
@@ -78,7 +82,7 @@ export interface LibraryIndexOwner {
   rescan: (folders: QuickOpenFolder[]) => Promise<LibraryIndexState | null>
 }
 
-const nothingOf = (key: string): LibraryIndexOwnerState => ({ key, index: null, completeIndex: null, scanning: null, scan: null })
+const nothingOf = (key: string): LibraryIndexOwnerState => ({ key, index: null, completeIndex: null, scanning: null, walking: null, scan: null })
 
 /** The files of a set are read in turns of about this long; between turns the main thread is given back (performance review 04.11.2026). */
 const TURN_MS = 12
@@ -137,7 +141,16 @@ function createLibraryIndexOwner(label: string): LibraryIndexOwner {
     try {
       for (const f of fs) if (!(await hasReadPermission(f))) await ensureReadPermission(f)
       if (runId !== run) return null
-      const walk = await listAllFolderFiles(fs)
+      // UI prototype c: the walk says how far it is (the reading of the files below already did), so a big folder does not look as if nothing happens.
+      publish({ walking: { found: 0 } })
+      let walk: Awaited<ReturnType<typeof listAllFolderFiles>>
+      try {
+        walk = await listAllFolderFiles(fs, (p) => {
+          if (runId === run) publish({ walking: { found: p.found } })
+        })
+      } finally {
+        if (runId === run) publish({ walking: null })
+      }
       if (runId !== run) return null
       // Record whether the WALK was complete. Without this a search over a truncated listing
       // reports "no hits" for a construct that is sitting right there in the folder.
@@ -308,5 +321,5 @@ export function useLibraryIndex(storeKey?: string, { rescanStoredIndex = false }
   // The index held belongs to one folder set. Between a change of the window's set and the owner taking it up, and before the window has restored
   // its folders, the window shows no index rather than the index of another set (whose records point into other folders by their number).
   const shown = held.key === folderSetKey(folders) ? held : NO_INDEX
-  return { folderSet, index: shown.index, completeIndex: shown.completeIndex, scanning: shown.scanning, scan: shown.scan, rescan }
+  return { folderSet, index: shown.index, completeIndex: shown.completeIndex, scanning: shown.scanning, walking: shown.walking, scan: shown.scan, rescan }
 }

@@ -39,7 +39,7 @@ describe('tool products open unsaved (issue #167)', () => {
   it('routes ToolResultApi.openFile through the never-saved path', async () => {
     const { readFileSync } = await import('node:fs')
     const src = readFileSync(new URL('./Workspace.tsx', import.meta.url), 'utf8')
-    expect(src).toMatch(/openFile: \(filename, content\) => openInNewWindow\(new File\(\[content\], filename\), \{ neverSaved: true \}\)/)
+    expect(src).toMatch(/openFile: \(filename, content, options\) => openInNewWindow\(new File\(\[content\], filename\), \{ neverSaved: true, enzymes: options\?\.enzymes \}\)/)
     expect(src).toMatch(/if \(neverSaved\) \{\s*markNeverSaved\(id\)/)
   })
 })
