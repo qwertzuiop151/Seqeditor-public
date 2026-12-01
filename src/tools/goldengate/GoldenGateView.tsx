@@ -256,8 +256,8 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
           {folderSet.restored && folderSet.folders.length === 0 && (
             <div>
-              {/* the one "Add plasmid folder…" button of the app (data-link look, blue because the folder is the next required step: a project rule) */}
-              <ChooseFolderButton onChoose={() => void folderSet.addFolder()} title="The folder with the plasmids of this system; subfolders are included" />
+              {/* the one folder button of the app (data-link look, blue because the folder is the next required step: a project rule); the folder of this window is a set of its own, so it is not the "plasmid folder" (his word, 30.11.2026) */}
+              <ChooseFolderButton what="kit folder" onChoose={() => void folderSet.addFolder()} title="The folder with the plasmids of this system; subfolders are included" />
             </div>
           )}
           {folderSet.folders.length > 0 && (

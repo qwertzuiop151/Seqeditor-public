@@ -23,6 +23,12 @@ describe('Choose the plasmid folder', () => {
     expect(html).toContain('title="The folder with the plasmids of this system"')
     expect(html).toContain('>Add plasmid folder…<')
   })
+  it('a window whose folder is a set of its own says what the folder is: the Golden Gate window has "Add kit folder…", the blue and the icon stay', () => {
+    const html = renderToStaticMarkup(<ChooseFolderButton what="kit folder" onChoose={() => {}} />)
+    expect(html).toMatch(/<button[^>]*bp3-icon-folder-new[^>]*bp3-intent-primary[^>]*>Add kit folder…<\/button>/)
+    expect(src('../tools/goldengate/GoldenGateView.tsx')).toContain('<ChooseFolderButton what="kit folder"')
+    expect(src('../workspace/WorkspaceEmptyState.tsx')).not.toContain('what="kit folder"')
+  })
   it('Search library without a folder: the button stands where the results go, and the query field does not take the caret', () => {
     const s = src('../search/LibrarySearchView.tsx')
     expect(s).toMatch(/folders\.length === 0 \? \(\s*<div style=\{noFolderStyle\}>\s*<ChooseFolderButton/)

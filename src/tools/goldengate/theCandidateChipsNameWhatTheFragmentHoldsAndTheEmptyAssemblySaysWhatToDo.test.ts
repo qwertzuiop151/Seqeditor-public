@@ -34,6 +34,6 @@ describe('the window', () => {
   })
 
   it('the blue button of the empty window (add the folder) is still there: the shared data-link button, with the tooltip that says which folder it is', () => {
-    expect(view).toMatch(/<ChooseFolderButton onChoose=\{\(\) => void folderSet\.addFolder\(\)\} title="The folder with the plasmids of this system; subfolders are included" \/>/)
+    expect(view).toMatch(/<ChooseFolderButton what="kit folder" onChoose=\{\(\) => void folderSet\.addFolder\(\)\} title="The folder with the plasmids of this system; subfolders are included" \/>/)
   })
 })

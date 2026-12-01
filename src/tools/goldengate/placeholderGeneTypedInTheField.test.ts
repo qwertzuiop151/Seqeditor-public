@@ -92,7 +92,7 @@ describe('the settings editor', () => {
   })
 
   it('says that no folder has been read where none has, and names the condition it tested otherwise', () => {
-    expect(view).toMatch(/No plasmid folder has been read/)
+    expect(view).toMatch(/No kit folder has been read/)
     expect(view).toMatch(/No CDS named \$\{label\} translates in the folders/)
   })
 })

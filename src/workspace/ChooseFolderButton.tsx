@@ -4,12 +4,13 @@
 // and the look cannot drift between the places.
 //
 // UI prototype G1: a data-link button ("Add plasmid folder…", folder-plus icon). Wherever it is shown, adding the folder IS the one next
-// step (nothing else works without it), so it is blue, not gold (#61 wins). Also the empty state of the Golden Gate window (the folder of
-// the kit's plasmids, `title` says which folder that is).
+// step (nothing else works without it), so it is blue, not gold (#61 wins). Also the empty state of the Golden Gate window, whose folder is a set
+// of its own (the kit's plasmids, never the general plasmid folder): that window says so in the label (`what="kit folder"`) and `title` says which
+// folder that is.
 import DataLinkButton from '../ui/DataLinkButton'
 
 const DEFAULT_TITLE = 'Select the folder that contains the constructs; subfolders are included'
 
-export default function ChooseFolderButton({ onChoose, large = false, title = DEFAULT_TITLE }: { onChoose: () => void; large?: boolean; title?: string }) {
-  return <DataLinkButton what="plasmid folder" next size={large ? 'large' : 'normal'} onClick={onChoose} title={title} />
+export default function ChooseFolderButton({ onChoose, large = false, title = DEFAULT_TITLE, what = 'plasmid folder' }: { onChoose: () => void; large?: boolean; title?: string; what?: string }) {
+  return <DataLinkButton what={what} next size={large ? 'large' : 'normal'} onClick={onChoose} title={title} />
 }

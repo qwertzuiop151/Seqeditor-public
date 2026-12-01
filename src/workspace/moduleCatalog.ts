@@ -105,8 +105,7 @@ export const MODULE_INFO: Record<string, ModuleInfo> = {
   },
   'tool:golden-gate': {
     group: 'design',
-    tile: true,
-    wip: true,
+    tile: true, // no Work in progress mark since 01.12.2026 (declared finished: end-to-end gate against an independent program, packaged-build flows)
     what: 'Assembles plasmids with matching overhangs into the finished construct, with its map.',
   },
   'tool:custom-cloning': {

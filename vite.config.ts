@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 // `loadEnv` lives in vite, not in vitest's re-export.
 import { loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -55,5 +55,8 @@ export default defineConfig(({ mode }) => ({
     environment: 'node',
     // No watch mode — plan/validation runs are one-shot (`vitest run`).
     watch: false,
+    // The working copies of agents (`.claude/worktrees/agent-*`, made inside this folder by the harness and left behind with their changes) hold whole copies of src and its tests, without
+    // node_modules: a run of the whole suite picked them up and failed on them (01.12.2026). They are never tests of THIS checkout.
+    exclude: [...configDefaults.exclude, '**/.claude/**'],
   },
 }))

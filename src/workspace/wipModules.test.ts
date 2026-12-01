@@ -1,8 +1,8 @@
 // One version (2026-10-29: no two versions to handle all the time):
 // Custom cloning is in every build, next to Golden Gate assembly. Both were marked "Work in progress" from 2026-10-29; on 2026-11-06
-// Custom cloning was declared finished, so only Golden Gate carries the mark now and the
-// first test pins THAT (turned round, a project rule, not deleted). Custom cloning's window keeps the catalogue-driven conditional, so marking
-// it again is one line in moduleCatalog.ts. The last test turns the old dev-switch rule round, so the next agent does not put the gate back
+// Custom cloning was declared finished and on 2026-12-01 Golden Gate assembly was, so only Linear map carries the mark now and the
+// first test pins THAT (turned round, a project rule, not deleted). The windows of Custom cloning and Golden Gate keep the catalogue-driven conditional, so marking
+// either again is one line in moduleCatalog.ts. The last test turns the old dev-switch rule round, so the next agent does not put the gate back
 // as someone's cleanup. The source guards read the files because the views drag the OVE store (and ove.css) into node.
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
@@ -15,15 +15,16 @@ import WipBadge from '../ui/WipBadge'
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
 describe('work in progress', () => {
-  it('marks exactly Golden Gate assembly and Linear map (Custom cloning finished since 06.11.2026; Linear map new on 19.11.2026)', () => {
+  it('marks exactly Linear map (Custom cloning finished since 06.11.2026, Golden Gate assembly since 01.12.2026; Linear map new on 19.11.2026)', () => {
     const marked = Object.entries(MODULE_INFO)
       .filter(([, info]) => info.wip)
       .map(([id]) => id)
       .sort()
     // 'tool:digest' carried the mark for one version (2.16.78, beside the three modules it replaced); it was accepted on 2026-11-19.
-    expect(marked).toEqual(['tool:golden-gate', 'tool:linear-map'])
+    expect(marked).toEqual(['tool:linear-map'])
     expect(MODULE_INFO['tool:digest'].wip).toBeFalsy()
     expect(MODULE_INFO['tool:custom-cloning'].wip).toBeFalsy()
+    expect(MODULE_INFO['tool:golden-gate'].wip).toBeFalsy()
   })
 
   it('shows the mark where a module is listed (Tools menu, start screen) and in its own window', () => {

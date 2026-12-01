@@ -80,7 +80,7 @@ export default function SystemEditor({
   const addGene = (marker: CounterSelectionMarker | null, label: string) => {
     if (!marker) {
       // the condition that was tested: without a folder read nothing could be looked for
-      setGeneNote({ text: records ? `No CDS named ${label} translates in the folders` : 'No plasmid folder has been read', warn: true })
+      setGeneNote({ text: records ? `No CDS named ${label} translates in the folders` : 'No kit folder has been read', warn: true })
       return
     }
     // what the gene would take out of the list, said once when it is added
