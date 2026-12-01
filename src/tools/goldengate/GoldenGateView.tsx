@@ -31,7 +31,7 @@ import { useRememberAnnotateSetting } from '../../ui/rememberedAnnotateSetting'
 import { GOLDEN_GATE_ANNOTATE_KEY, openingAnnotateParts } from './rememberedAnnotateParts'
 import { GOLDEN_GATE_FOLDERS_KEY } from './goldenGateFolders'
 import { COMBINED_FEATURE_EXAMPLE } from '../../search/librarySearch'
-import { groupIdentical, groupMemberNames, onePerPlasmid, recordId, type FragmentGroup, type IndexedFragment } from './fragmentIndex'
+import { chosenMemberOf, firstFragmentToAdd, groupIdentical, groupMemberNames, onePerPlasmid, recordId, type FragmentGroup, type IndexedFragment } from './fragmentIndex'
 import {
   copyOfSystem,
   deleteUserSystem,
@@ -118,7 +118,7 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   // the chosen parts whose plasmid is not written as a feature of its own in the product (the switch "Annotate part" of the assembly table)
   const unmarkedIds = useMemo(() => unmarkedIdsOfChosen(selected, recordFolders), [selected, recordFolders])
   const [showEmpty, setShowEmpty] = useState(false)
-  const { emptyCount, fragments, selectedParts, state, rows, groups, shownGroups, shownKeys, gaps, ends, assemblyRows } = useFragmentsAndAssembly({ records, heldRecords, enzyme, system, query: debounced, showEmpty, selectedIds })
+  const { emptyCount, fragments, selectedParts, state, rows, groups, groupsOfText, shownGroups, shownKeys, gaps, ends, assemblyRows } = useFragmentsAndAssembly({ records, heldRecords, enzyme, system, query: debounced, showEmpty, selectedIds })
   const label = (o: string) => overhangLabel(system, o)
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -146,6 +146,14 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
     setQuery('')
     setDebounced('')
     searchRef.current?.focus()
+  }
+  // Enter in the search field adds the first row of the list that is not chosen yet, as a click on that row does (his wish, 01.12.2026), and the field is empty again for the next part (`add`). The list is
+  // the one of the text as it is typed, not of the settled copy: Enter pressed at once after the last key acts on the whole text. An empty field adds nothing (its list is the whole folder), and neither
+  // does a text that lists no row or only rows that are chosen: the text stays.
+  const addFirstOfTypedText = () => {
+    if (query.trim() === '') return
+    const f = firstFragmentToAdd(groupsOfText(query), selectedIds)
+    if (f) add(f.partId)
   }
   const remove = (id: string) => setSelected((s) => withoutChosen(s, id, recordFolders))
   // Clear throws away every chosen part: it asks first
@@ -264,7 +272,7 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
             <>
           <div className={`bp3-input-group bp3-small ${nextFieldClass(searchIsTheNextStep(selected.length, query))}`}>
             <span className="bp3-icon bp3-icon-search app-next-field__glyph" />
-            <input className="bp3-input bp3-small app-next-field__input" style={{ width: '100%' }} placeholder="Plasmid, feature or overhang" title={`A plus sign combines features of one plasmid, e.g. "${COMBINED_FEATURE_EXAMPLE}"`} ref={searchRef} value={query} autoFocus onChange={(e) => setQuery(e.target.value)} />
+            <input className="bp3-input bp3-small app-next-field__input" style={{ width: '100%' }} placeholder="Plasmid, feature or overhang" title={`A plus sign combines features of one plasmid, e.g. "${COMBINED_FEATURE_EXAMPLE}". Enter adds the first row of the list.`} ref={searchRef} value={query} autoFocus onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent?.isComposing) { e.preventDefault(); addFirstOfTypedText() } }} />
           </div>
           <div style={toolMuted}>
             {scanning
@@ -293,7 +301,7 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
               <tbody>
                 {shownGroups.map((g, i) => {
                   // a member that is already chosen stands for its group (the others no longer fit beside it, so it is alone then)
-                  const chosen = g.members.find((m) => selectedIds.includes(m.partId))
+                  const chosen = chosenMemberOf(g, selectedIds)
                   const f = chosen ?? g.first
                   return <FragmentRow key={shownKeys[i]} f={f} group={g} label={label} added={!!chosen} onAdd={() => add(f.partId)} />
                 })}

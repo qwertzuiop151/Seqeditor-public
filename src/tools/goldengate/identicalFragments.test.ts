@@ -158,7 +158,8 @@ describe('the window shows the groups', () => {
   })
 
   it('a row that stands for a group adds the plasmid that is chosen from it, or else its first', () => {
-    expect(view).toMatch(/g\.members\.find\(\(m\) => selectedIds\.includes\(m\.partId\)\)/)
+    // the lookup is ONE function (chosenMemberOf in fragmentIndex.ts), shared with what Enter in the search field adds (firstFragmentToAdd)
+    expect(view).toMatch(/const chosen = chosenMemberOf\(g, selectedIds\)/)
     expect(view).toMatch(/chosen \?\? g\.first/)
   })
 

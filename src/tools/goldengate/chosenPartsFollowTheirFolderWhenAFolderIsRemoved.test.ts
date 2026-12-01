@@ -93,6 +93,7 @@ describe('the Golden Gate window', () => {
 
   it('never reads a chosen part as an id again: the lists go through selectedIds', () => {
     expect(/\bselected\.(includes|map|filter|some|find)\(/.test(src)).toBe(false)
-    expect(/selectedIds\.includes\(/.test(src)).toBe(true)
+    // the one lookup of the chosen member of a row (fragmentIndex.ts chosenMemberOf) is given selectedIds, and nothing else
+    expect(/chosenMemberOf\(g, selectedIds\)/.test(src)).toBe(true)
   })
 })

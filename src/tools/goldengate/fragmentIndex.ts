@@ -126,6 +126,20 @@ export function groupMemberNames(group: FragmentGroup, limit = 40): string {
   return names.length > limit ? `${names.slice(0, limit).join(', ')}, and ${names.length - limit} more` : names.join(', ')
 }
 
+/** The member of a group that is chosen, if one is: it stands for its group in the list (the other members no longer fit beside it, so the row is alone then). */
+export function chosenMemberOf(group: FragmentGroup, chosenIds: readonly string[]): IndexedFragment | undefined {
+  return group.members.find((m) => chosenIds.includes(m.partId))
+}
+
+/**
+ * The fragment that Enter in the search field adds: the first row of the list whose group has no chosen member yet, as a click on that row adds it. Null where the list is empty or every row is
+ * chosen already (nothing is added then, and the text stays). `groups` is the list in the order it is shown.
+ */
+export function firstFragmentToAdd(groups: readonly FragmentGroup[], chosenIds: readonly string[]): IndexedFragment | null {
+  const group = groups.find((g) => !chosenMemberOf(g, chosenIds))
+  return group ? group.first : null
+}
+
 /**
  * What makes two enzymes cut a plasmid alike: the whole definition, never the name alone. A custom enzyme can be made under the name of a shipped one (the dialog does not
  * check the name and the store replaces by name), with other cut offsets, and a cache keyed by the name then keeps serving the cuts of the old definition (whole-app review
