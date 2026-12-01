@@ -11,6 +11,7 @@ import { alignSessionOf } from '../align/alignSessionRegistry'
 import type { DocSnapshot } from './describeChanges'
 import { CLONING_EXT, GOLDEN_GATE_EXT } from '../io/fileTypes'
 import { productFileName } from '../tools/goldengate/assemble'
+import { MODULAR_CLONING_TITLE } from '../tools/goldengate/moduleName'
 
 /** What a savable tool window gives the Workspace. Every method reads the window as it is NOW (the window keeps a ref that every render refreshes), never as it was when it registered. */
 export interface ToolDocument {
@@ -109,9 +110,9 @@ export const TOOL_DOCUMENT_FILES: readonly ToolDocumentFile[] = [
   {
     kind: 'golden-gate',
     ext: GOLDEN_GATE_EXT.slice(1),
-    dialogLabel: 'SeqEditor Golden Gate assembly',
-    description: 'SeqEditor Golden Gate assembly',
-    suggestedName: (title, base) => nameOrTitle(base, title, 'Golden Gate assembly', GOLDEN_GATE_EXT.slice(1)),
+    dialogLabel: `SeqEditor ${MODULAR_CLONING_TITLE}`,
+    description: `SeqEditor ${MODULAR_CLONING_TITLE}`,
+    suggestedName: (title, base) => nameOrTitle(base, title, MODULAR_CLONING_TITLE, GOLDEN_GATE_EXT.slice(1)),
   },
 ]
 

@@ -53,6 +53,20 @@ export const LACZ_ALPHA_MARKER: CounterSelectionMarker = {
   protein: 'MTMITPSLHACRSTLEDPRVPSSNSLAVVLQRRDWENPGVTQLNRLAAHPPFASWRNSEEARTDRPSQQLRSLNGEWR',
 }
 
+/**
+ * The two dropout genes of the GreenBraid destination vectors (Piepers et al. 2023, PLoS ONE 18:e0290097): spisPink in the level 1 vectors (Z), superfolder GFP in the level 2 vectors (Y). The stuffer of an
+ * empty vector carries its gene, so under the enzyme of the next step it is a fragment of the right ends that is no part (counterSelection.ts hides it). The proteins are read from the annotated CDS of the
+ * lab's copies of pMP116 (spisCP a.k.a. spisPink, 224 aa) and pMP118 (superfolder green fluorescent protein, 238 aa), 01.12.2026.
+ */
+export const SPIS_PINK_MARKER: CounterSelectionMarker = {
+  name: 'spisPink',
+  protein: 'MSHSKQALADTMKMTWLMEGSVNGHAFTIEGEGTGKPYEGKQSGTFRVTKGGPLPFAFDIVAPTLKYGFKCFMKYPADIPDYFKLAFPEGLTYDRKIAFEDGGCATATVEMSLKGNTLVHKTNFQGGNFPIDGPVMQKRTLGWEPTSEKMTPCDGIIKGDTIMYLMVEGGKTLKCRYENNYRANKPVLMPPSHFVDLRLTRTNLDKEGLAFKLEEYAVARVLEV',
+}
+export const SFGFP_MARKER: CounterSelectionMarker = {
+  name: 'sfGFP',
+  protein: 'MRKGEELFTGVVPILVELDGDVNGHKFSVRGEGEGDATNGKLTLKFICTTGKLPVPWPTLVTTLTYGVQCFARYPDHMKQHDFFKSAMPEGYVQERTISFKDDGYYKTRAEVKFEGDTLVNRIELKGIDFKEDGNILGHKLEYNFNSHNVYITADKQKNGIKANFKIRHNVEDGSVQLADHYQQNTPIGDGPVLLPDNHYLSTQSVLSKDPNEKRDHMVLLEFVTAAGITHGMDELYK',
+}
+
 const WINDOW = 20
 /** Share of a marker's windows that must be present. */
 const MIN_SHARE = 0.5

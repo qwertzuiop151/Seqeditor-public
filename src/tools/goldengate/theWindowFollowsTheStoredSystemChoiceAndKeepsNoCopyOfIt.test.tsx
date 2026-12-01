@@ -4,7 +4,7 @@
 import { mount, settled } from '../../workspace/headlessDomForComponentTests'
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GOLDEN_GATE_SYSTEM, GREENGATE_SYSTEM, SYSTEMS_CHANGED_EVENT, deleteUserSystem, saveUserSystem, setSelectedSystemId, subscribeToSystems } from './overhangSystems'
+import { GOLDEN_GATE_SYSTEM, GREENBRAID_SYSTEM, GREENGATE_SYSTEM, SYSTEMS_CHANGED_EVENT, deleteUserSystem, saveUserSystem, setSelectedSystemId, subscribeToSystems } from './overhangSystems'
 import { useSystems } from './useSystems'
 import { memoryStorage } from '../../enzymes/localStorageMock'
 import { dom, pageText } from '../../workspace/headlessDomNodesForComponentTests'
@@ -38,18 +38,18 @@ async function whileOpen(run: (m: Awaited<ReturnType<typeof mount>>) => Promise<
 describe('the system the window shows', () => {
   it('is the stored choice when the window opens: GreenGate until another is chosen', async () => {
     await whileOpen(async () => {
-      expect(pageText()).toBe(`${GREENGATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
+      expect(pageText()).toBe(`${GREENGATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id},${GREENBRAID_SYSTEM.id}`)
     })
     setSelectedSystemId(GOLDEN_GATE_SYSTEM.id)
     await whileOpen(async () => {
-      expect(pageText()).toBe(`${GOLDEN_GATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
+      expect(pageText()).toBe(`${GOLDEN_GATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id},${GREENBRAID_SYSTEM.id}`)
     })
   })
 
   it('follows a choice that is written to the store, by whoever writes it', async () => {
     await whileOpen(async () => {
       await settled(() => setSelectedSystemId(GOLDEN_GATE_SYSTEM.id))
-      expect(pageText()).toBe(`${GOLDEN_GATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`)
+      expect(pageText()).toBe(`${GOLDEN_GATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id},${GREENBRAID_SYSTEM.id}`)
       await settled(() => setSelectedSystemId(GREENGATE_SYSTEM.id))
       expect(pageText()).toMatch(new RegExp(`^${GREENGATE_SYSTEM.id} \\|`))
     })
@@ -66,11 +66,11 @@ describe('the system the window shows', () => {
   it('lists a system that is saved and drops one that is deleted, as the store announces them', async () => {
     await whileOpen(async () => {
       await settled(() => saveUserSystem(mine))
-      expect(pageText()).toBe(`${GREENGATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id},user-mine`)
+      expect(pageText()).toBe(`${GREENGATE_SYSTEM.id} | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id},${GREENBRAID_SYSTEM.id},user-mine`)
       await settled(() => setSelectedSystemId('user-mine'))
       expect(pageText()).toMatch(/^user-mine \|/)
       await settled(() => deleteUserSystem('user-mine'))
-      expect(pageText()).toBe(`user-mine | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id}`) // the stored choice is not rewritten: the window falls back to the first system itself
+      expect(pageText()).toBe(`user-mine | ${GREENGATE_SYSTEM.id},${GOLDEN_GATE_SYSTEM.id},${GREENBRAID_SYSTEM.id}`) // the stored choice is not rewritten: the window falls back to the first system itself
     })
   })
 })

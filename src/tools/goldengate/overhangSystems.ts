@@ -10,7 +10,7 @@
 // letter with the BsaI digests of the 56 kit plasmids.
 import { readJSON, writeJSON, readString, writeString } from '../../util/localStore'
 import { revComp } from '../../util/dna'
-import { COUNTER_SELECTION_MARKERS, LACZ_ALPHA_MARKER, normalizeMarker, type CounterSelectionMarker } from './counterSelection'
+import { COUNTER_SELECTION_MARKERS, LACZ_ALPHA_MARKER, SFGFP_MARKER, SPIS_PINK_MARKER, normalizeMarker, type CounterSelectionMarker } from './counterSelection'
 
 export interface OverhangEntry {
   /** Bases, upper case, in top-strand sense. */
@@ -72,7 +72,26 @@ export const GOLDEN_GATE_SYSTEM: OverhangSystem = {
   overhangs: ['GGAG', 'TGAC', 'TCCC', 'TACT', 'CCAT', 'AATG', 'AGCC', 'AGGT', 'TTCG', 'GCTT', 'GGTA', 'CGCT'].map((seq) => ({ seq, name: '' })),
 }
 
-export const BUILT_IN_SYSTEMS: OverhangSystem[] = [GREENGATE_SYSTEM, GOLDEN_GATE_SYSTEM]
+/**
+ * GreenBraid, the stacking method of GreenGate 2.0 (Piepers et al. 2023, PLoS ONE 18:e0290097), level 1 to level 2: PaqCI (the lab's name for the AarI of the app) cuts two level 1 units out of their Z vectors,
+ * one from ACCT to GTCA (unit 1) and one from GTCA to GTAT (unit 2), and ligates them into a level 2 destination vector (Y), whose backbone runs from GTAT back to ACCT. The overhangs are the ones that
+ * the sequences of the 12 kit vectors and of the lab's units and acceptors give (A = ACCT and G = GTAT are the overhangs of GreenGate, GB = GTCA is new); the text of the paper prints another sequence for
+ * G, which none of them carries. The names are those of the lab's files. The placeholders are the dropout genes of the two vector families: an empty Z or Y vector is no part.
+ */
+export const GREENBRAID_SYSTEM: OverhangSystem = {
+  id: 'greenbraid',
+  name: 'GreenBraid level 1 to 2',
+  enzyme: 'PaqCI',
+  builtIn: true,
+  placeholders: [SPIS_PINK_MARKER, SFGFP_MARKER],
+  overhangs: [
+    { seq: 'ACCT', name: 'A' },
+    { seq: 'GTCA', name: 'GB' },
+    { seq: 'GTAT', name: 'G' },
+  ],
+}
+
+export const BUILT_IN_SYSTEMS: OverhangSystem[] = [GREENGATE_SYSTEM, GOLDEN_GATE_SYSTEM, GREENBRAID_SYSTEM]
 
 export const SYSTEMS_KEY = 'seqeditor.overhangSystems.v1'
 const SELECTED_KEY = 'seqeditor.overhangSystems.selected.v1'

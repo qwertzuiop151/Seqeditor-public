@@ -193,30 +193,30 @@ describe('a file that is not a saved Golden Gate window is refused, and the sent
   }
 
   it('text that is not JSON, JSON of another format, a newer version', () => {
-    expect(refused('LOCUS x')).toBe('The file is not a Golden Gate file (.seqgoldengate).')
-    expect(refused(JSON.stringify({ format: 'seqeditor-custom-cloning', version: 1 }))).toBe('The file is not a Golden Gate file (.seqgoldengate).')
-    expect(refused(JSON.stringify({ ...file(), version: 3 }))).toBe('The Golden Gate file was saved by a newer version (format 3).')
+    expect(refused('LOCUS x')).toBe('The file is not a Modular cloning file (.seqgoldengate).')
+    expect(refused(JSON.stringify({ format: 'seqeditor-custom-cloning', version: 1 }))).toBe('The file is not a Modular cloning file (.seqgoldengate).')
+    expect(refused(JSON.stringify({ ...file(), version: 3 }))).toBe('The Modular cloning file was saved by a newer version (format 3).')
   })
 
   it('no plasmids, a plasmid without bases, an annotation that cannot be read, a system or an enzyme that is missing', () => {
     const none = file()
     delete none.plasmids
-    expect(refused(JSON.stringify(none))).toBe('The Golden Gate file is incomplete (plasmids missing).')
+    expect(refused(JSON.stringify(none))).toBe('The Modular cloning file is incomplete (plasmids missing).')
     const noBases = file()
     noBases.plasmids[1].record.sequence = ''
-    expect(refused(JSON.stringify(noBases))).toMatch(/^The Golden Gate file is incomplete \(the plasmid .+ has no bases\)\.$/)
+    expect(refused(JSON.stringify(noBases))).toMatch(/^The Modular cloning file is incomplete \(the plasmid .+ has no bases\)\.$/)
     const noRecord = file()
     delete noRecord.plasmids[0].record
-    expect(refused(JSON.stringify(noRecord))).toBe('The Golden Gate file is incomplete (a plasmid is not there).')
+    expect(refused(JSON.stringify(noRecord))).toBe('The Modular cloning file is incomplete (a plasmid is not there).')
     const feature = file()
     feature.plasmids[0].record.features = [{ name: 'x', type: 'CDS', start: 'a', end: 3, strand: 1, qualifiers: {} }]
-    expect(refused(JSON.stringify(feature))).toMatch(/^The Golden Gate file is incomplete \(an annotation of .+ cannot be read\)\.$/)
+    expect(refused(JSON.stringify(feature))).toMatch(/^The Modular cloning file is incomplete \(an annotation of .+ cannot be read\)\.$/)
     const noSystem = file()
     delete noSystem.system
-    expect(refused(JSON.stringify(noSystem))).toBe('The Golden Gate file is incomplete (the overhang system).')
+    expect(refused(JSON.stringify(noSystem))).toBe('The Modular cloning file is incomplete (the overhang system).')
     const badEnzyme = file()
     badEnzyme.enzyme = { name: 'x' }
-    expect(refused(JSON.stringify(badEnzyme))).toBe('The Golden Gate file is incomplete (the enzyme).')
+    expect(refused(JSON.stringify(badEnzyme))).toBe('The Modular cloning file is incomplete (the enzyme).')
   })
 
   it('the list-level values are ONE named block next to the plasmids (the product name is a member of it, never a field of the top level); a missing block is refused, a missing member reads as its default, a member of another type is refused', () => {
@@ -227,16 +227,16 @@ describe('a file that is not a saved Golden Gate window is refused, and the sent
     const noBlock = file()
     delete noBlock.list
     // revised 29.11.2026: a file without the block is a file of an EARLIER version (this writer always writes it), not an incomplete file of this one
-    expect(refused(JSON.stringify(noBlock))).toBe('The Golden Gate file was saved by an earlier version of the program and cannot be opened.')
+    expect(refused(JSON.stringify(noBlock))).toBe('The Modular cloning file was saved by an earlier version of the program and cannot be opened.')
     const noMember = file()
     noMember.list = {}
     expect(parseGoldenGateDocument(JSON.stringify(noMember)).list).toEqual({ annotateParts: true, productName: '' })
     const wrongType = file()
     wrongType.list.productName = false
-    expect(refused(JSON.stringify(wrongType))).toBe('The Golden Gate file is incomplete (list: productName).')
+    expect(refused(JSON.stringify(wrongType))).toBe('The Modular cloning file is incomplete (list: productName).')
     const wrongFlag = file()
     wrongFlag.list.annotateParts = 'off'
-    expect(refused(JSON.stringify(wrongFlag))).toBe('The Golden Gate file is incomplete (list: annotateParts).')
+    expect(refused(JSON.stringify(wrongFlag))).toBe('The Modular cloning file is incomplete (list: annotateParts).')
   })
 
   it('a file without an enzyme holds the system and none (an enzyme that was unknown to the window)', () => {

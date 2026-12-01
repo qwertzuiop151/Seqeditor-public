@@ -6,7 +6,7 @@ import type { SearchRecord } from '../../search/librarySearch'
 import { revComp } from '../../util/dna'
 import { COUNTER_SELECTION_MARKERS, LACZ_ALPHA_MARKER, cdsNamesIn, counterSelectionIn, markerFromFolder, normalizeMarker, proteinOfCds } from './counterSelection'
 import { indexFragments, overhangsInFolder, siteFree, slotsCarrying, withoutEmptyVectors } from './fragmentIndex'
-import { GOLDEN_GATE_SYSTEM, GREENGATE_SYSTEM, deleteUserSystem, getAllSystems, isEditedBuiltIn, normalizeSystem, placeholdersOf, saveUserSystem } from './overhangSystems'
+import { GOLDEN_GATE_SYSTEM, GREENBRAID_SYSTEM, GREENGATE_SYSTEM, deleteUserSystem, getAllSystems, isEditedBuiltIn, normalizeSystem, placeholdersOf, saveUserSystem } from './overhangSystems'
 import { resolveEnzyme } from './systemEnzyme'
 import { BSAI, OH, SAPI, entry, filler, searchRecord, backTranslate } from './syntheticParts'
 import { memoryStorage } from '../../enzymes/localStorageMock'
@@ -133,18 +133,19 @@ describe('a shipped system can be edited and reset', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('shows the shipped system until it is edited; the edit replaces it in place and stays marked as shipped', () => {
-    expect(getAllSystems().map((s) => s.id)).toEqual([GREENGATE_SYSTEM.id, GOLDEN_GATE_SYSTEM.id])
+    expect(getAllSystems().map((s) => s.id)).toEqual([GREENGATE_SYSTEM.id, GOLDEN_GATE_SYSTEM.id, GREENBRAID_SYSTEM.id])
     expect(isEditedBuiltIn(GREENGATE_SYSTEM.id)).toBe(false)
     saveUserSystem({ ...GREENGATE_SYSTEM, overhangs: [...GREENGATE_SYSTEM.overhangs, { seq: 'TGAC', name: 'X1' }], placeholders: [{ name: 'GFPN', protein: GFP_N }] })
     saveUserSystem({ id: 'mine', name: 'Mine', enzyme: 'BsaI', overhangs: [{ seq: 'ACCT', name: 'A' }] })
     const all = getAllSystems()
-    expect(all.map((s) => s.id)).toEqual([GREENGATE_SYSTEM.id, GOLDEN_GATE_SYSTEM.id, 'mine'])
+    expect(all.map((s) => s.id)).toEqual([GREENGATE_SYSTEM.id, GOLDEN_GATE_SYSTEM.id, GREENBRAID_SYSTEM.id, 'mine'])
     expect(all[0].builtIn).toBe(true)
     expect(all[0].overhangs).toHaveLength(GREENGATE_SYSTEM.overhangs.length + 1)
     expect(placeholdersOf(all[0]).map((m) => m.name)).toEqual(['GFPN'])
     expect(isEditedBuiltIn(GREENGATE_SYSTEM.id)).toBe(true)
     expect(all[1].builtIn).toBe(true) // the second shipped system, untouched
-    expect(all[2].builtIn).toBeUndefined()
+    expect(all[2].builtIn).toBe(true) // the third (GreenBraid), untouched
+    expect(all[3].builtIn).toBeUndefined()
   })
 
   it('resetting drops the edit and nothing else', () => {
@@ -152,7 +153,7 @@ describe('a shipped system can be edited and reset', () => {
     saveUserSystem({ id: 'mine', name: 'Mine', enzyme: 'BsaI', overhangs: [{ seq: 'ACCT', name: 'A' }] })
     deleteUserSystem(GREENGATE_SYSTEM.id)
     const all = getAllSystems()
-    expect(all.map((s) => s.id)).toEqual([GREENGATE_SYSTEM.id, GOLDEN_GATE_SYSTEM.id, 'mine'])
+    expect(all.map((s) => s.id)).toEqual([GREENGATE_SYSTEM.id, GOLDEN_GATE_SYSTEM.id, GREENBRAID_SYSTEM.id, 'mine'])
     expect(all[0].enzyme).toBe('BsaI')
     expect(isEditedBuiltIn(GREENGATE_SYSTEM.id)).toBe(false)
   })

@@ -51,7 +51,7 @@ ipcMain.on('save:allow-path', (e, p) => {
 // dialog's type dropdown used to be derived from the suggested NAME alone, so a GenBank construct
 // could not be saved as `.sbd` — the row was simply not there (issue #136, "SAVE as doesnt allow to
 // save as .sbd!!!!"). The suggested name's own extension still leads when no list is given.
-const TYPE_LABELS = { gb: 'GenBank', gbk: 'GenBank', sbd: 'SeqBuilder', fasta: 'FASTA', json: 'JSON', seqaln: 'SeqEditor alignment', seqcloning: 'SeqEditor Custom cloning', seqgoldengate: 'SeqEditor Golden Gate assembly' }
+const TYPE_LABELS = { gb: 'GenBank', gbk: 'GenBank', sbd: 'SeqBuilder', fasta: 'FASTA', json: 'JSON', seqaln: 'SeqEditor alignment', seqcloning: 'SeqEditor Custom cloning', seqgoldengate: 'SeqEditor Modular cloning' }
 ipcMain.handle('save:dialog', async (_e, suggestedName, extensions) => {
   const ext = String(suggestedName || '').split('.').pop()
   const wanted = Array.isArray(extensions) && extensions.length

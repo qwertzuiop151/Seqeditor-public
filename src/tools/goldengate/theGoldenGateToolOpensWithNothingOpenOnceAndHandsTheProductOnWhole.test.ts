@@ -28,7 +28,7 @@ describe('the Golden Gate tool as the module list reads it', () => {
 
   it('runs without a document and opens its window', async () => {
     const result = await goldenGateTool.run({} as ToolContext)
-    expect(result).toEqual({ title: 'Golden Gate assembly', payload: {} })
+    expect(result).toEqual({ title: 'Modular cloning', payload: {} }) // the module was called Golden Gate assembly until 01.12.2026
   })
 })
 

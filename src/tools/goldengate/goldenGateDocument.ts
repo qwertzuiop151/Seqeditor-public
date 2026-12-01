@@ -161,12 +161,12 @@ export function serializeGoldenGateDocument(doc: GoldenGateDocument): string {
   return JSON.stringify(file)
 }
 
-const NOT_A_FILE = 'The file is not a Golden Gate file (.seqgoldengate).'
+const NOT_A_FILE = 'The file is not a Modular cloning file (.seqgoldengate).'
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
 
 function incomplete(what: string): never {
-  throw new Error(`The Golden Gate file is incomplete (${what}).`)
+  throw new Error(`The Modular cloning file is incomplete (${what}).`)
 }
 
 function featureOfFile(raw: unknown, plasmid: string): SearchFeature {
@@ -212,7 +212,7 @@ export function parseGoldenGateDocument(text: string): GoldenGateDocument {
     throw new Error(NOT_A_FILE)
   }
   if (!isObject(raw) || raw.format !== GOLDEN_GATE_DOCUMENT_FORMAT) throw new Error(NOT_A_FILE)
-  if (raw.version !== GOLDEN_GATE_DOCUMENT_VERSION) throw new Error(`The Golden Gate file was saved by a newer version (format ${String(raw.version)}).`)
+  if (raw.version !== GOLDEN_GATE_DOCUMENT_VERSION) throw new Error(`The Modular cloning file was saved by a newer version (format ${String(raw.version)}).`)
   if (!Array.isArray(raw.plasmids)) incomplete('plasmids missing')
   const plasmids = raw.plasmids.map((p: unknown): SavedPlasmid => {
     if (!isObject(p) || !isObject(p.chosen) || typeof p.chosen.folder !== 'string' || typeof p.chosen.rel !== 'string' || !isObject(p.record)) incomplete('a plasmid is not there')
@@ -225,7 +225,7 @@ export function parseGoldenGateDocument(text: string): GoldenGateDocument {
     }
   })
   // the writer of this version always writes the block `list`: a file without it was written by an earlier version of the program, and is not an incomplete file of this one (#23)
-  if (raw.list === undefined) throw new Error('The Golden Gate file was saved by an earlier version of the program and cannot be opened.')
+  if (raw.list === undefined) throw new Error('The Modular cloning file was saved by an earlier version of the program and cannot be opened.')
   const list = readListBlock(GOLDEN_GATE_LIST_MEMBERS, raw.list, incomplete)
   const normalized = normalizeSystem(raw.system)
   if (!normalized) incomplete('the overhang system')
