@@ -28,6 +28,7 @@ import { useNonPassiveWheel } from '../map/useNonPassiveWheel'
 import { readString, writeString } from '../util/localStore'
 import { useDebouncedValue } from '../util/useDebouncedValue'
 import { keyActivate } from '../util/keyActivate'
+import { opensAMap } from '../ui/opensAMap'
 import {
   basesHitsInRead, filterReads, orderReads, readAsFasta, readFileName, readQueryKind, readStats, shownSelection,
   type ReadSort, type ReadSortKey,
@@ -353,7 +354,7 @@ export default function FastqReadsView({ payload, api }: { payload: FastqReadsPa
         <span style={toolMuted}>
           {formatNumber(records.length)} read{records.length === 1 ? '' : 's'} · {formatBp(stats.bases)}
         </span>
-        <button type="button" className="bp3-button bp3-small bp3-intent-primary" disabled={selected == null}
+        <button type="button" className={opensAMap('bp3-button bp3-small bp3-intent-primary')} disabled={selected == null}
           title={selected == null ? noSelection : 'Open the selected read in a sequence window (Enter)'}
           onClick={() => selected != null && openAsSequence(selected)}>
           Open as sequence

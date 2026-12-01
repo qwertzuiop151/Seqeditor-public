@@ -39,6 +39,7 @@ import type { Design, DesignBox } from './designTypes'
 import { EXPORT_TOOLTIP, exportUnavailableReason, saveDesignAsOutcome, saveDesignOutcome, type DesignSaveApi, type DesignSaveOutcome, type DesignSaveTarget } from './designFile'
 import { blockSourceLine } from './blockPart'
 import { AnnotateAllButton, AnnotateSwitch } from '../ui/AnnotateSwitch'
+import SaveWindowButton from '../ui/SaveWindowButton'
 import { useRememberAnnotateSetting } from '../ui/rememberedAnnotateSetting'
 import { ANNOTATE_BLOCKS_KEY, createNewDesign } from './rememberedAnnotateBlocks'
 import { annotateStateOf } from '../ui/annotateState'
@@ -508,6 +509,8 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
             Export GenBank
           </button>
         )}
+        {/* Save is a button of the window, not only of the top bar (his wish of 01.12.2026: a new user does not know that a design can be saved); the same save as the top bar and Ctrl+S */}
+        <SaveWindowButton what="design" />
         <span style={{ opacity: 0.6, fontSize: 12, marginLeft: 4 }}>
           {design.boxes.length} block{design.boxes.length === 1 ? '' : 's'}
         </span>

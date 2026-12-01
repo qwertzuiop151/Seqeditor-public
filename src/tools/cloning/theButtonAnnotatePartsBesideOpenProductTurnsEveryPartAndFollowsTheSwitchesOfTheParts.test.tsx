@@ -112,15 +112,16 @@ describe('the button "Annotate parts" of Custom cloning', () => {
 describe('where the buttons stand (source guard: the views reach the stylesheet of OVE, which the node tests cannot load)', () => {
   const read = (rel: string) => readFileSync(join(__dirname, rel), 'utf8').replace(/\r\n/g, '\n')
 
-  it('in Custom cloning it stands directly after Open product, before Open assembly map, and is no blue button', () => {
+  // the Save button of the window stands between them since 01.12.2026 (his order: Open product, Save assembly, Annotate parts)
+  it('in Custom cloning it stands after Open product and the Save button, before Open assembly map, and is no blue button', () => {
     const src = read('PlanResult.tsx')
-    expect(src).toMatch(/Open product\n\s+<\/button>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<AnnotateAllButton thing="parts" state=\{annotateStateOf\(parts\.map\(\(p\) => !!p\.unmarked\), true\)\} onSet=\{setAnnotateParts\} \/>\n\s+<button type="button" className="bp3-button bp3-small" onClick=\{openAssemblyMap\}/)
+    expect(src).toMatch(/Open product\n\s+<\/button>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<SaveWindowButton what="assembly" blockedReason=\{saveBlockedReason\} \/>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<AnnotateAllButton thing="parts" state=\{annotateStateOf\(parts\.map\(\(p\) => !!p\.unmarked\), true\)\} onSet=\{setAnnotateParts\} \/>\n\s+<button type="button" className=\{opensAMap\('bp3-button bp3-small'\)\} onClick=\{openAssemblyMap\}/)
   })
 
   // revised 29.11.2026 (his decision: the setting is independent of Clear): the clearing of the assembly used to bring the setting back to on
-  it('in Golden Gate it stands directly after Open product, and the clearing of the assembly leaves the setting as it is', () => {
+  it('in Golden Gate it stands after Open product and the Save button, and the clearing of the assembly leaves the setting as it is', () => {
     const src = read('../goldengate/GoldenGateView.tsx')
-    expect(src).toMatch(/Open product\n\s+<\/button>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<AnnotateAllButton\n\s+thing="parts"/)
+    expect(src).toMatch(/Open product\n\s+<\/button>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<SaveWindowButton what="assembly" blockedReason=\{saveBlockedReason\} \/>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<AnnotateAllButton\n\s+thing="parts"/)
     const clear = src.slice(src.indexOf('const clearAssembly = async () => {'), src.indexOf('// A one-way reaction leaves no recognition site'))
     expect(clear).toMatch(/setSelected\(\[\]\)\n\s+setProductName\(''\)/)
     expect(clear).not.toContain('setAnnotateParts')

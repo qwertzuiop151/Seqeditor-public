@@ -31,6 +31,8 @@ import { isNamedByList, nameConflicts, oligosMissingFromList } from './primerNam
 import { productNameOf, bindingLengths, lowerTmOligos, oligoKey, pairedBases, templateLabel, tmGaps } from './cloningViewModel'
 import { planTemplates } from './planTemplates'
 import { enzymesOfPlan } from './planEnzymes'
+import SaveWindowButton from '../../ui/SaveWindowButton'
+import { opensAMap } from '../../ui/opensAMap'
 
 const mono: CSSProperties = { fontFamily: 'ui-monospace, monospace', fontSize: 12 }
 const iconButton = 'bp3-button bp3-minimal bp3-small'
@@ -55,6 +57,7 @@ export default function PlanResult({
   listNames,
   onRenamePrimer,
   onChooseList,
+  saveBlockedReason,
 }: {
   plan: CloningPlan
   input: CloningPart[]
@@ -73,6 +76,8 @@ export default function PlanResult({
   onRenamePrimer: (sequence: string, name: string) => void
   /** The user chose an oligo list tile in this window: a window that came from a file names its oligos by the chosen list from then on (cloningDocument.ts namesOfWindow). */
   onChooseList?: () => void
+  /** Why the window cannot be saved now (it holds no part), or null: the reason the top bar gives, on the Save button of the window. */
+  saveBlockedReason?: string | null
 }) {
   const v = plan.verification
   // read from its store at every change of it (nothing stored: folded); the window keeps no copy of it
@@ -162,12 +167,14 @@ export default function PlanResult({
         </span>
         <span style={{ flex: 1 }} />
         <input className="bp3-input bp3-small" aria-label="Product name" placeholder={listName || 'Product name'} style={{ width: 160 }} value={productName} onChange={(e) => setProductName(e.target.value)} />
-        <button type="button" className={stepButton(blue.done && v.circleEqualsTarget)} disabled={!v.circleEqualsTarget} onClick={openProduct}>
+        <button type="button" className={opensAMap(stepButton(blue.done && v.circleEqualsTarget))} disabled={!v.circleEqualsTarget} onClick={openProduct}>
           Open product
         </button>
+        {/* Save is a button of the window, not only of the top bar (his wish of 01.12.2026): after the button that carries the product out, before the setting (his order) */}
+        <SaveWindowButton what="assembly" blockedReason={saveBlockedReason} />
         {/* One button for the name annotation of every part, beside the product it changes (his wish of 29.11.2026); the switch of a single part in the parts list is the exception. A plan has two parts at least. */}
         <AnnotateAllButton thing="parts" state={annotateStateOf(parts.map((p) => !!p.unmarked), true)} onSet={setAnnotateParts} />
-        <button type="button" className="bp3-button bp3-small" onClick={openAssemblyMap} title="Every PCR product in full with its primers, one after the other, separated by N">
+        <button type="button" className={opensAMap('bp3-button bp3-small')} onClick={openAssemblyMap} title="Every PCR product in full with its primers, one after the other, separated by N">
           Open assembly map
         </button>
       </div>

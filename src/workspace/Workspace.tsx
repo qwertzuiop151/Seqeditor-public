@@ -77,7 +77,7 @@ import DocWindow from './DocWindow'
 import DocPane from './DocPane'
 import ErrorBoundary from './ErrorBoundary'
 import { isRemovedHotkey } from '../editor/removedHotkeys'
-import { OPEN_HELP_EVENT, OPEN_TOOLS_MENU_EVENT, PCR_PRIMERS_FOR_REGION_EVENT, PCR_WITH_PRIMER_EVENT, RUN_TOOL_ON_RANGE_EVENT } from './topBarEvents'
+import { OPEN_HELP_EVENT, OPEN_TOOLS_MENU_EVENT, PCR_PRIMERS_FOR_REGION_EVENT, PCR_WITH_PRIMER_EVENT, RUN_TOOL_ON_RANGE_EVENT, SAVE_ACTIVE_WINDOW_EVENT } from './topBarEvents'
 import { OPEN_ENZYMES_EVENT } from '../enzymes/enzymeEvents'
 import { constructForModules } from './constructForModules'
 import { OPEN_CUSTOM_CLONING_EVENT } from '../tools/cloning/assemblyParts'
@@ -1413,6 +1413,14 @@ export default function Workspace() {
     else doSave()
     return true
   }
+  // The Save button inside an assembly or design window (ui/SaveWindowButton.tsx) saves the window in front through this one path, the same `doSave` as the top bar and the key above.
+  const saveActiveWindowRef = useRef<() => void>(() => {})
+  saveActiveWindowRef.current = doSave
+  useEffect(() => {
+    const onSave = () => saveActiveWindowRef.current()
+    window.addEventListener(SAVE_ACTIVE_WINDOW_EVENT, onSave)
+    return () => window.removeEventListener(SAVE_ACTIVE_WINDOW_EVENT, onSave)
+  }, [])
   // FB-20: export a design as a GenBank N-skeleton AND open it right away in a new
   // sequence window. Called from the design window's own Export button (not the top bar).
   // Keeps "Export" producing a real .gb file, then routes the same bytes through the

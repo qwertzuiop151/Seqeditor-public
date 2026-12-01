@@ -18,7 +18,7 @@ describe('the blue of the Golden Gate window', () => {
   })
 
   it('Open product is blue exactly when it can act: the same condition as its disabled state', () => {
-    expect(view).toMatch(/className=\{stepButton\(productOk\)\} disabled=\{!productOk\}/)
+    expect(view).toMatch(/className=\{opensAMap\(stepButton\(productOk\)\)\} disabled=\{!productOk\}/) // the blue and the sign that it opens a map (opensAMap.ts)
     expect(view).not.toMatch(/bp3-intent-primary/) // no literal blue left: every blue of the window comes from stepButton
   })
 

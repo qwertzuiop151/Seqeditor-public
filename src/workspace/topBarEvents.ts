@@ -29,3 +29,6 @@ export const RANGE_TOOL_MENU_ITEMS = [
   { toolId: 'codon-optimize', text: 'Codon optimization…' },
   { toolId: 'silent-mutations', text: 'Silent mutations…' },
 ] as const
+/** The Save button INSIDE a window that is a document of its own (an assembly, a design; ui/SaveWindowButton.tsx) asks the Workspace to save the window in front: the SAME `doSave` as the top bar and Ctrl+S, one save path
+ *. The click has made the window the one in front before this runs. */
+export const SAVE_ACTIVE_WINDOW_EVENT = 'seqeditor:save-active-window'

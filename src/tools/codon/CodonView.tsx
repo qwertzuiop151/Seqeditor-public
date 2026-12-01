@@ -24,6 +24,7 @@ import { useDebouncedValue } from '../../util/useDebouncedValue'
 import { CHROME_BG } from '../../ui/chromeColors'
 import { TOOL_BODY_PADDING, toolRoot, toolHeader, toolBody, toolStickyFooter } from '../toolWindowStyles'
 import { stepButton } from '../../ui/nextStep'
+import { opensAMap } from '../../ui/opensAMap'
 
 export interface CodonPayload {
   /** What the optimizer reads: the coding-strand bases of the whole codons of the CDS the selection covers, or the selection itself when no CDS annotation overlaps it. */
@@ -295,7 +296,7 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
         {/* the action row stays at the bottom edge while a long result scrolls (30.11.2026, a project rule) */}
         <div style={{ display: 'flex', gap: 8, ...toolStickyFooter(CHROME_BG, TOOL_BODY_PADDING) }}>
           {/* The result is on screen at once, so the next required step is to take it out: the non-destructive way is the blue (UI prototype R61); replacing the selection is the other way and stays ordinary. */}
-          <button type="button" className={stepButton(true, false)} onClick={openAsNew}>Open as new construct</button>
+          <button type="button" className={opensAMap(stepButton(true, false))} onClick={openAsNew}>Open as new construct</button>
           <button type="button" className={stepButton(false, false)} onClick={doReplace} disabled={!canReplace} title={canReplace ? 'Replace the selection in the construct' : 'Select a region in the construct'}>
             Replace selection
           </button>

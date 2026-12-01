@@ -21,6 +21,7 @@ import { CHROME_BG } from '../../ui/chromeColors'
 import { TOOL_BODY_PADDING, toolRoot, toolHeader, toolBody, toolMuted, toolStickyBar } from '../toolWindowStyles'
 import type { ToolResultApi } from '../toolTypes'
 import { formatBp } from '../../util/formatNumber'
+import { opensAMap } from '../../ui/opensAMap'
 import {
   DEFAULT_RANDOM_OPTIONS,
   MAX_RANDOM_BASES,
@@ -113,7 +114,7 @@ export default function RandomSequenceView({ api }: { payload: RandomSequencePay
         </span>
         <button
           type="button"
-          className="bp3-button bp3-small bp3-intent-primary bp3-icon-document-open"
+          className={opensAMap('bp3-button bp3-small bp3-intent-primary')}
           onClick={() => api.openFile(`${name}.fasta`, toFasta(name, result.sequence))}
           disabled={!result.sequence}
         >

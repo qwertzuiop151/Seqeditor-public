@@ -24,6 +24,7 @@ import { noAssemblyMessage, noRingMessage, productUnavailableReason, searchIsThe
 import { nextFieldClass } from '../../ui/nextStepField'
 import { chipContent } from './candidateChips'
 import { stepButton } from '../../ui/nextStep'
+import { opensAMap } from '../../ui/opensAMap'
 import { idsOfChosen, unmarkedFlagsOfChosen, unmarkedIdsOfChosen, withAllMarkingOf, withChosen, withMarkingOf, withoutChosen, type ChosenPart } from './chosenParts'
 import { AnnotateAllButton, AnnotateSwitch, ANNOTATE_PART_TOOLTIP_GOLDEN_GATE } from '../../ui/AnnotateSwitch'
 import { annotateStateOf } from '../../ui/annotateState'
@@ -47,6 +48,7 @@ import SystemEditor from './SystemEditor'
 import { useSystems } from './useSystems'
 import { MAX_ROWS, useFragmentsAndAssembly } from './useFragmentsAndAssembly'
 import WipBadge from '../../ui/WipBadge'
+import SaveWindowButton from '../../ui/SaveWindowButton'
 import { useToolDocument } from '../../workspace/useToolDocument'
 import {
   foldersWithSaved,
@@ -128,6 +130,8 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   // What the Workspace saves, opens again and guards (workspace/toolDocuments.ts): this window as a document, read as it is on screen. A plasmid is saved as the full record the window works with.
   const recordById = useMemo(() => new Map([...(records ?? []), ...(heldRecords ?? [])].map((r) => [recordId(r), r])), [records, heldRecords])
   const plasmidsNow = () => savedPlasmidsOf(selected, recordFolders, (id) => recordById.get(id))
+  // why this window cannot be saved now (it holds no plasmid), or null: the reason the top bar gives, on the Save button of the window
+  const saveBlockedReason = goldenGateEmptyReason(plasmidsNow())
   useToolDocument(payload, {
     serialize: () => {
       if (!system) throw new Error('No overhang system is chosen.')
@@ -336,9 +340,11 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
               }}
             />
             {/* blue only while it can act: the ring is closed (UI prototype R61: the blue moves from the folder, through the choice of parts, to the product) */}
-            <button type="button" className={stepButton(productOk)} disabled={!productOk} title={productReason ?? undefined} onClick={openProduct}>
+            <button type="button" className={opensAMap(stepButton(productOk))} disabled={!productOk} title={productReason ?? undefined} onClick={openProduct}>
               Open product
             </button>
+            {/* Save is a button of the window, not only of the top bar (his wish of 01.12.2026: a new user does not know that an assembly can be saved); after the button that carries the product out, before the setting (his order) */}
+            <SaveWindowButton what="assembly" blockedReason={saveBlockedReason} />
             {/* One button for the name annotation of every chosen part, beside the product it changes (his wish of 29.11.2026); with no part it shows the setting the next part follows */}
             <AnnotateAllButton
               thing="parts"

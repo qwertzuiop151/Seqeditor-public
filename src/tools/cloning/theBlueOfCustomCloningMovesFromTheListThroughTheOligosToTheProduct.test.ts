@@ -44,14 +44,14 @@ describe('which button of the oligo chain is blue at each step', () => {
 
 describe('the buttons of the window', () => {
   it('Open product is blue only at the end of the chain and only while the product equals the construct (it is disabled otherwise)', () => {
-    expect(src).toMatch(/className=\{stepButton\(blue\.done && v\.circleEqualsTarget\)\} disabled=\{!v\.circleEqualsTarget\} onClick=\{openProduct\}/)
+    expect(src).toMatch(/className=\{opensAMap\(stepButton\(blue\.done && v\.circleEqualsTarget\)\)\} disabled=\{!v\.circleEqualsTarget\} onClick=\{openProduct\}/) // the blue and the sign that it opens a map (ui/opensAMap.ts)
   })
 
   it('Number oligos and Add to oligo tables take their blue from the step; Copy and Open assembly map are never blue', () => {
     expect(src).toMatch(/className=\{stepButton\(blue\.number\)\} onClick=\{numberOligos\}/)
     expect(src).toMatch(/className=\{stepButton\(blue\.add\)\} onClick=\{addToTables\}/)
     expect(src).toMatch(/className=\{stepButton\(false\)\} onClick=\{\(\) => void copyOligos\(\)\}/)
-    expect(src).toMatch(/<button type="button" className="bp3-button bp3-small" onClick=\{openAssemblyMap\}/)
+    expect(src).toMatch(/<button type="button" className=\{opensAMap\('bp3-button bp3-small'\)\} onClick=\{openAssemblyMap\}/) // ordinary, with the sign that it opens a map
     expect(src).not.toMatch(/bp3-intent-primary/) // no literal blue left in the file: the blue comes from stepButton alone
   })
 })

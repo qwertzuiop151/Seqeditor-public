@@ -128,7 +128,7 @@ describe('the Open product button of the Golden Gate window', () => {
   // window) and the ordinary look otherwise, never a minimal one.
   it('is blue while it can act and ordinary otherwise (stepButton), not a minimal one', () => {
     expect(button).not.toBeNull()
-    expect(button![1]).toMatch(/className=\{stepButton\(productOk\)\}/)
+    expect(button![1]).toMatch(/className=\{opensAMap\(stepButton\(productOk\)\)\}/) // the blue from stepButton and the sign that it opens a map (ui/opensAMap.ts)
     expect(button![1]).not.toMatch(/bp3-minimal/)
     expect(golden.match(/Open product\s*<\/button>/g)).toHaveLength(1) // the one button
   })
