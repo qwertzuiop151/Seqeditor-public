@@ -19,3 +19,15 @@ export function formatNumber(n: number): string {
 export function formatBp(n: number): string {
   return `${formatNumber(n)} bp`
 }
+
+const FIXED = new Map<number, Intl.NumberFormat>()
+/** A number with exactly `digits` decimals and thousands separators, in the pinned English format: 1.1 -> "1.1" (one decimal), 25 -> "25.0", 0.2 -> "0.2". For volumes and amounts, where the last digit is the pipetting resolution. */
+export function formatDecimal(n: number, digits: number): string {
+  if (!Number.isFinite(n)) return String(n)
+  let f = FIXED.get(digits)
+  if (!f) {
+    f = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+    FIXED.set(digits, f)
+  }
+  return f.format(n)
+}

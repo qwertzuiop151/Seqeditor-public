@@ -4,6 +4,7 @@
 //   ring-with-a-reversed-plasmid     four entries and a destination; one entry is stored as the reverse complement of its place in the ring
 //   annotations-over-the-cut-edge    features with qualifiers, a joined feature (exons), a feature the cut takes a piece of and a primer it cuts in two
 //   own-system-and-own-enzyme        a system of the user's own, with its overhangs named, cut with an enzyme this PC's library does not have under that name
+//   stocks-backbone-and-reaction     the chosen parts carry the stock of their plasmid and the one backbone the user named; the settings of the reaction are changed (a total of 20 uL, 40 fmol of an insert, another tube of BsaI)
 //   switches-on-the-chosen-parts     the chosen parts carry a switch of their own (a plasmid not written as a feature named after it) and fields the code does not know (a later one); the setting "Annotate parts" of the assembly is off
 import { genbankTextOfRebuilt } from '../../io/exportSequence'
 import type { Enzyme } from '../../enzymes/enzymeTypes'
@@ -11,9 +12,11 @@ import type { SearchFeature, SearchRecord } from '../../search/librarySearch'
 import { revComp } from '../../util/dna'
 import { productFileName, productOf, type ProductData } from './assemble'
 import { assemblyState } from './assemblyState'
-import { idsOfChosen, unmarkedIdsOfChosen, type ChosenPart } from './chosenParts'
+import { backboneIdOfChosen, concsOfChosen, idsOfChosen, unmarkedIdsOfChosen, type ChosenPart } from './chosenParts'
 import { partOf, recordId } from './fragmentIndex'
-import { overhangLabel, type OverhangSystem } from './overhangSystems'
+import { overhangLabel, overhangOrder, type OverhangSystem } from './overhangSystems'
+import { reactionOfAssembly, type AssemblyReaction } from './reactionOfAssembly'
+import { parseReactionOverrides, reactionSettingsOf, serializeReactionOverrides } from './reactionSettings'
 import { BSAI, OH, dest, entry, filler, recordOfPart } from './syntheticParts'
 
 export interface GoldenGateTestState {
@@ -29,6 +32,8 @@ export interface GoldenGateTestState {
   /** The setting of the whole assembly "Annotate parts" (on where absent): the default of a plasmid chosen later; each chosen part carries its own switch. */
   annotateParts?: boolean
   productName: string
+  /** The settings of the reaction the user changed, as the text a window keeps (reactionSettings.ts); '' or absent = none changed. */
+  reaction?: string
 }
 
 const FOLDER = 'F:\\kit\\level0'
@@ -101,6 +106,21 @@ export function goldenGateTestStates(): GoldenGateTestState[] {
       productName: '',
     })
   }
+
+  // 5. the stock of a plasmid, the backbone the user named and the settings of the reaction
+  {
+    const records = kit()
+    states.push({
+      name: 'stocks-backbone-and-reaction',
+      folders: [FOLDER],
+      records,
+      chosen: chosenOf(records, ['A.gb', 'B.gb', 'C.gb', 'dest.gb'], { 'A.gb': { conc: 55 }, 'B.gb': { conc: 37.5 }, 'C.gb': { backbone: true } }),
+      system: GREENGATE,
+      enzyme: BSAI,
+      productName: 'Volumes',
+      reaction: serializeReactionOverrides({ totalUl: 20, insertFmol: 40, enzymeStocks: { bsai: 10 } }),
+    })
+  }
   return states
 }
 
@@ -131,3 +151,28 @@ export function windowProduct(args: {
   return { text: genbankTextOfRebuilt({ ...product }), name, product, flipped: state.ring.placements.map((p) => p.flipped), ringSites: state.ring.sites }
 }
 
+
+/**
+ * The reaction the window shows under the table of its parts: the ring the chosen plasmids close, the stocks and the backbone the user stated (fields of the chosen parts), the settings of the reaction as the
+ * text the window keeps (reactionSettings.ts), and `reactionOfAssembly`. The same chain as `GoldenGateView` runs; a source guard pins the expressions to the view's. Null where no ring closes or the stock of
+ * the enzyme is not known.
+ */
+export function windowReaction(args: {
+  chosen: readonly ChosenPart[]
+  folders: readonly string[]
+  records: readonly SearchRecord[]
+  held?: readonly SearchRecord[]
+  system: OverhangSystem
+  enzyme: Enzyme
+  reaction: string
+}): AssemblyReaction | null {
+  const byId = new Map([...args.records, ...(args.held ?? [])].map((r) => [recordId(r), r]))
+  const parts = idsOfChosen(args.chosen, args.folders)
+    .map((id) => byId.get(id))
+    .filter((r): r is SearchRecord => !!r)
+    .map(partOf)
+  const state = assemblyState(parts, args.enzyme, args.system, [], new Set())
+  const settings = reactionSettingsOf(args.system.enzyme, parseReactionOverrides(args.reaction))
+  if (!state.ring || !settings) return null
+  return reactionOfAssembly(state.ring, overhangOrder(args.system), { backboneId: backboneIdOfChosen(args.chosen, args.folders), concOf: concsOfChosen(args.chosen, args.folders) }, settings)
+}

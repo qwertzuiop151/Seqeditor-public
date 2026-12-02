@@ -29,7 +29,7 @@ describe('fileErrorText', () => {
   })
 
   it('no save path shows a raw error message any more', () => {
-    for (const file of ['../workspace/Workspace.tsx', './saveGenbank.ts', './saveTextAs.ts', '../tools/linearmap/savePptxNatively.ts', '../workspace/openAndSaveOutcomes.ts']) {
+    for (const file of ['../workspace/Workspace.tsx', './saveGenbank.ts', './saveTextAs.ts', './saveBytesNatively.ts', '../workspace/openAndSaveOutcomes.ts']) {
       const src = readFileSync(new URL(file, import.meta.url), 'utf8')
       expect(src, file).not.toMatch(/toastr\?\.error\(\(err as Error\)\.message/)
       expect(src, file).toContain('fileErrorText(')

@@ -5,7 +5,7 @@
 //
 // Nothing in here knows a system: the order comes from the overhang sequences (assemble.ts); the
 // system only names the overhangs and gives the enzyme (overhangSystems.ts).
-import { useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { FolderChips, ScanNotice } from '../../workspace/FolderBar'
 import ChooseFolderButton from '../../workspace/ChooseFolderButton'
 import { useLibraryIndex } from '../../search/useLibraryIndex'
@@ -25,7 +25,7 @@ import { nextFieldClass } from '../../ui/nextStepField'
 import { chipContent } from './candidateChips'
 import { stepButton } from '../../ui/nextStep'
 import { opensAMap } from '../../ui/opensAMap'
-import { idsOfChosen, unmarkedFlagsOfChosen, unmarkedIdsOfChosen, withAllMarkingOf, withChosen, withMarkingOf, withoutChosen, type ChosenPart } from './chosenParts'
+import { backboneIdOfChosen, concsOfChosen, idsOfChosen, unmarkedFlagsOfChosen, unmarkedIdsOfChosen, withAllMarkingOf, withBackboneOf, withChosen, withConcOf, withMarkingOf, withoutChosen, type ChosenPart } from './chosenParts'
 import { AnnotateAllButton, AnnotateSwitch, ANNOTATE_PART_TOOLTIP_GOLDEN_GATE } from '../../ui/AnnotateSwitch'
 import { annotateStateOf } from '../../ui/annotateState'
 import { useRememberAnnotateSetting } from '../../ui/rememberedAnnotateSetting'
@@ -39,11 +39,19 @@ import {
   isEditedBuiltIn,
   newSystemDraft,
   overhangLabel,
+  overhangOrder,
   saveUserSystem,
   setSelectedSystemId,
   type OverhangSystem,
 } from './overhangSystems'
 import { resolveEnzyme } from './systemEnzyme'
+import { digestionLigationWorkbook } from '../cloning/digestionLigationWorkbook'
+import { XLSX_MIME, saveBytes } from '../../io/saveBytesNatively'
+import { reactionOfAssembly } from './reactionOfAssembly'
+import ReactionPanel from './ReactionVolumes'
+import { openingReactionText, parseReactionOverrides, reactionSettingsOf, rememberReactionText, serializeReactionOverrides, type ReactionOverrides } from './reactionSettings'
+import SlotRing from './SlotRing'
+import { slotRingOf, type RingSegment } from './slotRingModel'
 import SystemEditor from './SystemEditor'
 import { useSystems } from './useSystems'
 import { MAX_ROWS, useFragmentsAndAssembly } from './useFragmentsAndAssembly'
@@ -122,6 +130,31 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   const [showEmpty, setShowEmpty] = useState(false)
   const { emptyCount, fragments, selectedParts, state, rows, groups, groupsOfText, shownGroups, shownKeys, gaps, ends, assemblyRows } = useFragmentsAndAssembly({ records, heldRecords, enzyme, system, query: debounced, showEmpty, selectedIds })
   const label = (o: string) => overhangLabel(system, o)
+  // The pipetting volumes of the closed ring. The stock of a plasmid and the backbone the user named are fields of the chosen parts (they travel in a saved window with the part); the settings of the reaction are
+  // ONE text, remembered for the windows that open next and written into a saved window (reactionSettings.ts).
+  const concOf = useMemo(() => concsOfChosen(selected, recordFolders), [selected, recordFolders])
+  const backboneId = useMemo(() => backboneIdOfChosen(selected, recordFolders), [selected, recordFolders])
+  const [reactionText, setReactionText] = useState(() => openingReactionText(saved?.list.reaction))
+  const reactionSeen = useRef(reactionText)
+  useEffect(() => {
+    // a change after the window opened is remembered; the text the window opened with is not (opening a file is no choice)
+    if (reactionSeen.current === reactionText) return
+    reactionSeen.current = reactionText
+    rememberReactionText(reactionText)
+  }, [reactionText])
+  const reactionOverrides = useMemo(() => parseReactionOverrides(reactionText), [reactionText])
+  const changeReactionOverrides = (next: ReactionOverrides) => setReactionText(serializeReactionOverrides(next))
+  const setConc = (partId: string, conc: number) => setSelected((s) => withConcOf(s, partId, recordFolders, conc))
+  const setBackbone = (partId: string | null) => setSelected((s) => (partId === null ? s.map(({ backbone: _was, ...rest }) => rest) : withBackboneOf(s, partId, recordFolders)))
+  const nameById = useMemo(() => new Map(selectedParts.map((p) => [p.id, p.name])), [selectedParts])
+  const ringModel = useMemo(() => slotRingOf(system, state?.used ?? [], (id) => nameById.get(id) ?? id), [system, state, nameById])
+  const order = useMemo(() => overhangOrder(system), [system])
+  const reactionSettings = useMemo(() => reactionSettingsOf(system?.enzyme ?? '', reactionOverrides), [system, reactionOverrides])
+  const reaction = useMemo(
+    () => (state?.ring && reactionSettings ? reactionOfAssembly(state.ring, order, { backboneId, concOf }, reactionSettings) : null),
+    [state, order, backboneId, concOf, reactionSettings],
+  )
+  const [sheetMessage, setSheetMessage] = useState('')
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [productName, setProductName] = useState(saved?.list.productName ?? '')
@@ -135,9 +168,9 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   useToolDocument(payload, {
     serialize: () => {
       if (!system) throw new Error('No overhang system is chosen.')
-      return serializeGoldenGateDocument({ plasmids: plasmidsNow(), system, enzyme: enzyme ?? null, list: { annotateParts, productName } })
+      return serializeGoldenGateDocument({ plasmids: plasmidsNow(), system, enzyme: enzyme ?? null, list: { annotateParts, productName, reaction: reactionText } })
     },
-    snapshot: () => goldenGateSnapshotOf(plasmidsNow(), system, { annotateParts, productName }),
+    snapshot: () => goldenGateSnapshotOf(plasmidsNow(), system, { annotateParts, productName, reaction: reactionText }),
     emptyReason: () => goldenGateEmptyReason(plasmidsNow()),
     suggestedBaseName: () => productName.trim() || null,
   })
@@ -190,6 +223,128 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   }
 
   if (!folderSet.supported) return <div style={{ ...toolBody, ...toolMuted }}>This build does not support folder selection.</div>
+
+  // Clear throws away the settings of the reaction too? No: they are the user's, as "Annotate parts" is, and stay; "Restore defaults" in their panel takes them back, after asking
+  const restoreReactionDefaults = async () => {
+    const ok = await confirm({ title: 'Restore defaults', message: 'Restore the default settings of the reaction?', confirmLabel: 'Restore', danger: true })
+    if (ok) setReactionText('')
+  }
+  // the sheet is a new file, named after the product: "<name> pipetting sheet.xlsx"
+  const saveSheet = () => {
+    if (!state?.ring || !reaction || !reactionSettings) return
+    const fallback = `Assembly of ${state.ring.placements.length} parts`
+    const bytes = digestionLigationWorkbook({ title: productName.trim() || fallback, calc: reaction.calc, settings: reactionSettings })
+    void saveBytes({ bytes, fileName: `${productFileName(productName, fallback)} pipetting sheet.xlsx`, extension: 'xlsx', mime: XLSX_MIME }, setSheetMessage)
+  }
+  // a click on an empty slot of the ring: the list on the left shows the fragments that start at its overhang
+  const slotClicked = (s: RingSegment) => {
+    if (s.kind !== 'empty') return
+    const seq = ringModel.junctions[s.from].seq
+    setQuery(seq)
+    setDebounced(seq)
+  }
+
+  const statusLine = state && (
+    <div>
+      {state.ring ? (
+        <>
+          Ring closed, {formatNumber(state.ring.length)} bp
+          {(state.ring.sites === 0 || state.otherRings > 0) && (
+            <span style={toolMuted}>
+              {' · '}
+              {[
+                state.ring.sites === 0 ? `no ${enzyme?.name} site left` : '',
+                state.otherRings > 0 ? `${state.otherRings}${state.truncated ? '+' : ''} other closed ring${state.otherRings === 1 ? '' : 's'} with these parts` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          )}
+        </>
+      ) : selectedParts.length < 2 ? (
+        <span style={toolMuted}>One part selected.</span>
+      ) : (
+        <span>{noRingMessage(state.truncated)}</span>
+      )}
+    </div>
+  )
+  const sitesNote = state?.ring && state.ring.sites > 0 && (
+    <div style={toolNote}>
+      {state.ring.sites} {enzyme?.name} site{state.ring.sites === 1 ? '' : 's'} remain in the ring: the reaction cuts it again.
+    </div>
+  )
+  const partNotes = state?.notes.map((n) => (
+    <div key={n.partId} style={toolNote}>
+      {n.partName}: {n.text}
+    </div>
+  ))
+  const gapBlocks =
+    state && !state.ring
+      ? gaps.map((g) => {
+          const key = `gap|${g.from}|${g.to}`
+          return (
+            <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div>
+                Missing: {label(g.from)} to {label(g.to)}
+              </div>
+              <CandidateChips candidates={g.candidates} all={expanded.has(key)} onAdd={add} onMore={() => expand(key)} />
+            </div>
+          )
+        })
+      : null
+  const endBlocks =
+    state && !state.ring
+      ? ends.map((e) => {
+          const key = `end|${e.side}|${e.overhang}`
+          return (
+            <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div>
+                {e.side === 'after' ? 'After' : 'Before'} {label(e.overhang)}
+              </div>
+              <CandidateChips candidates={e.candidates} all={expanded.has(key)} onAdd={add} onMore={() => expand(key)} />
+            </div>
+          )
+        })
+      : null
+  const assemblyTable =
+    state &&
+    assemblyRows.length > 0 && (
+      <table style={toolTable}>
+        <thead>
+          <tr>
+            <th style={toolTh}>Part</th>
+            <th style={toolTh}>Overhangs</th>
+            <th style={{ ...toolTh, textAlign: 'right' }}>bp</th>
+            {state.ring && <th style={{ ...toolTh, textAlign: 'right' }}>Position</th>}
+            <th style={toolTh} />
+          </tr>
+        </thead>
+        <tbody>
+          {assemblyRows.flatMap((group, gi) =>
+            group.map((r, ri) => (
+              // one table for every chain, so the columns line up; a heavier rule starts the next chain
+              <tr key={r.id} style={gi > 0 && ri === 0 ? { borderTop: '2px solid rgba(255,255,255,0.22)' } : undefined}>
+                <td style={toolTd}>
+                  {r.name}
+                  {/* the same switch as the block of a design and the part of Custom cloning (issue #219): whether the product gets a feature named after this plasmid; the annotations of the plasmid stay either way */}
+                  <label title={ANNOTATE_PART_TOOLTIP_GOLDEN_GATE} style={{ ...toolMuted, display: 'block', fontSize: 11 }}>
+                    <AnnotateSwitch thing="part" checked={!unmarkedIds.has(r.id)} onChange={(on) => setSelected((s) => withMarkingOf(s, r.id, recordFolders, !on))} />
+                  </label>
+                </td>
+                <td style={{ ...toolTd, whiteSpace: 'nowrap' }}>{r.left ? `${label(r.left)} to ${label(r.right)}${r.reversed ? ' (reversed)' : ''}` : ''}</td>
+                <td style={{ ...toolTd, textAlign: 'right' }}>{r.length != null ? formatNumber(r.length) : ''}</td>
+                {state.ring && <td style={{ ...toolTd, textAlign: 'right', color: CHROME_MUTED }}>{r.span}</td>}
+                <td style={{ ...toolTd, textAlign: 'right' }}>
+                  <button type="button" className="bp3-button bp3-minimal bp3-small" aria-label={`Remove ${r.name}`} title="Remove" onClick={() => remove(r.id)}>
+                    ×
+                  </button>
+                </td>
+              </tr>
+            )),
+          )}
+        </tbody>
+      </table>
+    )
 
   return (
     <div style={toolRoot}>
@@ -356,110 +511,32 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
             />
           </div>
 
-          {/* Where nothing is chosen the sentence is the instruction of the window (P11): normal contrast, not a muted note */}
-          {!state && <div style={{ fontSize: 13 }}>{noAssemblyMessage(selectedParts.length)}</div>}
-
-          {state && (
-            <>
-              <div>
-                {state.ring ? (
-                  <>
-                    Ring closed, {formatNumber(state.ring.length)} bp
-                    {(state.ring.sites === 0 || state.otherRings > 0) && (
-                      <span style={toolMuted}>
-                        {' · '}
-                        {[
-                          state.ring.sites === 0 ? `no ${enzyme?.name} site left` : '',
-                          state.otherRings > 0 ? `${state.otherRings}${state.truncated ? '+' : ''} other closed ring${state.otherRings === 1 ? '' : 's'} with these parts` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
-                    )}
-                  </>
-                ) : selectedParts.length < 2 ? (
-                  <span style={toolMuted}>One part selected.</span>
-                ) : (
-                  <span>{noRingMessage(state.truncated)}</span>
-                )}
-              </div>
-
-              {state.ring && state.ring.sites > 0 && (
-                <div style={toolNote}>
-                  {state.ring.sites} {enzyme?.name} site{state.ring.sites === 1 ? '' : 's'} remain in the ring: the reaction cuts it again.
-                </div>
-              )}
-
-              {assemblyRows.length > 0 && (
-                <table style={toolTable}>
-                  <thead>
-                    <tr>
-                      <th style={toolTh}>Part</th>
-                      <th style={toolTh}>Overhangs</th>
-                      <th style={{ ...toolTh, textAlign: 'right' }}>bp</th>
-                      {state.ring && <th style={{ ...toolTh, textAlign: 'right' }}>Position</th>}
-                      <th style={toolTh} />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {assemblyRows.flatMap((group, gi) =>
-                      group.map((r, ri) => (
-                        // one table for every chain, so the columns line up; a heavier rule starts the next chain
-                        <tr key={r.id} style={gi > 0 && ri === 0 ? { borderTop: '2px solid rgba(255,255,255,0.22)' } : undefined}>
-                          <td style={toolTd}>
-                            {r.name}
-                            {/* the same switch as the block of a design and the part of Custom cloning (issue #219): whether the product gets a feature named after this plasmid; the annotations of the plasmid stay either way */}
-                            <label title={ANNOTATE_PART_TOOLTIP_GOLDEN_GATE} style={{ ...toolMuted, display: 'block', fontSize: 11 }}>
-                              <AnnotateSwitch thing="part" checked={!unmarkedIds.has(r.id)} onChange={(on) => setSelected((s) => withMarkingOf(s, r.id, recordFolders, !on))} />
-                            </label>
-                          </td>
-                          <td style={{ ...toolTd, whiteSpace: 'nowrap' }}>{r.left ? `${label(r.left)} to ${label(r.right)}${r.reversed ? ' (reversed)' : ''}` : ''}</td>
-                          <td style={{ ...toolTd, textAlign: 'right' }}>{r.length != null ? formatNumber(r.length) : ''}</td>
-                          {state.ring && <td style={{ ...toolTd, textAlign: 'right', color: CHROME_MUTED }}>{r.span}</td>}
-                          <td style={{ ...toolTd, textAlign: 'right' }}>
-                            <button type="button" className="bp3-button bp3-minimal bp3-small" aria-label={`Remove ${r.name}`} title="Remove" onClick={() => remove(r.id)}>
-                              ×
-                            </button>
-                          </td>
-                        </tr>
-                      )),
-                    )}
-                  </tbody>
-                </table>
-              )}
-
-              {state.notes.map((n) => (
-                <div key={n.partId} style={toolNote}>
-                  {n.partName}: {n.text}
-                </div>
-              ))}
-
-              {!state.ring &&
-                gaps.map((g) => {
-                  const key = `gap|${g.from}|${g.to}`
-                  return (
-                    <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div>
-                        Missing: {label(g.from)} to {label(g.to)}
-                      </div>
-                      <CandidateChips candidates={g.candidates} all={expanded.has(key)} onAdd={add} onMore={() => expand(key)} />
-                    </div>
-                  )
-                })}
-
-              {!state.ring &&
-                ends.map((e) => {
-                  const key = `end|${e.side}|${e.overhang}`
-                  return (
-                    <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div>
-                        {e.side === 'after' ? 'After' : 'Before'} {label(e.overhang)}
-                      </div>
-                      <CandidateChips candidates={e.candidates} all={expanded.has(key)} onAdd={add} onMore={() => expand(key)} />
-                    </div>
-                  )
-                })}
-            </>
+          {/* The ring of the slots beside what the window says about the assembly: the status, what is missing and what fills it. Where nothing is chosen, the empty ring and the sentence that says what to do (P11:
+              normal contrast, not a muted note; a project rule) */}
+          <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start' }}>
+            {ringModel.slotCount >= 2 && <SlotRing model={ringModel} size={230} onSegment={slotClicked} />}
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {!state && <div style={{ fontSize: 13 }}>{noAssemblyMessage(selectedParts.length)}</div>}
+              {statusLine}
+              {sitesNote}
+              {partNotes}
+              {gapBlocks}
+              {endBlocks}
+            </div>
+          </div>
+          {assemblyTable}
+          {state?.ring && (
+            <ReactionPanel
+              reaction={reaction}
+              enzymeName={system?.enzyme ?? ''}
+              overrides={reactionOverrides}
+              onOverrides={changeReactionOverrides}
+              onRestoreDefaults={() => void restoreReactionDefaults()}
+              onConc={setConc}
+              onBackbone={setBackbone}
+              onSave={saveSheet}
+              saveMessage={sheetMessage}
+            />
           )}
         </div>
       </div>

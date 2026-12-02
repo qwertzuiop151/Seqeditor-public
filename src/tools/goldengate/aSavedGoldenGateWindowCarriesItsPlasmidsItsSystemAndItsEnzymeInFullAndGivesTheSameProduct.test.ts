@@ -14,13 +14,13 @@ import {
   serializeGoldenGateDocument,
   type GoldenGateDocument,
 } from './goldenGateDocument'
-import { goldenGateTestStates, windowProduct, type GoldenGateTestState } from './goldenGateDocumentTestStates'
+import { goldenGateTestStates, windowProduct, windowReaction, type GoldenGateTestState } from './goldenGateDocumentTestStates'
 import { recordId, recordName } from './fragmentIndex'
 
 const states = goldenGateTestStates()
 const documentOf = (s: GoldenGateTestState): GoldenGateDocument => {
   const byId = new Map(s.records.map((r) => [recordId(r), r]))
-  return { plasmids: savedPlasmidsOf(s.chosen, s.folders, (id) => byId.get(id)), system: s.system, enzyme: s.enzyme, list: { annotateParts: s.annotateParts ?? true, productName: s.productName } }
+  return { plasmids: savedPlasmidsOf(s.chosen, s.folders, (id) => byId.get(id)), system: s.system, enzyme: s.enzyme, list: { annotateParts: s.annotateParts ?? true, productName: s.productName, reaction: s.reaction ?? '' } }
 }
 /** The window opened from nothing but the text: no folder of its own, so its folders are those of the saved plasmids. */
 const openedFrom = (text: string) => {
@@ -51,7 +51,7 @@ describe.each(states.map((s) => [s.name, s] as const))('the saved window %s', (_
     const back = parseGoldenGateDocument(text)
     expect(back.system).toEqual(state.system)
     expect(back.enzyme).toEqual(state.enzyme)
-    expect(back.list).toEqual({ annotateParts: state.annotateParts ?? true, productName: state.productName })
+    expect(back.list).toEqual({ annotateParts: state.annotateParts ?? true, productName: state.productName, reaction: state.reaction ?? '' })
   })
 
   it('gives, with no folder and no setting of this PC, the very text that "Open product" writes in the original window', () => {
@@ -222,7 +222,7 @@ describe('a file that is not a saved Golden Gate window is refused, and the sent
   it('the list-level values are ONE named block next to the plasmids (the product name is a member of it, never a field of the top level); a missing block is refused, a missing member reads as its default, a member of another type is refused', () => {
     const f = file()
     expect(Object.keys(f)).toEqual(['format', 'version', 'savedAt', 'plasmids', 'list', 'system', 'enzyme'])
-    expect(f.list).toEqual({ annotateParts: true, productName: documentOf(states[0]).list.productName })
+    expect(f.list).toEqual({ annotateParts: true, productName: documentOf(states[0]).list.productName, reaction: '' })
     expect(f.productName).toBeUndefined()
     const noBlock = file()
     delete noBlock.list
@@ -230,7 +230,7 @@ describe('a file that is not a saved Golden Gate window is refused, and the sent
     expect(refused(JSON.stringify(noBlock))).toBe('The Modular cloning file was saved by an earlier version of the program and cannot be opened.')
     const noMember = file()
     noMember.list = {}
-    expect(parseGoldenGateDocument(JSON.stringify(noMember)).list).toEqual({ annotateParts: true, productName: '' })
+    expect(parseGoldenGateDocument(JSON.stringify(noMember)).list).toEqual({ annotateParts: true, productName: '', reaction: '' })
     const wrongType = file()
     wrongType.list.productName = false
     expect(refused(JSON.stringify(wrongType))).toBe('The Modular cloning file is incomplete (list: productName).')
@@ -266,8 +266,54 @@ describe('the chain the window runs, and the file as the chosen parts are kept, 
 
   it('the file does not name a field of a chosen part: the part travels as an object, whatever a switch gives it later', () => {
     const code = src('./goldenGateDocument.ts').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n')
-    for (const field of ['unmarked']) expect(code, `goldenGateDocument.ts names ${field}`).not.toContain(field)
+    for (const field of ['unmarked', 'backbone']) expect(code, `goldenGateDocument.ts names ${field}`).not.toContain(field)
     // the setting of the whole assembly is a member of the block `list`, the switch of a plasmid is a field of its chosen part: the file names the first and never the second
     expect(code).toContain('annotateParts')
+  })
+})
+
+describe('the pipetting volumes of a saved window', () => {
+  const state = states.find((s) => s.name === 'stocks-backbone-and-reaction')!
+  const doc = documentOf(state)
+  const text = serializeGoldenGateDocument(doc)
+
+  it('are the same from the file as from the window: the stocks and the backbone travel with the chosen parts, the settings in the block `list`', () => {
+    const opened = openedFrom(text)
+    const original = windowReaction({ chosen: state.chosen, folders: state.folders, records: state.records, system: state.system, enzyme: state.enzyme, reaction: doc.list.reaction })!
+    const again = windowReaction({ chosen: opened.doc.plasmids.map((p) => p.chosen), folders: opened.folders, records: [], held: opened.held, system: opened.doc.system, enzyme: opened.doc.enzyme!, reaction: opened.doc.list.reaction })!
+    expect(original).not.toBeNull()
+    expect(again.backbone).toEqual(original.backbone)
+    expect(again.calc).toEqual(original.calc)
+  })
+
+  it('carry what the user stated, and nothing the default would say', () => {
+    const r = windowReaction({ chosen: state.chosen, folders: state.folders, records: state.records, system: state.system, enzyme: state.enzyme, reaction: doc.list.reaction })!
+    expect(r.backbone).toEqual({ partId: expect.stringContaining('C.gb'), by: 'chosen' })
+    expect(r.calc.totalUl).toBe(20)
+    const row = (name: string) => r.calc.rows.find((x) => x.piece.name === name)!
+    expect(row('C').fmol).toBe(25)
+    expect(row('A').fmol).toBe(40)
+    expect(row('A').piece.concNgPerUl).toBe(55)
+    expect(row('B').piece.concNgPerUl).toBe(37.5)
+    expect(row('dest').piece.concNgPerUl).toBe(100)
+    expect(r.calc.mix.find((m) => m.key === 'enzyme')!.ul).toBeCloseTo(5 / 10, 9) // another tube of BsaI: 10 U/uL
+  })
+
+  it('make a window that is changed in any of them a window that is unsaved', () => {
+    const sign = (d: Pick<GoldenGateDocument, 'plasmids' | 'system' | 'list'>) => JSON.stringify(goldenGateSnapshotOf(d.plasmids, d.system, d.list))
+    expect(sign({ ...doc, list: { ...doc.list, reaction: '' } })).not.toBe(sign(doc))
+    const withStock = { ...doc, plasmids: doc.plasmids.map((p) => (p.chosen.conc === 55 ? { ...p, chosen: { ...p.chosen, conc: 56 } } : p)) }
+    expect(sign(withStock)).not.toBe(sign(doc))
+    const withoutBackbone = { ...doc, plasmids: doc.plasmids.map((p) => ({ ...p, chosen: { ...p.chosen, backbone: undefined } })) }
+    expect(sign(withoutBackbone)).not.toBe(sign(doc))
+  })
+
+  it('are made in the window by the expressions the helper uses (a change of the window that the helper does not follow fails here)', () => {
+    const view = readFileSync(new URL('./GoldenGateView.tsx', import.meta.url), 'utf8')
+    expect(view).toContain('const concOf = useMemo(() => concsOfChosen(selected, recordFolders), [selected, recordFolders])')
+    expect(view).toContain('const backboneId = useMemo(() => backboneIdOfChosen(selected, recordFolders), [selected, recordFolders])')
+    expect(view).toContain("reactionSettingsOf(system?.enzyme ?? '', reactionOverrides)")
+    expect(view).toContain('reactionOfAssembly(state.ring, order, { backboneId, concOf }, reactionSettings)')
+    expect(view).toContain('list: { annotateParts, productName, reaction: reactionText } })')
   })
 })

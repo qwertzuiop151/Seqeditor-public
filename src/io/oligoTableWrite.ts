@@ -49,7 +49,7 @@ function columnIndex(letters: string): number {
   return n - 1
 }
 
-const escapeXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export const escapeXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const textCell = (ref: string, text: string, keep = '') => `<c r="${ref}"${keep} t="inlineStr"><is><t>${escapeXml(text)}</t></is></c>`
 
 interface RowSeg {

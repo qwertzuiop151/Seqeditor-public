@@ -30,12 +30,14 @@ export const GOLDEN_GATE_DOCUMENT_VERSION = 1
  * product. A new one is one line in this type, one in `GOLDEN_GATE_LIST_MEMBERS` and the wiring of the value in the window; the file's layout does not change. (The switch of a single plasmid is no list-level
  * value: it is a field of its chosen part and travels with it.)
  */
-export type GoldenGateListBlock = { annotateParts: boolean; productName: string }
+export type GoldenGateListBlock = { annotateParts: boolean; productName: string; reaction: string }
 export const GOLDEN_GATE_LIST_MEMBERS: ListMembers<GoldenGateListBlock> = {
   /** The setting of the whole assembly "Annotate parts": whether its plasmids are written as features named after them, and the default of a plasmid chosen later (on where nothing was chosen). */
   annotateParts: { default: true, changed: 'Annotate parts changed' },
   /** What the user typed in the product name field ('' = the default, "Assembly of N parts"). */
   productName: { default: '', changed: 'Product name changed' },
+  /** The settings of the reaction the user changed from the defaults, as one text (reactionSettings.ts `serializeReactionOverrides`); '' = none changed. */
+  reaction: { default: '', changed: 'Reaction settings changed' },
 }
 
 /** What the window needs of a plasmid to cut it, search the rings and write the product. */

@@ -8,7 +8,10 @@
 // node tests cannot parse.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import EmbeddedSequenceView from '../../enzymes/EmbeddedSequenceView'
+import { downloadBytes } from '../../io/download'
+import { PPTX_MIME } from '../../io/saveBytesNatively'
 import { nativeSave } from '../../io/saveTextAs'
+import { savePptxNatively } from './savePptxNatively'
 import { useDragGesture } from '../../util/useDragGesture'
 import { formatNumber } from '../../util/formatNumber'
 import { toolRoot } from '../toolWindowStyles'
@@ -18,7 +21,6 @@ import {
   visibleFeatures, wrapLines,
   type MapFeature, type MapInput, type MapResult,
 } from './linearMap'
-import { savePptxNatively } from './savePptxNatively'
 import { curveCircularLabels, drawCircularMap, ogdrawRecordFromMapInput, ogdrawToSvg, type OgdrawDrawing } from '../ogdraw/ogdraw'
 import { colourKey } from '../ogdraw/ogdrawClasses'
 import { ogdrawPptx, stackDrawings } from './ogdrawSlide'
@@ -188,11 +190,7 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
       await savePptxNatively({ saveDialog: (name, exts) => bridge.saveDialog(name, exts), writeFileBytes: writeBytes }, file.bytes, file.outName, setMessage)
       return
     }
-    const blob = new Blob([file.bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob); a.download = file.outName
-    document.body.appendChild(a); a.click(); a.remove()
-    setTimeout(() => URL.revokeObjectURL(a.href), 15000)
+    downloadBytes(file.bytes, file.outName, PPTX_MIME)
   }
 
   // the list: filtered, sorted; the order is taken when sort, filter or choice of colour changes, NOT while a name is typed

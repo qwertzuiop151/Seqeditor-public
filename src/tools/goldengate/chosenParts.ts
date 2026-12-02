@@ -11,6 +11,10 @@ export interface ChosenPart {
   rel: string
   /** Set where the part is NOT written into the product as a feature named after its plasmid (the annotation of the plasmid stands for it). Absent = written. */
   unmarked?: boolean
+  /** The concentration of this plasmid's stock in ng/uL as the user stated it, for the pipetting volumes. Absent = not stated (the window takes 100 ng/uL). */
+  conc?: number
+  /** Set on the ONE plasmid the user named as the backbone of the reaction. Absent on every other; where none is set, the ring names it (reactionPieces.ts). */
+  backbone?: boolean
 }
 
 /** The chosen part an id stands for, where `folders` are the identities of the folders of the set the id was made for (in its order); null when the id names no folder of it. */
@@ -67,4 +71,41 @@ export function withAllMarkingOf(list: readonly ChosenPart[], unmarked: boolean)
 export function withoutChosen(list: readonly ChosenPart[], id: string, folders: readonly string[]): ChosenPart[] {
   const part = chosenOfId(id, folders)
   return part ? list.filter((c) => !same(c, part)) : [...list]
+}
+
+/** The stocks the user stated, in ng/uL by the id the window's lists carry the plasmid under; a part whose folder is not in the set has none, and neither has one whose stock is not a positive number. */
+export function concsOfChosen(chosen: readonly ChosenPart[], folders: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const c of chosen) {
+    if (typeof c.conc !== 'number' || !(c.conc > 0) || !Number.isFinite(c.conc)) continue
+    const [id] = idsOfChosen([c], folders)
+    if (id !== undefined) out.set(id, c.conc)
+  }
+  return out
+}
+
+/** The id of the plasmid the user named as the backbone (the first, where a damaged file names several), or null. */
+export function backboneIdOfChosen(chosen: readonly ChosenPart[], folders: readonly string[]): string | null {
+  return idsOfChosen(chosen.filter((c) => c.backbone), folders)[0] ?? null
+}
+
+/** The list with the stock of the part of this id stated (`conc`) or taken away again (null); an id that names no chosen part leaves the list as it is. */
+export function withConcOf(list: readonly ChosenPart[], id: string, folders: readonly string[], conc: number | null): ChosenPart[] {
+  const part = chosenOfId(id, folders)
+  if (!part) return [...list]
+  return list.map((c) => {
+    if (!same(c, part)) return c
+    const { conc: _was, ...rest } = c
+    return conc === null ? rest : { ...rest, conc }
+  })
+}
+
+/** The list with the part of this id named as the backbone, and no other (`on` false takes the name away again); an id that names no chosen part leaves the list as it is. */
+export function withBackboneOf(list: readonly ChosenPart[], id: string, folders: readonly string[], on = true): ChosenPart[] {
+  const part = chosenOfId(id, folders)
+  if (!part) return [...list]
+  return list.map((c) => {
+    const { backbone: _was, ...rest } = c
+    return on && same(c, part) ? { ...rest, backbone: true } : rest
+  })
 }
