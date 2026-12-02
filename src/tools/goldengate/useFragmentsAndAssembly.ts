@@ -36,7 +36,9 @@ export function useFragmentsAndAssembly({
   /** The ids of the chosen parts as the records carry them (`idsOfChosen`). */
   selectedIds: readonly string[]
 }) {
-  const everything = useMemo(() => (records && enzyme ? siteFree(indexFragments(records, enzyme, placeholdersOf(system))) : []), [records, enzyme, system])
+  // The fragments of the window are the ones between two overhangs of the SYSTEM: a folder of genomes cut with the enzyme gives hundreds of thousands of pieces with any four bases at their ends, and a piece "from A to
+  // some other four bases" is no part of the system (the index leaves them out, fragmentIndex.ts `endsBelongToSystem`).
+  const everything = useMemo(() => (records && enzyme ? siteFree(indexFragments(records, enzyme, placeholdersOf(system), system)) : []), [records, enzyme, system])
   // Empty vectors (a counter-selection gene in the slot) make level-0 plasmids; they are no part of an assembly.
   const containerIds = useMemo(() => new Set(everything.filter((f) => f.marker).map((f) => f.partId)), [everything])
   const emptyCount = containerIds.size // plasmids, not slots: a vector with two placeholder slots is one empty vector

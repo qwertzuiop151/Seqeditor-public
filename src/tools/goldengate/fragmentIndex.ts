@@ -12,6 +12,19 @@ import { COUNTER_SELECTION_MARKERS, counterSelectionIn, type CounterSelectionMar
 import type { OverhangSystem } from './overhangSystems'
 import { circSlice } from '../../util/circular'
 
+/**
+ * The overhangs of a system as the set the ends of a fragment are tested against, or null where the system names none (a new system that is still empty restricts nothing: there is nothing to test against).
+ */
+export const systemOverhangSet = (system: OverhangSystem | undefined): ReadonlySet<string> | null => (system && system.overhangs.length ? new Set(system.overhangs.map((o) => o.seq)) : null)
+
+/**
+ * Can a fragment with these two ends take part in an assembly of the system? Only if BOTH ends are overhangs of the system, read in the same direction (as the fragment is stored, or both reverse complemented for a
+ * part stored the other way round). A fragment with one end that is no overhang of the system ("A to some other four bases", as every BsaI cut of a genome gives) can neither follow nor precede a part of the system, and
+ * is no part of it. `known` null (the system names no overhang) lets everything through.
+ */
+export const endsBelongToSystem = (left: string, right: string, known: ReadonlySet<string> | null): boolean =>
+  !known || (known.has(left) && known.has(right)) || (known.has(revComp(right)) && known.has(revComp(left)))
+
 export interface IndexedFragment {
   partId: string
   partName: string
@@ -181,7 +194,7 @@ export function overhangsInFolder(records: readonly SearchRecord[], enzyme: Enzy
   return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([o]) => o)
 }
 
-function fragmentsOfRecord(rec: SearchRecord, enzyme: Enzyme, enzymeId: string, markers: readonly CounterSelectionMarker[], key: string): IndexedFragment[] {
+function fragmentsOfRecord(rec: SearchRecord, enzyme: Enzyme, enzymeId: string, markers: readonly CounterSelectionMarker[], key: string, known: ReadonlySet<string> | null): IndexedFragment[] {
   const hit = cache.get(rec)
   if (hit && hit.key === key) return hit.list
   const layout = layoutOf(rec, enzyme, enzymeId)
@@ -191,7 +204,9 @@ function fragmentsOfRecord(rec: SearchRecord, enzyme: Enzyme, enzymeId: string, 
   // names it in a primer. Neither list has the whole-sequence source or the marks of overhangs.
   const features = rec.features.filter((f) => f.type.toLowerCase() !== 'source')
   const name = recordName(rec)
-  const list: IndexedFragment[] = layout.spans.map((s) => {
+  // Only the pieces between two overhangs of the system are indexed at all: a genome cut with the enzyme gives thousands of pieces whose ends are any four bases, and none of them can be a part of the system; they are
+  // not given a haystack, an identity or a place in the list (an index of a large folder must stay small).
+  const list: IndexedFragment[] = layout.spans.filter((s) => endsBelongToSystem(s.left, s.right, known)).map((s) => {
     const innerStart = s.topStart + s.left.length
     const innerLen = s.topLen - s.left.length
     const inside = innerLen > 0
@@ -224,6 +239,8 @@ export const withoutEmptyVectors = (list: readonly IndexedFragment[]): IndexedFr
 /**
  * `markers` are the placeholder genes of the system in use (what marks a slot as an empty vector); a change
  * of enzyme or of markers re-cuts a record, nothing else does.
+ *
+ * `system`: the fragments of the index are the ones between two overhangs of that system (`endsBelongToSystem`); where it is left out, or names no overhang, every piece the enzyme cuts is indexed.
  */
 /** How many site-free slots of the folders carry `marker`: what listing it as a placeholder gene would take out of the list. */
 export function slotsCarrying(records: readonly SearchRecord[], enzyme: Enzyme, marker: CounterSelectionMarker): number {
@@ -236,11 +253,13 @@ export function slotsCarrying(records: readonly SearchRecord[], enzyme: Enzyme, 
   return n
 }
 
-export function indexFragments(records: readonly SearchRecord[], enzyme: Enzyme, markers: readonly CounterSelectionMarker[] = COUNTER_SELECTION_MARKERS): IndexedFragment[] {
+export function indexFragments(records: readonly SearchRecord[], enzyme: Enzyme, markers: readonly CounterSelectionMarker[] = COUNTER_SELECTION_MARKERS, system?: OverhangSystem): IndexedFragment[] {
   const enzymeId = enzymeKey(enzyme)
-  const key = `${enzymeId}|${markers.map((m) => `${m.name}=${m.protein}`).join(';')}`
+  const known = systemOverhangSet(system)
+  // the overhangs of the system are part of the key: another system re-translates the pieces of a record (the cut itself is cached by the enzyme alone)
+  const key = `${enzymeId}|${markers.map((m) => `${m.name}=${m.protein}`).join(';')}|${known ? [...known].sort().join(',') : ''}`
   const out: IndexedFragment[] = []
-  for (const rec of records) if (rec.sequence) out.push(...fragmentsOfRecord(rec, enzyme, enzymeId, markers, key))
+  for (const rec of records) if (rec.sequence) out.push(...fragmentsOfRecord(rec, enzyme, enzymeId, markers, key, known))
   return out
 }
 
