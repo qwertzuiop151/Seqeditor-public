@@ -58,6 +58,7 @@ describe('the settings of the reaction', () => {
   })
 
   it('name a default for every field, the one of the calculation', () => {
-    expect(REACTION_FIELDS.map((f) => defaultOfField(f.key))).toEqual([10, 25, 50, 0.1, 0.2, 1, 10, 200, 5, 200, 5])
+    // the ligase of the lab protocol is 30 Weiss U/uL, and 0.2 uL of it (6 Weiss units, 1200 CEU) is what the protocol pipettes
+    expect(REACTION_FIELDS.map((f) => defaultOfField(f.key))).toEqual([10, 25, 50, 0.1, 0.2, 1, 10, 1200, 30, 200, 5])
   })
 })

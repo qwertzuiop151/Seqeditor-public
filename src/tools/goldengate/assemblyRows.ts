@@ -1,4 +1,4 @@
-// The rows of the assembly table of the Golden Gate window, as one pure function of the assembly state: in ring order with the position of every part once a ring closes, otherwise chain by
+// The rows behind the boxes beside the parts of the ring of the Golden Gate window (the assembly table of the window until 2.17.6), as one pure function of the assembly state: in ring order with the position of every part once a ring closes, otherwise chain by
 // chain, and the plasmids that could not be placed after them. It was a memo inside the window component and was measured only through the window checks of the end-to-end gate.
 import { formatNumber } from '../../util/formatNumber'
 import { revComp } from '../../util/dna'

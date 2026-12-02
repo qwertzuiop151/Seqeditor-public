@@ -89,7 +89,7 @@ export function useFragmentsAndAssembly({
 
   const gaps = useMemo(() => (state?.gaps ?? []).map((g) => ({ ...g, candidates: g.candidates.filter(match) })).filter((g) => g.candidates.length), [state, match])
   const ends = useMemo(() => (state?.ends ?? []).map((e) => ({ ...e, candidates: e.candidates.filter(match) })).filter((e) => e.candidates.length), [state, match])
-  // The rows of the assembly table: ring order once a ring closes, otherwise chain by chain.
+  // The rows behind the boxes of the ring (what the window knows of each chosen part): ring order once a ring closes, otherwise chain by chain.
   const assemblyRows = useMemo(() => (state ? assemblyRowsOf(state) : []), [state])
 
   return { emptyCount, fragments, selectedParts, state, rows, groups, groupsOfText, shownGroups, shownKeys, gaps, ends, assemblyRows }

@@ -247,7 +247,8 @@ export function indexFragments(records: readonly SearchRecord[], enzyme: Enzyme,
 /**
  * The search field. Words are ANDed. A word matches the plasmid name or anything an annotation
  * inside the fragment says; a word of 3-8 bases also matches an overhang (either end, either
- * orientation); "A-B" or "A>B" with two names of the system matches that overhang pair.
+ * orientation); "A-B" or "A>B" with two names of the system matches that overhang pair; "A>" matches the fragments that START at the overhang A (a name of the system, or its bases) and ">A" those that END at it,
+ * either orientation, and nothing else: a word that names an overhang this way is no search of the text ("G>A" in a note on a point mutation is not found by "G>").
  *
  * A "+" separates features that must all be present: "GFP + NOS terminator" is a fragment with an
  * annotation that says GFP and an annotation that says both NOS and terminator (the words of one term
@@ -262,6 +263,14 @@ export function fragmentMatcher(query: string, system?: OverhangSystem): (f: Ind
     const a = pair ? seqOf(pair[1]) : undefined
     const b = pair ? seqOf(pair[2]) : undefined
     const bases = /^[ACGT]{3,8}$/i.test(w) ? w.toUpperCase() : ''
+    // "G>" (also "G→") and ">G": the overhang is a name of the system, else bases
+    const overhangOf = (name: string) => seqOf(name) ?? (/^[ACGT]{3,8}$/i.test(name) ? name.toUpperCase() : undefined)
+    const startName = /^([^>\-→\s]+)[>→]$/.exec(w)?.[1]
+    const endName = /^[>→]([^>\-→\s]+)$/.exec(w)?.[1]
+    const startsAt = startName ? overhangOf(startName) : undefined
+    const endsAt = endName ? overhangOf(endName) : undefined
+    if (startsAt) return (f) => f.left === startsAt || revComp(f.right) === startsAt
+    if (endsAt) return (f) => f.right === endsAt || revComp(f.left) === endsAt
     return (f, text) => {
       if (text.includes(lower)) return true
       if (bases && [f.left, f.right, revComp(f.left), revComp(f.right)].some((o) => o === bases)) return true

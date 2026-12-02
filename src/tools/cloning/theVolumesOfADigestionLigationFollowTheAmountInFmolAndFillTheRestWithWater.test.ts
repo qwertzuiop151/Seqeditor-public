@@ -49,6 +49,13 @@ describe('the amounts, the volume and the enzyme are settings', () => {
     expect(r.mix.find((m) => m.key === 'enzyme')?.ul).toBe(0.25)
     expect(r.totalUl).toBe(20)
   })
+  it('takes the ligase of the lab protocol as one of 30 Weiss U/uL, 0.2 uL of which are 6 Weiss units (1200 CEU), and follows another stock by itself', () => {
+    expect([DEFAULT_REACTION.ligaseStockWeissPerUl, DEFAULT_REACTION.ligaseCeuPerReaction, DEFAULT_REACTION.ceuPerWeissUnit]).toEqual([30, 1200, 200])
+    const volume = (stock: number) => digestionLigation([piece('b', 5000, 'backbone')], { ...DEFAULT_REACTION, ligaseStockWeissPerUl: stock }).mix.find((m) => m.key === 'ligase')?.ul
+    expect(volume(30)).toBe(0.2)
+    expect(volume(5)).toBe(1.2)
+    expect(volume(60)).toBe(0.1)
+  })
   it('takes the enzyme and its activator from the enzyme stock (PaqCI: 0.5 uL of 10 U/uL and 0.125 uL activator)', () => {
     const r = digestionLigation([piece('b', 5000, 'backbone')], { ...DEFAULT_REACTION, enzyme: PAQCI })
     expect(r.mix.map((m) => [m.key, m.ul])).toEqual([['buffer', 1], ['ligase', 0.2], ['enzyme', 0.5], ['activator', 0.125]])

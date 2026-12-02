@@ -9,6 +9,8 @@ const read = (f: string) => readFileSync(join(__dirname, '..', f), 'utf8').repla
 const designer = read('designer/DesignEditor.tsx')
 const customCloning = read('tools/cloning/PartsColumn.tsx')
 const goldenGate = read('tools/goldengate/GoldenGateView.tsx')
+// the switch of a part of Golden Gate stands in the box beside its segment of the ring (RingStage.tsx)
+const goldenGateRing = read('tools/goldengate/RingStage.tsx')
 
 describe('the words', () => {
   it('are "Annotate block" for a block and "Annotate part" for a part, written once', () => {
@@ -32,7 +34,7 @@ describe('the three windows', () => {
   it('draw the switch with the one component, the Designer for a block and the other two for a part', () => {
     expect(designer).toMatch(/<AnnotateSwitch thing="block" checked=\{!box\.unmarked\}/)
     expect(customCloning).toMatch(/<AnnotateSwitch thing="part" checked=\{!p\.unmarked\} onChange=\{\(on\) => setAssemblyPartUnmarked\(p\.id, !on\)\}/)
-    expect(goldenGate).toMatch(/<AnnotateSwitch thing="part" checked=\{!unmarkedIds\.has\(r\.id\)\}/)
+    expect(goldenGateRing).toMatch(/<AnnotateSwitch thing="part" checked=\{annotated\} onChange=\{onAnnotate\}/)
     // no checkbox of their own beside it
     expect(designer).not.toMatch(/<input type="checkbox"/)
   })
@@ -40,6 +42,7 @@ describe('the three windows', () => {
   it('Golden Gate hands the parts that are switched off to the product, and keeps the choice with the chosen part', () => {
     expect(goldenGate).toContain('productOf(state.ring, label, name, unmarkedIds)')
     expect(goldenGate).toContain('unmarkedIdsOfChosen(selected, recordFolders)')
-    expect(goldenGate).toContain('withMarkingOf(s, r.id, recordFolders, !on)')
+    expect(goldenGate).toContain('annotated={(id) => !unmarkedIds.has(id)}')
+    expect(goldenGate).toContain('withMarkingOf(cur, id, recordFolders, !on)')
   })
 })

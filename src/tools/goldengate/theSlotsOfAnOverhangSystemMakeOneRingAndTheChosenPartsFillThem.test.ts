@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { GOLDEN_GATE_SYSTEM, GREENBRAID_SYSTEM, GREENGATE_SYSTEM } from './overhangSystems'
-import { ringIsFull, slotRingOf } from './slotRingModel'
+import { ringIsFull, slotRingOf, slotSearchText } from './slotRingModel'
 import { OH } from './syntheticParts'
 
 const link = (partId: string, left: string, right: string) => ({ partId, left, right })
@@ -91,5 +91,21 @@ describe('the slots of an overhang system as a ring', () => {
   it('has no segments where the system names fewer than two overhangs', () => {
     expect(slotRingOf(undefined, [], names).segments).toEqual([])
     expect(slotRingOf({ ...GREENGATE_SYSTEM, overhangs: [{ seq: 'ACCT', name: 'A' }] }, [], names).slotCount).toBe(0)
+  })
+})
+
+describe('what a click on an empty slot puts into the search', () => {
+  it('is the overhang the slot begins at, with an arrow behind it: "G>" lists the fragments that START there, not those that end there', () => {
+    const m = slotRingOf(GREENGATE_SYSTEM, [link('a', OH.A, OH.B)], names)
+    const empty = (from: number) => m.segments.find((s) => s.kind === 'empty' && s.from === from)!
+    expect(slotSearchText(m, empty(6))).toBe('G>') // G to H
+    expect(slotSearchText(m, empty(2))).toBe('C>') // C to D
+  })
+
+  it('takes the bases where the name of the overhang is no word the search can read (a name with a space, or none)', () => {
+    const odd = { ...GREENGATE_SYSTEM, overhangs: GREENGATE_SYSTEM.overhangs.map((o, i) => (i === 3 ? { ...o, name: 'second overhang' } : i === 4 ? { seq: o.seq, name: '' } : o)) }
+    const m = slotRingOf(odd, [], names)
+    expect(slotSearchText(m, m.segments[3])).toBe(`${odd.overhangs[3].seq}>`)
+    expect(slotSearchText(m, m.segments[4])).toBe(`${odd.overhangs[4].seq}>`)
   })
 })

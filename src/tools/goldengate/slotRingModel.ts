@@ -87,3 +87,12 @@ export function slotRingOf(system: OverhangSystem | undefined, links: readonly U
   }
   return { junctions, segments, unplaced, slotCount: n, filledSlots: owner.filter((o) => o !== -1).length }
 }
+
+/**
+ * What the search field of the window holds after a click on an empty slot: "G>", the fragments that START at the overhang G (the name of the overhang where the search can read it, else its bases). The slot is
+ * between its two overhangs, and what can fill it begins at the first of them; a fragment that only ENDS there is no candidate for it.
+ */
+export const slotSearchText = (m: SlotRingModel, s: RingSegment): string => {
+  const j = m.junctions[s.from]
+  return `${/^[^>\-→\s]+$/.test(j.label) ? j.label : j.seq}>`
+}

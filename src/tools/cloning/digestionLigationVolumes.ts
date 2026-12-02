@@ -62,8 +62,10 @@ export const DEFAULT_REACTION: ReactionSettings = {
   minUl: 0.2,
   bufferFinalX: 1,
   bufferStockX: 10,
-  ligaseCeuPerReaction: 200,
-  ligaseStockWeissPerUl: 5,
+  // The volumes of the lab protocol this follows (0.2 uL of ligase in 10 uL) are those of a ligase of 30 Weiss U/uL (stated 2026-12-02; the sheet itself labels 5): 0.2 uL of it is 6 Weiss units, 1200 CEU.
+  // A stock another than 30 changes the ligase volume by itself, and the amount in the reaction stays what the user set.
+  ligaseCeuPerReaction: 1200,
+  ligaseStockWeissPerUl: 30,
   ceuPerWeissUnit: 200,
   enzyme: BSAI_HFV2,
 }

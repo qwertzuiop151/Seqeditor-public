@@ -26,7 +26,7 @@ import { chipContent } from './candidateChips'
 import { stepButton } from '../../ui/nextStep'
 import { opensAMap } from '../../ui/opensAMap'
 import { backboneIdOfChosen, concsOfChosen, idsOfChosen, unmarkedFlagsOfChosen, unmarkedIdsOfChosen, withAllMarkingOf, withBackboneOf, withChosen, withConcOf, withMarkingOf, withoutChosen, type ChosenPart } from './chosenParts'
-import { AnnotateAllButton, AnnotateSwitch, ANNOTATE_PART_TOOLTIP_GOLDEN_GATE } from '../../ui/AnnotateSwitch'
+import { AnnotateAllButton } from '../../ui/AnnotateSwitch'
 import { annotateStateOf } from '../../ui/annotateState'
 import { useRememberAnnotateSetting } from '../../ui/rememberedAnnotateSetting'
 import { GOLDEN_GATE_ANNOTATE_KEY, openingAnnotateParts } from './rememberedAnnotateParts'
@@ -50,8 +50,8 @@ import { XLSX_MIME, saveBytes } from '../../io/saveBytesNatively'
 import { reactionOfAssembly } from './reactionOfAssembly'
 import ReactionPanel from './ReactionVolumes'
 import { openingReactionText, parseReactionOverrides, reactionSettingsOf, rememberReactionText, serializeReactionOverrides, type ReactionOverrides } from './reactionSettings'
-import SlotRing from './SlotRing'
-import { slotRingOf, type RingSegment } from './slotRingModel'
+import RingStage from './RingStage'
+import { slotRingOf, slotSearchText, type RingSegment } from './slotRingModel'
 import SystemEditor from './SystemEditor'
 import { useSystems } from './useSystems'
 import { MAX_ROWS, useFragmentsAndAssembly } from './useFragmentsAndAssembly'
@@ -125,7 +125,7 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   const recordFolders = useMemo(() => foldersWithSaved(recordsOf.current.folders, saved?.plasmids ?? []), [recordsOf.current.folders, saved])
   const heldRecords = useMemo(() => (saved ? recordsOfSaved(saved.plasmids, recordFolders) : undefined), [saved, recordFolders])
   const selectedIds = useMemo(() => idsOfChosen(selected, recordFolders), [selected, recordFolders])
-  // the chosen parts whose plasmid is not written as a feature of its own in the product (the switch "Annotate part" of the assembly table)
+  // the chosen parts whose plasmid is not written as a feature of its own in the product (the switch "Annotate part" in the box beside a part of the ring)
   const unmarkedIds = useMemo(() => unmarkedIdsOfChosen(selected, recordFolders), [selected, recordFolders])
   const [showEmpty, setShowEmpty] = useState(false)
   const { emptyCount, fragments, selectedParts, state, rows, groups, groupsOfText, shownGroups, shownKeys, gaps, ends, assemblyRows } = useFragmentsAndAssembly({ records, heldRecords, enzyme, system, query: debounced, showEmpty, selectedIds })
@@ -149,6 +149,14 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   const nameById = useMemo(() => new Map(selectedParts.map((p) => [p.id, p.name])), [selectedParts])
   const ringModel = useMemo(() => slotRingOf(system, state?.used ?? [], (id) => nameById.get(id) ?? id), [system, state, nameById])
   const order = useMemo(() => overhangOrder(system), [system])
+  // what the window knows of a chosen part (its overhangs, length and position), by its id: the box beside a segment of the ring shows it
+  const rowById = useMemo(() => new Map(assemblyRows.flat().map((r) => [r.id, r])), [assemblyRows])
+  // a chosen part the ring does not show (no overhang the system knows, a slot another part holds, no site): listed under the ring, so that nothing chosen is out of sight
+  const notOnRing = useMemo(() => {
+    const onRing = new Set(ringModel.segments.flatMap((seg) => (seg.kind === 'part' ? [seg.partId] : [])))
+    return selectedParts.filter((p) => !onRing.has(p.id)).map((p) => ({ id: p.id, name: p.name }))
+  }, [ringModel, selectedParts])
+  const annotatePart = (id: string, on: boolean) => setSelected((cur) => withMarkingOf(cur, id, recordFolders, !on))
   const reactionSettings = useMemo(() => reactionSettingsOf(system?.enzyme ?? '', reactionOverrides), [system, reactionOverrides])
   const reaction = useMemo(
     () => (state?.ring && reactionSettings ? reactionOfAssembly(state.ring, order, { backboneId, concOf }, reactionSettings) : null),
@@ -236,12 +244,12 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
     const bytes = digestionLigationWorkbook({ title: productName.trim() || fallback, calc: reaction.calc, settings: reactionSettings })
     void saveBytes({ bytes, fileName: `${productFileName(productName, fallback)} pipetting sheet.xlsx`, extension: 'xlsx', mime: XLSX_MIME }, setSheetMessage)
   }
-  // a click on an empty slot of the ring: the list on the left shows the fragments that start at its overhang
+  // a click on an empty slot of the ring: the list on the left shows the fragments that START at its overhang ("G>": what the search reads as that, not the bases, which it finds at either end)
   const slotClicked = (s: RingSegment) => {
     if (s.kind !== 'empty') return
-    const seq = ringModel.junctions[s.from].seq
-    setQuery(seq)
-    setDebounced(seq)
+    const text = slotSearchText(ringModel, s)
+    setQuery(text)
+    setDebounced(text)
   }
 
   const statusLine = state && (
@@ -306,46 +314,6 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
           )
         })
       : null
-  const assemblyTable =
-    state &&
-    assemblyRows.length > 0 && (
-      <table style={toolTable}>
-        <thead>
-          <tr>
-            <th style={toolTh}>Part</th>
-            <th style={toolTh}>Overhangs</th>
-            <th style={{ ...toolTh, textAlign: 'right' }}>bp</th>
-            {state.ring && <th style={{ ...toolTh, textAlign: 'right' }}>Position</th>}
-            <th style={toolTh} />
-          </tr>
-        </thead>
-        <tbody>
-          {assemblyRows.flatMap((group, gi) =>
-            group.map((r, ri) => (
-              // one table for every chain, so the columns line up; a heavier rule starts the next chain
-              <tr key={r.id} style={gi > 0 && ri === 0 ? { borderTop: '2px solid rgba(255,255,255,0.22)' } : undefined}>
-                <td style={toolTd}>
-                  {r.name}
-                  {/* the same switch as the block of a design and the part of Custom cloning (issue #219): whether the product gets a feature named after this plasmid; the annotations of the plasmid stay either way */}
-                  <label title={ANNOTATE_PART_TOOLTIP_GOLDEN_GATE} style={{ ...toolMuted, display: 'block', fontSize: 11 }}>
-                    <AnnotateSwitch thing="part" checked={!unmarkedIds.has(r.id)} onChange={(on) => setSelected((s) => withMarkingOf(s, r.id, recordFolders, !on))} />
-                  </label>
-                </td>
-                <td style={{ ...toolTd, whiteSpace: 'nowrap' }}>{r.left ? `${label(r.left)} to ${label(r.right)}${r.reversed ? ' (reversed)' : ''}` : ''}</td>
-                <td style={{ ...toolTd, textAlign: 'right' }}>{r.length != null ? formatNumber(r.length) : ''}</td>
-                {state.ring && <td style={{ ...toolTd, textAlign: 'right', color: CHROME_MUTED }}>{r.span}</td>}
-                <td style={{ ...toolTd, textAlign: 'right' }}>
-                  <button type="button" className="bp3-button bp3-minimal bp3-small" aria-label={`Remove ${r.name}`} title="Remove" onClick={() => remove(r.id)}>
-                    ×
-                  </button>
-                </td>
-              </tr>
-            )),
-          )}
-        </tbody>
-      </table>
-    )
-
   return (
     <div style={toolRoot}>
       <div style={{ ...toolHeader, flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
@@ -431,7 +399,7 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
             <>
           <div className={`bp3-input-group bp3-small ${nextFieldClass(searchIsTheNextStep(selected.length, query))}`}>
             <span className="bp3-icon bp3-icon-search app-next-field__glyph" />
-            <input className="bp3-input bp3-small app-next-field__input" style={{ width: '100%' }} placeholder="Plasmid, feature or overhang" title={`A plus sign combines features of one plasmid, e.g. "${COMBINED_FEATURE_EXAMPLE}". Enter adds the first row of the list.`} ref={searchRef} value={query} autoFocus onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent?.isComposing) { e.preventDefault(); addFirstOfTypedText() } }} />
+            <input className="bp3-input bp3-small app-next-field__input" style={{ width: '100%' }} placeholder="Plasmid, feature or overhang" title={`A plus sign combines features of one plasmid, e.g. "${COMBINED_FEATURE_EXAMPLE}". An overhang with an arrow behind it ("G>") lists the fragments that start at it. Enter adds the first row of the list.`} ref={searchRef} value={query} autoFocus onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent?.isComposing) { e.preventDefault(); addFirstOfTypedText() } }} />
           </div>
           <div style={toolMuted}>
             {scanning
@@ -513,18 +481,15 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
 
           {/* The ring of the slots beside what the window says about the assembly: the status, what is missing and what fills it. Where nothing is chosen, the empty ring and the sentence that says what to do (P11:
               normal contrast, not a muted note; a project rule) */}
-          <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start' }}>
-            {ringModel.slotCount >= 2 && <SlotRing model={ringModel} size={230} onSegment={slotClicked} />}
-            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {!state && <div style={{ fontSize: 13 }}>{noAssemblyMessage(selectedParts.length)}</div>}
-              {statusLine}
-              {sitesNote}
-              {partNotes}
-              {gapBlocks}
-              {endBlocks}
-            </div>
+          <RingStage model={ringModel} rowOf={(id) => rowById.get(id)} label={label} annotated={(id) => !unmarkedIds.has(id)} onAnnotate={annotatePart} onRemove={remove} onEmptySlot={slotClicked} notOnRing={notOnRing} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {!state && <div style={{ fontSize: 13 }}>{noAssemblyMessage(selectedParts.length)}</div>}
+            {statusLine}
+            {sitesNote}
+            {partNotes}
+            {gapBlocks}
+            {endBlocks}
           </div>
-          {assemblyTable}
           {state?.ring && (
             <ReactionPanel
               reaction={reaction}

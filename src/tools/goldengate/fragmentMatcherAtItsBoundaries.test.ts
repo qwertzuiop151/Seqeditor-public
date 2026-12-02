@@ -71,3 +71,51 @@ describe('what can precede the left end of a chain', () => {
     expect(fragmentsInto(list, 'ACCT', new Set(['a'])).map((f) => f.partName)).toEqual(['b'])
   })
 })
+
+describe('an overhang with an arrow, "G>" and ">G": the fragments that START at it and those that END at it', () => {
+  // the slot the user clicked in the ring (G to H of the ring of GreenGate): what can fill it BEGINS at G, and a list of the fragments that only end at G is the wrong list
+  const sys: OverhangSystem = { id: 's', name: 's', enzyme: 'BsaI', overhangs: [{ seq: 'ACCT', name: 'A' }, { seq: 'AACA', name: 'B' }, { seq: 'GTAT', name: 'G' }] }
+  const startsAtG = fragmentMatcher('G>', sys)
+  const endsAtG = fragmentMatcher('>G', sys)
+  const gToA = frag({ partName: 'pZ', left: 'GTAT', right: 'ACCT' })
+  const fToG = frag({ partName: 'pF', left: 'TTTT', right: 'GTAT' })
+
+  it('lists a fragment that begins at G and not one that only ends at G (the bases GTAT, typed, find both)', () => {
+    expect(startsAtG(gToA)).toBe(true)
+    expect(startsAtG(fToG)).toBe(false)
+    expect(fragmentMatcher('GTAT')(fToG)).toBe(true) // the bases are an overhang at either end: the search that listed "F to G" first
+  })
+
+  it('lists a fragment stored the other way round, which begins at G where the ring reads it (from the reverse complement of its right end)', () => {
+    expect(startsAtG(frag({ left: revComp('ACCT'), right: revComp('GTAT') }))).toBe(true)
+    expect(startsAtG(frag({ left: revComp('GTAT'), right: revComp('TTTT') }))).toBe(false) // it ENDS at G when read the other way
+  })
+
+  it('has the opposite for ">G": the fragments that end at G, either orientation, and not those that begin there', () => {
+    expect(endsAtG(fToG)).toBe(true)
+    expect(endsAtG(gToA)).toBe(false)
+    expect(endsAtG(frag({ left: revComp('GTAT'), right: revComp('TTTT') }))).toBe(true)
+  })
+
+  it('reads the bases of an overhang as well as its name, and the arrow written as →', () => {
+    expect(fragmentMatcher('GTAT>', sys)(gToA)).toBe(true)
+    expect(fragmentMatcher('GTAT>', sys)(fToG)).toBe(false)
+    expect(fragmentMatcher('G→', sys)(gToA)).toBe(true)
+    expect(fragmentMatcher('→G', sys)(fToG)).toBe(true)
+  })
+
+  it('is no search of the text where the word names an overhang: "G>" does not find the letters in a note on a point mutation', () => {
+    const note = frag({ partName: 'pN', left: 'TTTT', right: 'CCCC', haystack: 'pn\nsilent point mutation g>a', annotations: ['silent point mutation g>a'] })
+    expect(startsAtG(note)).toBe(false)
+    // a word that names no overhang of the system stays a word of the text: it is found where a note holds it
+    expect(fragmentMatcher('X>', sys)(frag({ haystack: 'px\nx> marker' }))).toBe(true)
+    expect(fragmentMatcher('X>', sys)(note)).toBe(false)
+  })
+
+  it('is ANDed with the other words of the search, as every word is', () => {
+    const gfp = frag({ partName: 'pG', left: 'GTAT', right: 'ACCT', haystack: 'pg\ngfp', annotations: ['gfp'] })
+    expect(fragmentMatcher('G> gfp', sys)(gfp)).toBe(true)
+    expect(fragmentMatcher('G> gfp', sys)(gToA)).toBe(false)
+    expect(fragmentMatcher('G> + gfp', sys)(gfp)).toBe(true)
+  })
+})
