@@ -15,7 +15,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type C
 import { folderScanProgressText, listAllFolderFiles, readFolderFile, matchFolderFiles, remapFolderFiles, leaf, type QuickOpenFolder, type QuickOpenFile } from '../io/quickOpen'
 import { loadCachedFiles, saveCachedFiles, quickOpenFolderListKey } from '../io/quickOpenFileCache'
 import { useFolderSet, folderKey } from '../io/useFolderSet'
-import { useRecentConstructs, recentKey, recentRank, recentItems } from '../io/recentConstructs'
+import { useRecentConstructs, recentKey, recentRank, recentItems, RECENT_LIMIT, rowsToList } from '../io/recentConstructs'
 import { useOutsideClose } from './useOutsideClose'
 import { FolderChips, FolderScanStatus, ScanNotice, type ScanNoticeState } from './FolderBar'
 import { NextFieldGo, nextFieldClass } from '../ui/nextStepField'
@@ -37,7 +37,7 @@ interface QuickOpenApi {
   matchesFor: (query: string) => QuickOpenFile[]
   /** How many of the (untyped) matches are the recently-opened run — 0 while a query is typed. */
   recentShown: (matches: QuickOpenFile[], query: string) => number
-  /** The recently opened constructs that are still in the folders, most recent first (at most 8). Made once per change of the
+  /** The recently opened constructs that are still in the folders, most recent first (at most `RECENT_LIMIT`). Made once per change of the
    *  files, the folders or the recent list, never by the ranker: the start screen shows them with its field closed (UI prototype F3). */
   recentFiles: QuickOpenFile[]
   addFolder: () => Promise<void>
@@ -64,8 +64,8 @@ interface Listing {
 }
 const NO_LISTING: Listing = { files: [], of: [] }
 const NO_MATCHES: QuickOpenFile[] = []
-/** How many recently opened constructs the start screen lists under its field (UI prototype F3; the review proposed "up to 8"). */
-const START_SCREEN_RECENT = 8
+/** How many recently opened constructs the start screen lists under its field: all that are remembered (UI prototype F3 listed 8; issue #224 asked for 50). */
+const START_SCREEN_RECENT = RECENT_LIMIT
 
 export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, opts?: { sourceKey?: string }) => void; children: ReactNode }) {
   const [listing, setListing] = useState<Listing>(NO_LISTING)
@@ -209,7 +209,7 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
       let rows = held.byQuery.get(query)
       if (!rows) {
         if (held.byQuery.size >= 64) held.byQuery.clear() // every keystroke is a new text; the last ones are what is asked again
-        rows = matchFolderFiles(files, query, 12, (f) => recentRank(recents.recent, keyOfFile(f)))
+        rows = matchFolderFiles(files, query, rowsToList(query, recentFiles.length), (f) => recentRank(recents.recent, keyOfFile(f)))
         held.byQuery.set(query, rows)
       }
       return rows

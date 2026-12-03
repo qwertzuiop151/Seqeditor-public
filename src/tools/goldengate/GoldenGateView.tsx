@@ -25,7 +25,7 @@ import { nextFieldClass } from '../../ui/nextStepField'
 import { chipContent } from './candidateChips'
 import { stepButton } from '../../ui/nextStep'
 import { opensAMap } from '../../ui/opensAMap'
-import { backboneIdOfChosen, concsOfChosen, idsOfChosen, unmarkedFlagsOfChosen, unmarkedIdsOfChosen, withAllMarkingOf, withBackboneOf, withChosen, withConcOf, withMarkingOf, withoutChosen, type ChosenPart } from './chosenParts'
+import { backboneIdOfChosen, concsOfChosen, idsOfChosen, unmarkedFlagsOfChosen, unmarkedIdsOfChosen, withAllMarkingOf, withBackboneOf, withChosen, withConcOf, withMarkingOf, withoutChosen } from './chosenParts'
 import { AnnotateAllButton } from '../../ui/AnnotateSwitch'
 import { annotateStateOf } from '../../ui/annotateState'
 import { useRememberAnnotateSetting } from '../../ui/rememberedAnnotateSetting'
@@ -54,6 +54,7 @@ import RingStage from './RingStage'
 import { slotRingOf, slotSearchText, type RingSegment } from './slotRingModel'
 import SystemEditor from './SystemEditor'
 import { useSystems } from './useSystems'
+import { useAssemblyOfEachSystem } from './useAssemblyOfEachSystem'
 import { MAX_ROWS, useFragmentsAndAssembly } from './useFragmentsAndAssembly'
 import WipBadge from '../../ui/WipBadge'
 import SaveWindowButton from '../../ui/SaveWindowButton'
@@ -108,7 +109,8 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   // the search runs on the settled copy of the text; adding a part empties the field and the copy together (add)
   const [debounced, setDebounced] = useDebouncedValue(query, 120)
   // what is chosen is kept as FILES (folder and path), not as the ids the lists carry: such an id names the folder by its number in the set (chosenParts.ts)
-  const [selected, setSelected] = useState<ChosenPart[]>(() => saved?.plasmids.map((p) => p.chosen) ?? [])
+  // The chosen parts and the product name belong to the system they were chosen under (issue #226): each system holds its own, and choosing a system shows the one it holds.
+  const { selected, setSelected, productName, setProductName } = useAssemblyOfEachSystem(system?.id ?? '', { parts: saved?.plasmids.map((p) => p.chosen) ?? [], productName: saved?.list.productName ?? '' })
   // the setting of the assembly "Annotate parts" (the button beside Open product): it applies to every chosen part and is the default of a part chosen later; the switch of a part is the exception.
   // A window opened from a file has the setting of its file, any other opens with the one chosen last (remembered in local storage, rememberedAnnotateParts.ts).
   const [annotateParts, setAnnotateParts] = useState(() => openingAnnotateParts(saved?.list.annotateParts))
@@ -165,7 +167,6 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
   const [sheetMessage, setSheetMessage] = useState('')
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const [productName, setProductName] = useState(saved?.list.productName ?? '')
   const expand = (key: string) => setExpanded((s) => new Set(s).add(key))
 
   // What the Workspace saves, opens again and guards (workspace/toolDocuments.ts): this window as a document, read as it is on screen. A plasmid is saved as the full record the window works with.

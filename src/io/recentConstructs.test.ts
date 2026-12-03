@@ -1,6 +1,6 @@
 // Issue #95 — with nothing typed, Quick-open leads with the constructs opened last.
 import { describe, it, expect } from 'vitest'
-import { withRecent, recentRank, recentKey, RECENT_LIMIT, recentItems } from './recentConstructs'
+import { withRecent, recentRank, recentKey, RECENT_LIMIT, recentItems, rowsToList, TYPED_ROWS } from './recentConstructs'
 import { matchFolderFiles, type QuickOpenFile } from './quickOpen'
 
 describe('recent list', () => {
@@ -78,5 +78,39 @@ describe('recentItems', () => {
   })
   it('nothing opened yet: nothing', () => {
     expect(recentItems(files, [], (f) => f.k, 8)).toEqual([])
+  })
+})
+
+// Issue #224 (03.12.2026): the list of recently opened constructs holds 50 (was 20), the start screen lists all of them (was 8), and the field with nothing typed lists all of them (was 12 rows).
+describe('the length of the list of recently opened constructs', () => {
+  it('remembers the last 50 opens', () => {
+    expect(RECENT_LIMIT).toBe(50)
+    let r: string[] = []
+    for (let i = 0; i < 60; i++) r = withRecent(r, `k${i}`)
+    expect(r).toHaveLength(50)
+    expect(r[0]).toBe('k59')
+    expect(r[49]).toBe('k10')
+  })
+
+  it('lists as many rows as there are recent constructs when nothing is typed, and never fewer than the rows of a typed text', () => {
+    expect(rowsToList('', 50)).toBe(50)
+    expect(rowsToList('  ', 31)).toBe(31)
+    expect(rowsToList('', 5)).toBe(TYPED_ROWS)
+    expect(rowsToList('', 0)).toBe(TYPED_ROWS)
+  })
+
+  it('a typed text keeps its 12 rows however many constructs were opened', () => {
+    expect(rowsToList('pDC', 50)).toBe(TYPED_ROWS)
+    expect(TYPED_ROWS).toBe(12)
+  })
+
+  it('the field with nothing typed shows every recent construct, most recent first, and the rest of the folder only after them', () => {
+    const many = Array.from({ length: 80 }, (_, i) => file(`f${String(i).padStart(2, '0')}.gb`))
+    const opened = Array.from({ length: 40 }, (_, i) => `f${String(79 - i).padStart(2, '0')}.gb`) // f79 most recent ... f40 oldest
+    const rows = matchFolderFiles(many, '', rowsToList('', opened.length), (f) => recentRank(opened, f.rel))
+    expect(rows).toHaveLength(40)
+    expect(rows.map((f) => f.rel)).toEqual(opened)
+    // control: with the old fixed 12 the same field shows 12
+    expect(matchFolderFiles(many, '', TYPED_ROWS, (f) => recentRank(opened, f.rel))).toHaveLength(12)
   })
 })

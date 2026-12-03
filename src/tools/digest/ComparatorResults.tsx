@@ -48,6 +48,8 @@ export function ComparatorResults({
   // any other. Reset to the top whenever a fresh comparison/settings change re-ranks the list.
   const [sel, setSel] = useState(0)
   useEffect(() => setSel(0), [result])
+  // the discrimination matrix is folded when the window opens (issue #227); the choice lasts while the window lives
+  const [matrixOpen, setMatrixOpen] = useState(false)
   const selIdx = Math.min(sel, Math.max(0, combos.length - 1))
   const chosen = combos[selIdx]
   const maxLen = Math.max(1, ...matrix.flatMap((r) => r.perPlasmid.map((p) => p.fragments.reduce((a, b) => a + b, 0))))
@@ -169,33 +171,47 @@ export function ComparatorResults({
             </section>
 
             <section>
-              <h4 style={h4}>Discrimination matrix (all cutting enzymes)</h4>
-              <table style={table}>
-                <thead>
-                  <tr>
-                    <th style={th}>Enzyme</th>
-                    <th style={th}>Reason</th>
-                    {plasmids.map((p) => (
-                      <th key={p} style={th}>{p}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {matrix
-                    .filter((r) => r.perPlasmid.some((p) => p.cuts > 0))
-                    .map((r) => (
-                      <tr key={r.enzyme} style={{ background: REASON_BG[r.reason] }}>
-                        <td style={{ ...td, fontWeight: r.reason !== 'same' ? 700 : 400 }}>{r.enzyme}</td>
-                        <td style={td}>{r.reason === 'same' ? '' : REASON_LABEL[r.reason]}</td>
-                        {r.perPlasmid.map((p, pi) => (
-                          <td key={pi} style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>
-                            {p.cuts === 0 ? '-' : `${p.cuts}× (${bandsLargestFirst(p.fragments).join(', ')})`}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
+              {/* The matrix lists every cutting enzyme with every band of every plasmid in one cell (134 numbers in a cell for an enzyme with many sites), so it stands folded until the user unfolds it
+                  (issue #227, 03.12.2026). The fold is the one of the oligo table in Custom cloning (chevron, title, `aria-expanded`); a folded matrix renders no rows. */}
+              <button
+                type="button"
+                className="bp3-button bp3-minimal bp3-small"
+                aria-expanded={matrixOpen}
+                aria-label={matrixOpen ? 'Fold the discrimination matrix' : 'Unfold the discrimination matrix'}
+                onClick={() => setMatrixOpen((o) => !o)}
+                style={{ marginBottom: matrixOpen ? 6 : 0 }}
+              >
+                <span className={`bp3-icon bp3-icon-chevron-${matrixOpen ? 'down' : 'right'}`} />
+                <span style={h4Text}>Discrimination matrix (all cutting enzymes)</span>
+              </button>
+              {matrixOpen && (
+                <table style={table}>
+                  <thead>
+                    <tr>
+                      <th style={th}>Enzyme</th>
+                      <th style={th}>Reason</th>
+                      {plasmids.map((p) => (
+                        <th key={p} style={th}>{p}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {matrix
+                      .filter((r) => r.perPlasmid.some((p) => p.cuts > 0))
+                      .map((r) => (
+                        <tr key={r.enzyme} style={{ background: REASON_BG[r.reason] }}>
+                          <td style={{ ...td, fontWeight: r.reason !== 'same' ? 700 : 400 }}>{r.enzyme}</td>
+                          <td style={td}>{r.reason === 'same' ? '' : REASON_LABEL[r.reason]}</td>
+                          {r.perPlasmid.map((p, pi) => (
+                            <td key={pi} style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>
+                              {p.cuts === 0 ? '-' : `${p.cuts}× (${bandsLargestFirst(p.fragments).join(', ')})`}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              )}
             </section>
           </>
         )}
@@ -239,6 +255,8 @@ const header = toolHeader
 // Wider gap: this window stacks several distinct blocks rather than one list.
 const body: CSSProperties = { ...toolBody, gap: 18 }
 const h4: CSSProperties = { margin: '0 0 6px', fontSize: 13, fontWeight: 600, opacity: 0.85 }
+// the title of a section that can be folded: the look of `h4`, inside a button
+const h4Text: CSSProperties = { fontSize: 13, fontWeight: 600, opacity: 0.85 }
 const table = toolTable
 // The comparison table must not wrap — enzyme combinations stay on one line.
 const th: CSSProperties = { ...toolTh, whiteSpace: 'nowrap' }

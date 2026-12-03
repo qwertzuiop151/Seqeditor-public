@@ -13,8 +13,20 @@ import { useCallback, useState } from 'react'
 
 const RECENT_KEY = 'seqeditor.quickopen.recent.v1'
 
-/** How many opens are remembered. Beyond this the list stops being "recent" and becomes history. */
-export const RECENT_LIMIT = 20
+/** How many opens are remembered (issue #224: 50, was 20). Beyond this the list stops being "recent" and becomes history. */
+export const RECENT_LIMIT = 50
+
+/** How many rows the field of Quick-open lists for a typed text. */
+export const TYPED_ROWS = 12
+
+/**
+ * How many rows the field lists. A typed text gets `TYPED_ROWS`; with nothing typed the field leads with the recently opened
+ * constructs and lists ALL of those that are still in the folders (`recentCount`), so that the list shows as many as the start
+ * screen does, and never fewer than `TYPED_ROWS`.
+ */
+export function rowsToList(query: string, recentCount: number): number {
+  return query.trim() === '' ? Math.max(TYPED_ROWS, recentCount) : TYPED_ROWS
+}
 
 /** The stored identity of one construct: its folder plus the path within that folder. */
 export function recentKey(folderKey: string, rel: string): string {
