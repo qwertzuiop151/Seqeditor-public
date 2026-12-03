@@ -3,8 +3,9 @@
 // indexer, the digest comparator's "add from folder").
 //
 // `.sbd` (SeqBuilder binary) is the one format bio-parsers can't read — decode it client-side via
-// parseSbdBinary; FASTQ goes through our own reader (io/fastq.ts). Everything else (FASTA / GenBank /
-// SnapGene .dna / .txt) goes through anyToJson.
+// parseSbdBinary; FASTQ goes through our own reader (io/fastq.ts), and so does SnapGene .dna
+// (io/snapgeneDna.ts: the bio-parsers reader dropped every qualifier and the primers). Everything else
+// (FASTA / GenBank / .txt) goes through anyToJson.
 // Colours are stamped by applyAppearanceScheme so all three views agree. A file that
 // yields no usable sequence THROWS — never a silent bare sequence.
 //
@@ -15,6 +16,7 @@
 import { anyToJson, validateSequenceArray } from '@teselagen/bio-parsers'
 import { openSbd } from './openSbd'
 import { isFastqFileName, parseFastq } from './fastq'
+import { parseSnapgeneDna } from './snapgeneDna'
 import { applyAppearanceScheme } from '../editor/appearance'
 import { AMBIGUOUS_TEXT_EXTENSIONS, correctedFileName, fileExtension } from './sniffSequenceFormat'
 import { isSequenceFile, isSupportedFile, notASequenceFileMessage, unsupportedFileMessage } from './fileTypes'
@@ -113,7 +115,7 @@ export async function parseSequenceFile(file: File, opts: ParseOptions = {}): Pr
       : await anyToJson(genbankSource, { acceptParts: true, fileName: file.name })
   } else {
     // Non-ambiguous extensions still reach the same repair, but only when they are text: a binary
-    // (.dna, .ab1) must go to anyToJson as a File.
+    // (.ab1) must go to anyToJson as a File.
     if (GENBANK_EXTENSIONS.has(fileExtension(file.name))) {
       const whole = await file.text()
       const { first: text, rest } = splitFirstGenbankRecord(whole)
@@ -123,6 +125,9 @@ export async function parseSequenceFile(file: File, opts: ParseOptions = {}): Pr
       rawGenbankText = text
       repairChangedContent = repaired.repairs.some(isCaretRepair)
       results = await anyToJson(genbankSource, { acceptParts: true, fileName: file.name })
+    } else if (fileExtension(file.name) === 'dna') {
+      // SnapGene: our own reader of the packets (io/snapgeneDna.ts), which keeps what the bio-parsers reader dropped: every qualifier, the primers, and a gap segment as no location.
+      results = await snapgeneResults(file)
     } else {
       results = await anyToJson(file, { acceptParts: true })
     }
@@ -192,6 +197,35 @@ export async function parseSequenceFile(file: File, opts: ParseOptions = {}): Pr
     return first.parsedSequence
   }
   throw new Error(first?.messages?.join(' ') || 'Could not open file.')
+}
+
+// A SnapGene .dna file as the result list anyToJson gives, so that everything below the parser treats it as before (the tidy-up of bio-parsers, the colours, the topology rule). A file that
+// is no SnapGene file, or ends inside a packet, is a failed result with the sentence of the reader, which the caller throws.
+async function snapgeneResults(file: File) {
+  let dna
+  try {
+    dna = parseSnapgeneDna(new Uint8Array(await file.arrayBuffer()))
+  } catch (e) {
+    return [{ success: false, messages: [e instanceof Error ? e.message : String(e)] }]
+  }
+  const { name, ...rest } = dna
+  const stem = file.name.replace(/\.[^./\\]*$/, '')
+  // The tidy-up of bio-parsers reads the notes of a feature as GenBank text: it removes /label, else /gene, else /name (they stood for the feature's name), moves "sequence:" notes into the bases and
+  // reads pragmas. The qualifiers of a .dna file are none of that, so the features go through it WITHOUT notes, marked by a number, and the notes of the file are put back on the features that
+  // come out (primers carry none).
+  const marked = dna.features.map((f, i) => ({ ...f, notes: {}, id: `snapgene-feature-${i}` }))
+  const results = validateSequenceArray(
+    [{ success: true, messages: [], parsedSequence: { ...rest, features: marked, name: name ?? stem, description: dna.description ?? '', size: dna.sequence.length } }],
+    { acceptParts: true, isProtein: false },
+  )
+  const out = (results[0]?.parsedSequence ?? {}) as { features?: unknown }
+  for (const f of asOveArray<{ id?: string; notes?: Record<string, string[]> }>(out.features)) {
+    const at = /^snapgene-feature-(\d+)$/.exec(f.id ?? '')
+    if (!at) continue
+    f.notes = dna.features[Number(at[1])].notes
+    delete f.id
+  }
+  return results
 }
 
 // FASTQ (11.11.2026) goes through OUR reader (io/fastq.ts; the reasons are measured there). Opened by

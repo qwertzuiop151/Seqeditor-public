@@ -1,0 +1,919 @@
+{
+ "GFPuv_025_fwdfeature_revfeature_circular.dna": {
+  "length": 1280,
+  "features": [
+   {
+    "name": "fwdFeature",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 299,
+    "end": 399,
+    "locations": null,
+    "notes": {}
+   },
+   {
+    "name": "revFeature",
+    "type": "misc_feature",
+    "strand": -1,
+    "start": 499,
+    "end": 599,
+    "locations": null,
+    "notes": {}
+   }
+  ],
+  "primerSites": []
+ },
+ "T7-promoter.dna": {
+  "length": 19,
+  "features": [
+   {
+    "name": "T7 promoter",
+    "type": "promoter",
+    "strand": 1,
+    "start": 0,
+    "end": 18,
+    "locations": null,
+    "notes": {
+     "note": [
+      "promoter for bacteriophage T7 RNA polymerase"
+     ]
+    }
+   }
+  ],
+  "primerSites": []
+ },
+ "addgene-plasmid-50004-sequence-74675.dna": {
+  "length": 2686,
+  "features": [
+   {
+    "name": "AmpR promoter",
+    "type": "promoter",
+    "strand": -1,
+    "start": 2486,
+    "end": 2590,
+    "locations": null,
+    "notes": {
+     "gene": [
+      "bla"
+     ]
+    }
+   },
+   {
+    "name": "AmpR",
+    "type": "CDS",
+    "strand": -1,
+    "start": 1625,
+    "end": 2485,
+    "locations": [
+     {
+      "start": 1625,
+      "end": 2416
+     },
+     {
+      "start": 2417,
+      "end": 2485
+     }
+    ],
+    "notes": {
+     "product": [
+      "β-lactamase"
+     ],
+     "codon_start": [
+      "1"
+     ],
+     "translation": [
+      "MSIQHFRVALIPFFAAFCLPVFA,HPETLVKVKDAEDQLGARVGYIELDLNSGKILESFRPEERFPMMSTFKVLLCGAVLSRIDAGQEQLGRRIHYSQNDLVEYSPVTEKHLTDGMTVRELCSAAITMSDNTAANLLLTTIGGPKELTAFLHNMGDHVTRLDRWEPELNEAIPNDERDTTMPVAMATTLRKLLTGELLTLASRQQLIDWMEADKVAGPLLRSALPAGWFIADKSGAGERGSRGIIAALGPDGKPSRIVVIYTTGSQATMDERNRQIAEIGASLIKHW*"
+     ],
+     "transl_table": [
+      "1"
+     ],
+     "gene": [
+      "bla"
+     ],
+     "note": [
+      "confers resistance to ampicillin, carbenicillin, and related antibiotics"
+     ]
+    }
+   },
+   {
+    "name": "lac promoter",
+    "type": "promoter",
+    "strand": -1,
+    "start": 512,
+    "end": 542,
+    "locations": [
+     {
+      "start": 512,
+      "end": 518
+     },
+     {
+      "start": 519,
+      "end": 536
+     },
+     {
+      "start": 537,
+      "end": 542
+     }
+    ],
+    "notes": {
+     "note": [
+      "promoter for the E. coli lac operon"
+     ]
+    }
+   },
+   {
+    "name": "CAP binding site",
+    "type": "protein_bind",
+    "strand": 1,
+    "start": 557,
+    "end": 578,
+    "locations": null,
+    "notes": {
+     "bound_moiety": [
+      "E. coli catabolite activator protein"
+     ],
+     "note": [
+      "CAP binding activates transcription in the presence of cAMP."
+     ]
+    }
+   },
+   {
+    "name": "lac operator",
+    "type": "protein_bind",
+    "strand": 1,
+    "start": 488,
+    "end": 504,
+    "locations": null,
+    "notes": {
+     "bound_moiety": [
+      "lac repressor encoded by lacI"
+     ],
+     "note": [
+      "The lac repressor binds to the lac operator to inhibit transcription in E. coli. This inhibition can be relieved by adding lactose or isopropyl-β-D-thiogalactopyranoside (IPTG)."
+     ]
+    }
+   },
+   {
+    "name": "ori",
+    "type": "rep_origin",
+    "strand": -1,
+    "start": 866,
+    "end": 1454,
+    "locations": null,
+    "notes": {
+     "direction": [
+      "LEFT"
+     ],
+     "note": [
+      "high-copy-number ColE1/pMB1/pBR322/pUC origin of replication"
+     ]
+    }
+   },
+   {
+    "name": "MCS",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 398,
+    "end": 454,
+    "locations": null,
+    "notes": {
+     "gene": [
+      ""
+     ],
+     "note": [
+      "pUC18/19 multiple cloning site"
+     ]
+    }
+   },
+   {
+    "name": "M13 fwd",
+    "type": "primer_bind",
+    "strand": 1,
+    "start": 378,
+    "end": 394,
+    "locations": null,
+    "notes": {
+     "note": [
+      "common sequencing primer, one of multiple similar variants"
+     ]
+    }
+   },
+   {
+    "name": "M13 rev",
+    "type": "primer_bind",
+    "strand": -1,
+    "start": 464,
+    "end": 480,
+    "locations": null,
+    "notes": {
+     "note": [
+      "common sequencing primer, one of multiple similar variants"
+     ]
+    }
+   },
+   {
+    "name": "lacZα",
+    "type": "CDS",
+    "strand": -1,
+    "start": 145,
+    "end": 468,
+    "locations": null,
+    "notes": {
+     "product": [
+      "LacZα fragment of β-galactosidase"
+     ],
+     "codon_start": [
+      "1"
+     ],
+     "translation": [
+      "MTMITNSSSVPGDPLESTCRHASLALAVVLQRRDWENPGVTQLNRLAAHPPFASWRNSEEARTDRPSQQLRSLNGEWRLMRYFLLTHLCGISHRIWCTLSTICSDAA*"
+     ],
+     "transl_table": [
+      "1"
+     ],
+     "gene": [
+      "lacZ fragment"
+     ]
+    }
+   }
+  ],
+  "primerSites": [
+   {
+    "name": "Amp-R",
+    "strand": 1,
+    "start": 2248,
+    "end": 2267
+   },
+   {
+    "name": "L4440",
+    "strand": -1,
+    "start": 695,
+    "end": 712
+   },
+   {
+    "name": "M13 Forward",
+    "strand": 1,
+    "start": 377,
+    "end": 394
+   },
+   {
+    "name": "M13 Reverse",
+    "strand": -1,
+    "start": 464,
+    "end": 480
+   },
+   {
+    "name": "M13/pUC Forward",
+    "strand": 1,
+    "start": 363,
+    "end": 385
+   },
+   {
+    "name": "M13/pUC Reverse",
+    "strand": -1,
+    "start": 477,
+    "end": 499
+   },
+   {
+    "name": "pBR322ori-F",
+    "strand": -1,
+    "start": 946,
+    "end": 965
+   },
+   {
+    "name": "pBRforEco",
+    "strand": 1,
+    "start": 2658,
+    "end": 2676
+   },
+   {
+    "name": "pGEX 3'",
+    "strand": -1,
+    "start": 28,
+    "end": 50
+   },
+   {
+    "name": "pRS-marker",
+    "strand": 1,
+    "start": 150,
+    "end": 169
+   }
+  ]
+ },
+ "linebreak_in_qualifier_text.dna": {
+  "length": 246,
+  "features": [
+   {
+    "name": "oriT",
+    "type": "oriT",
+    "strand": 1,
+    "start": 0,
+    "end": 245,
+    "locations": null,
+    "notes": {
+     "note": [
+      "Origin of transference region of RP4 plasmid"
+     ]
+    }
+   }
+  ],
+  "primerSites": [
+   {
+    "name": "AC4_Fragment.REV",
+    "strand": 1,
+    "start": 153,
+    "end": 162
+   },
+   {
+    "name": "P.SEVA.AbR.R",
+    "strand": -1,
+    "start": 20,
+    "end": 40
+   },
+   {
+    "name": "P.SEVA.ORI.F",
+    "strand": 1,
+    "start": 206,
+    "end": 223
+   }
+  ]
+ },
+ "looped_feature_origin.dna": {
+  "length": 10,
+  "features": [
+   {
+    "name": "looped_from_origin",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 0,
+    "end": 9,
+    "locations": null,
+    "notes": {}
+   }
+  ],
+  "primerSites": []
+ },
+ "pFA-KanMX4.dna": {
+  "length": 3941,
+  "features": [
+   {
+    "name": "SP6 promoter",
+    "type": "promoter",
+    "strand": 1,
+    "start": 3924,
+    "end": 1,
+    "locations": null,
+    "notes": {
+     "note": [
+      "promoter for bacteriophage SP6 RNA polymerase"
+     ]
+    }
+   },
+   {
+    "name": "T7 promoter",
+    "type": "promoter",
+    "strand": -1,
+    "start": 1578,
+    "end": 1596,
+    "locations": null,
+    "notes": {
+     "note": [
+      "promoter for bacteriophage T7 RNA polymerase"
+     ]
+    }
+   },
+   {
+    "name": "AmpR promoter",
+    "type": "promoter",
+    "strand": -1,
+    "start": 3474,
+    "end": 3578,
+    "locations": null,
+    "notes": {
+     "gene": [
+      "bla"
+     ]
+    }
+   },
+   {
+    "name": "TEF terminator",
+    "type": "terminator",
+    "strand": 1,
+    "start": 1273,
+    "end": 1470,
+    "locations": null,
+    "notes": {
+     "note": [
+      "Ashbya gossypii TEF terminator"
+     ]
+    }
+   },
+   {
+    "name": "TEF promoter",
+    "type": "promoter",
+    "strand": 1,
+    "start": 114,
+    "end": 457,
+    "locations": null,
+    "notes": {
+     "note": [
+      "Ashbya gossypii TEF promoter"
+     ]
+    }
+   },
+   {
+    "name": "ori",
+    "type": "rep_origin",
+    "strand": -1,
+    "start": 1854,
+    "end": 2442,
+    "locations": null,
+    "notes": {
+     "note": [
+      "high-copy-number colE1/pMB1/pBR322/pUC origin of replication"
+     ],
+     "direction": [
+      "LEFT"
+     ]
+    }
+   },
+   {
+    "name": "KanR",
+    "type": "CDS",
+    "strand": 1,
+    "start": 458,
+    "end": 1267,
+    "locations": null,
+    "notes": {
+     "translation": [
+      "MGKEKTHVSRPRLNSNMDADLYGYKWARDNVGQSGATIYRLYGKPDAPELFLKHGKGSVANDVTDEMVRLNWLTEFMPLPTIKHFIRTPDDAWLLTTAIPGKTAFQVLEEYPDSGENIVDALAVFLRRLHSIPVCNCPFNSDRVFRLAQAQSRMNNGLVDASDFDDERNGWPVEQVWKEMHKLLPFSPDSVVTHGDFSLDNLIFDEGKLIGCIDVGRVGIADRYQDLAILWNCLGEFSPSLQKRLFQKYGIDNPDMNKLQFHLMLDEFF*"
+     ],
+     "product": [
+      "aminoglycoside phosphotransferase"
+     ],
+     "note": [
+      "confers resistance to kanamycin in bacteria or G418 (Geneticin®) in eukaryotes"
+     ],
+     "transl_table": [
+      "1"
+     ],
+     "codon_start": [
+      "1"
+     ],
+     "gene": [
+      "aph(3')-Ia"
+     ]
+    }
+   },
+   {
+    "name": "AmpR",
+    "type": "CDS",
+    "strand": -1,
+    "start": 2613,
+    "end": 3473,
+    "locations": [
+     {
+      "start": 2613,
+      "end": 3404
+     },
+     {
+      "start": 3405,
+      "end": 3473
+     }
+    ],
+    "notes": {
+     "translation": [
+      "MSIQHFRVALIPFFAAFCLPVFA,HPETLVKVKDAEDQLGARVGYIELDLNSGKILESFRPEERFPMMSTFKVLLCGAVLSRIDAGQEQLGRRIHYSQNDLVEYSPVTEKHLTDGMTVRELCSAAITMSDNTAANLLLTTIGGPKELTAFLHNMGDHVTRLDRWEPELNEAIPNDERDTTMPVAMATTLRKLLTGELLTLASRQQLIDWMEADKVAGPLLRSALPAGWFIADKSGAGERGSRGIIAALGPDGKPSRIVVIYTTGSQATMDERNRQIAEIGASLIKHW*"
+     ],
+     "product": [
+      "β-lactamase"
+     ],
+     "note": [
+      "confers resistance to ampicillin, carbenicillin, and related antibiotics"
+     ],
+     "transl_table": [
+      "1"
+     ],
+     "codon_start": [
+      "1"
+     ],
+     "gene": [
+      "bla"
+     ]
+    }
+   },
+   {
+    "name": "kanMX",
+    "type": "gene",
+    "strand": 1,
+    "start": 114,
+    "end": 1470,
+    "locations": null,
+    "notes": {
+     "note": [
+      "yeast selectable marker conferring kanamycin resistance"
+     ]
+    }
+   }
+  ],
+  "primerSites": []
+ },
+ "sample-d.dna": {
+  "length": 1000,
+  "features": [
+   {
+    "name": "FeatureB",
+    "type": "misc_binding",
+    "strand": 1,
+    "start": 499,
+    "end": 699,
+    "locations": null,
+    "notes": {
+     "bound_moiety": [
+      "Random DNA-Binding Protein 1"
+     ],
+     "note": [
+      "Sample feature B"
+     ]
+    }
+   },
+   {
+    "name": "FeatureA",
+    "type": "promoter",
+    "strand": 1,
+    "start": 49,
+    "end": 149,
+    "locations": null,
+    "notes": {
+     "note": [
+      "Sample feature A"
+     ]
+    }
+   },
+   {
+    "name": "FeatureC",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 700,
+    "end": 719,
+    "locations": null,
+    "notes": {
+     "note": [
+      "Sample feature C, with explicit label",
+      "Another note for sample feature C"
+     ]
+    }
+   },
+   {
+    "name": "FeatureD",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 720,
+    "end": 739,
+    "locations": null,
+    "notes": {
+     "label": [
+      "SampleFeatureD"
+     ],
+     "note": [
+      "Sample feature D, with a label different from the feature name"
+     ]
+    }
+   }
+  ],
+  "primerSites": []
+ },
+ "sample-f.dna": {
+  "length": 1000,
+  "features": [
+   {
+    "name": "FeatureB",
+    "type": "terminator",
+    "strand": -1,
+    "start": 399,
+    "end": 723,
+    "locations": [
+     {
+      "start": 399,
+      "end": 498
+     },
+     {
+      "start": 516,
+      "end": 633
+     },
+     {
+      "start": 634,
+      "end": 723
+     }
+    ],
+    "notes": {
+     "note": [
+      "An example of a reverse-strand split feature"
+     ]
+    }
+   },
+   {
+    "name": "FeatureA",
+    "type": "rep_origin",
+    "strand": 1,
+    "start": 160,
+    "end": 240,
+    "locations": [
+     {
+      "start": 160,
+      "end": 179
+     },
+     {
+      "start": 187,
+      "end": 206
+     },
+     {
+      "start": 214,
+      "end": 240
+     }
+    ],
+    "notes": {
+     "direction": [
+      "RIGHT"
+     ],
+     "note": [
+      "An example of a split feature"
+     ]
+    }
+   }
+  ],
+  "primerSites": [
+   {
+    "name": "Primer 1",
+    "strand": 1,
+    "start": 751,
+    "end": 775
+   }
+  ]
+ },
+ "sample-hybridization-params.dna": {
+  "length": 2414,
+  "features": [
+   {
+    "name": "hht2-ORF",
+    "type": "CDS",
+    "strand": 1,
+    "start": 1000,
+    "end": 1413,
+    "locations": null,
+    "notes": {
+     "codon_start": [
+      "1"
+     ],
+     "transl_table": [
+      "1"
+     ],
+     "translation": [
+      "MARTKQTARKSTGGKAPRKQLASKAARKSAPPTTGGVKKPHRYRPGTVALREIRRYQKSTELLIRKLPFQRLVREIAQDFKTDLRFQSSAIGALQEAVEAYLVSLFEDTNLCAIHGKRVTIQPKDMQLARRLRGERS*"
+     ]
+    }
+   },
+   {
+    "name": "1000US",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 0,
+    "end": 999,
+    "locations": null,
+    "notes": {}
+   },
+   {
+    "name": "1000DS",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 1414,
+    "end": 2413,
+    "locations": null,
+    "notes": {}
+   },
+   {
+    "name": "hht2(postORF)",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 1414,
+    "end": 1493,
+    "locations": null,
+    "notes": {
+     "note": [
+      "tail for long reverse primer for tagging hht2"
+     ]
+    }
+   },
+   {
+    "name": "hht2(Cter)",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 1331,
+    "end": 1410,
+    "locations": null,
+    "notes": {
+     "note": [
+      "tail of long forward primer for tagging hht2"
+     ]
+    }
+   }
+  ],
+  "primerSites": [
+   {
+    "name": "XhoI-hht2(US)-Fwd",
+    "strand": 1,
+    "start": 497,
+    "end": 515
+   },
+   {
+    "name": "XmaI-hht2(Cter)-Rev",
+    "strand": -1,
+    "start": 1396,
+    "end": 1410
+   }
+  ]
+ },
+ "test_sequence_1.dna": {
+  "length": 8016,
+  "features": [
+   {
+    "name": "homology",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 0,
+    "end": 3,
+    "locations": null,
+    "notes": {
+     "label": [
+      "homology",
+      "nonstandard type:  Feature"
+     ]
+    }
+   },
+   {
+    "name": "KanR",
+    "type": "CDS",
+    "strand": 1,
+    "start": 504,
+    "end": 1203,
+    "locations": null,
+    "notes": {}
+   },
+   {
+    "name": "RepO_2",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 2004,
+    "end": 2503,
+    "locations": null,
+    "notes": {
+     "label": [
+      "RepO_2",
+      "nonstandard type:  rep._origin"
+     ]
+    }
+   },
+   {
+    "name": "From receptor (RECEPTOR)",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 4,
+    "end": 3003,
+    "locations": null,
+    "notes": {
+     "note": [
+      "From receptor (RECEPTOR)",
+      "/source=receptor (RECEPTOR)"
+     ]
+    }
+   },
+   {
+    "name": "homology",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 3004,
+    "end": 3007,
+    "locations": null,
+    "notes": {
+     "label": [
+      "homology",
+      "nonstandard type:  Feature"
+     ]
+    }
+   },
+   {
+    "name": "pA",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 3018,
+    "end": 3997,
+    "locations": null,
+    "notes": {
+     "label": [
+      "pA",
+      "nonstandard type:  annotation"
+     ]
+    }
+   },
+   {
+    "name": "From parta",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 3008,
+    "end": 4007,
+    "locations": null,
+    "notes": {
+     "note": [
+      "From parta",
+      "/source=parta"
+     ]
+    }
+   },
+   {
+    "name": "homology",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 4008,
+    "end": 4011,
+    "locations": null,
+    "notes": {
+     "label": [
+      "homology",
+      "nonstandard type:  Feature"
+     ]
+    }
+   },
+   {
+    "name": "pB",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 4022,
+    "end": 6001,
+    "locations": null,
+    "notes": {
+     "label": [
+      "pB",
+      "nonstandard type:  annotation"
+     ]
+    }
+   },
+   {
+    "name": "From partb",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 4012,
+    "end": 6011,
+    "locations": null,
+    "notes": {
+     "note": [
+      "From partb",
+      "/source=partb"
+     ]
+    }
+   },
+   {
+    "name": "homology",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 6012,
+    "end": 6015,
+    "locations": null,
+    "notes": {
+     "label": [
+      "homology",
+      "nonstandard type:  Feature"
+     ]
+    }
+   },
+   {
+    "name": "pC",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 6026,
+    "end": 8005,
+    "locations": null,
+    "notes": {
+     "label": [
+      "pC",
+      "nonstandard type:  annotation"
+     ]
+    }
+   },
+   {
+    "name": "From partc",
+    "type": "misc_feature",
+    "strand": 1,
+    "start": 6016,
+    "end": 8015,
+    "locations": null,
+    "notes": {
+     "note": [
+      "From partc",
+      "/source=partc"
+     ]
+    }
+   }
+  ],
+  "primerSites": []
+ }
+}

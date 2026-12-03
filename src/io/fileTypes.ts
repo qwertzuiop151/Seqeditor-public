@@ -4,7 +4,7 @@
 // from here so they can't diverge when a new format is added.
 //
 // Routing (unchanged, lives at the call sites): `.seqdesign` → the Designer (openDesignFile); `.seqaln`, `.seqcloning` and `.seqgoldengate` → the window they were saved from
-// (workspace/toolDocuments.ts); `.sbd` → client-side parseSbdBinary (openSbd); everything else → bio-parsers' anyToJson.
+// (workspace/toolDocuments.ts); `.sbd` → client-side parseSbdBinary (openSbd); `.dna` → our own reader of the SnapGene packets (snapgeneDna); everything else → bio-parsers' anyToJson.
 
 /** Sequence formats (open into a sequence window).
  *

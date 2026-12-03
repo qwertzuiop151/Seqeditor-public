@@ -76,12 +76,17 @@ describe('IMPORT-01 — FASTA opens via anyToJson', () => {
   })
 })
 
-describe('IMPORT-04 — SnapGene .dna opens via snapgeneToJson', () => {
-  // No committed .dna fixture: SnapGene .dna is a proprietary binary and no
-  // minimal valid sample was obtainable in src/fixtures/ or the project folder
-  // at authoring time — and fabricating one would be dishonest test data.
-  // anyToJson still routes a real .dna -> snapgeneToJson; that wiring is covered
-  // by Plan 02-03's OVE-native import path and verified manual-in-browser
-  // (drag a real .dna into the mounted editor). See 02-02-SUMMARY.md.
-  it.skip('IMPORT-04 — .dna parser (manual-in-browser: no committed .dna fixture)', () => {})
+describe('IMPORT-04 — SnapGene .dna opens through our own reader of the packets', () => {
+  // Real .dna files of public test collections are committed since 2.17.13 (src/fixtures/dna/, with the
+  // expectation made from the packets of each file and checked against Biopython); the reader is
+  // io/snapgeneDna.ts and is tested in io/snapgeneDna.test.ts (the packets) and io/snapgeneDnaOpenPath.test.ts (the open path).
+  it('IMPORT-04 — a .dna file opens with its sequence and its annotated feature', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { parseSequenceFile } = await import('../io/parseSequenceFile')
+    const sd = await parseSequenceFile(new File([readFileSync(new URL('./dna/T7-promoter.dna', import.meta.url))], 'T7-promoter.dna'))
+    expect(sd.sequence?.length).toBe(19)
+    const features = Object.values((sd as { features?: Record<string, unknown> }).features ?? {}) as { name: string; notes?: Record<string, string[]> }[]
+    expect(features.length).toBe(1)
+    expect(Object.keys(features[0].notes ?? {}).length).toBeGreaterThan(0)
+  })
 })
