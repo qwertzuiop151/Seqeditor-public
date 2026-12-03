@@ -151,7 +151,7 @@ describe('Type IIS in two steps: a part carried at the end of a first-step chain
     for (const f of added) expect(map.sequence.slice(f.start, f.end + 1)).not.toBe(seqS)
   })
 
-  it('every base of every product is either one a primer added or one of the molecule it was made from', () => {
+  it('every base of every product is either one a primer added, one of the molecule it was made from, or one of a neighbouring part that a tail carries', () => {
     const map = assemblyMapOfPlan(plan, 'two', annotated)
     let at = 0
     for (const a of plan.amplicons) {
@@ -159,7 +159,8 @@ describe('Type IIS in two steps: a part carried at the end of a first-step chain
       const added = inside.filter((f) => /^\d+ nt added$/.test(f.name)).reduce((t, f) => t + f.end - f.start + 1, 0)
       const own = inside.map((f) => /^(\d+) of the \d+ bp of .* are in this product$/.exec(f.notes?.note?.[0] ?? '')).find((m) => m)
       expect(own, a.name).toBeTruthy()
-      expect(added + Number(own![1]), a.name).toBe(a.sequence.length)
+      const neighbours = inside.filter((f) => (f.notes?.note ?? []).some((t) => /bases of the construct itself, not added bases/.test(t))).reduce((t, f) => t + f.end - f.start + 1, 0)
+      expect(added + neighbours + Number(own![1]), a.name).toBe(a.sequence.length)
       at += a.sequence.length + ASSEMBLY_MAP_SPACER
     }
   })

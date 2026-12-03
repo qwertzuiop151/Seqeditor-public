@@ -322,3 +322,17 @@ export const OWN_BASES_LEGEND =
 
 /** The colour of each role, for the text of an oligo and for the features drawn on the junction lines. */
 export const OLIGO_ROLE_COLOR: Record<OligoRole, string> = { clamp: '#8b93a1', site: '#e4a15c', spacer: '#6aa9ff', overhang: '#6fcf97', overlap: '#6fcf97', tail: '#c792ea', template: '#9fb0cc' }
+
+/**
+ * The order in which the junctions of a plan are listed: the one at the TOP of the ring first, then along the ring. The ring starts at the top with the first part, so the junction in front of the first part (the
+ * one that closes the circle) is the first thing on the ring and the first of the list (03.12.2026: "what is on top in a circle is the beginning, not the end"). Returns indexes into `junctions`.
+ */
+export function junctionListOrder(junctions: readonly Pick<Junction, 'rightPart'>[], firstPart: string | undefined): number[] {
+  const order = junctions.map((_, i) => i)
+  const top = firstPart === undefined ? -1 : junctions.findIndex((j) => j.rightPart === firstPart)
+  if (top > 0) {
+    order.splice(top, 1)
+    order.unshift(top)
+  }
+  return order
+}

@@ -11,6 +11,7 @@ import { revComp } from '../../util/dna'
 import type { MadeBy, PartTemplate } from './cloningTypes'
 import { reversedAnnotations, type PartAnnotation } from './partAnnotations'
 import { mod } from '../../util/circular'
+import { movedTo } from './partsRingModel'
 
 export interface AssemblyPart {
   id: string
@@ -322,6 +323,14 @@ export function moveAssemblyPart(id: string, delta: -1 | 1) {
   if (i < 0 || j < 0 || j >= list.length) return
   ;[list[i], list[j]] = [list[j], list[i]]
   save(list)
+}
+
+/** Move a part to a place in the list (the place it has once it is there: drag and drop on the ring); the list is a circle that begins at the top of the ring. */
+export function moveAssemblyPartTo(id: string, to: number) {
+  const list = load()
+  const i = list.findIndex((p) => p.id === id)
+  if (i < 0 || to < 0 || to >= list.length || to === i) return
+  save(movedTo(list, i, to))
 }
 
 /** Test hook: forget the cached list so the next read goes to storage again. */

@@ -91,7 +91,7 @@ describe('the wiring of the choice in the window', () => {
   })
 
   it('writes the choice of a part to the list when a way is clicked, back to PCR as no choice', () => {
-    expect(column).toContain('onChoose={(way) => setAssemblyPartMadeBy(p.id, way)}')
+    expect(column).toContain('onChoose={(way) => setAssemblyPartMadeBy(part.id, way)}')
   })
 
   it('shows the buttons of a failure where the failure is told, and a click makes the named part the way the button names', () => {

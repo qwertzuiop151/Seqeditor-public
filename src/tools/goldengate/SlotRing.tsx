@@ -4,12 +4,9 @@
 // holding the focus) is drawn lifted, and the one the user pinned is drawn with a heavier outline; what a segment does is the caller's (`RingStage.tsx`). Pure drawing; the model is `slotRingModel.ts`.
 import { useId, type KeyboardEvent } from 'react'
 import { CHROME_MUTED, CHROME_TEXT } from '../../ui/chromeColors'
+import { PART_FILL, PART_FILL_LIFTED, RING_TAU as TAU, fitText, ringArcPath, ringMeasures, ringTextRoom, ringTextRun } from '../../ui/ringDrawing'
 import { isActivationKey } from '../../util/keyActivate'
 import type { RingSegment, SlotRingModel } from './slotRingModel'
-
-const TAU = Math.PI * 2
-const PART_FILL = '#2b79c2'
-const PART_FILL_LIFTED = '#3f8fdc'
 
 /** What stands on the ring for a plasmid: the name inside the brackets where it has one ("002 (pGGA002)" is "pGGA002"), else the name. */
 export const shortPartName = (name: string): string => /\(([^)]+)\)/.exec(name)?.[1] ?? name
@@ -17,20 +14,7 @@ export const shortPartName = (name: string): string => /\(([^)]+)\)/.exec(name)?
 const slotsOf = (s: RingSegment, n: number): number => (s.to - s.from + n) % n || n
 
 /** The measures of a ring of `n` slots drawn in a square of `size`: one definition for the drawing and for whatever stands beside it. */
-const geometryOf = (size: number, n: number) => {
-  const c = size / 2
-  const rOut = size * 0.36
-  const rIn = rOut - size * 0.1
-  return {
-    c,
-    rOut,
-    rIn,
-    rMid: (rOut + rIn) / 2,
-    rLabel: rOut + size * 0.085,
-    gap: 0.02,
-    at: (k: number) => -Math.PI / 2 + (k / n) * TAU,
-  }
-}
+const geometryOf = (size: number, n: number) => ({ ...ringMeasures(size), at: (k: number) => -Math.PI / 2 + (k / n) * TAU })
 
 /** The angles a segment covers (the small gap left on both sides included) and the one in its middle. */
 const anglesOf = (s: RingSegment, n: number, g: ReturnType<typeof geometryOf>) => {
@@ -72,18 +56,11 @@ export default function SlotRing({ model, size = 240, hoverIndex = null, pinnedI
   const n = model.slotCount
   if (n < 2) return null
   const g = geometryOf(size, n)
-  const { c, rOut, rIn, rMid, rLabel } = g
+  const { c, rOut, rMid, rLabel } = g
   const pt = (r: number, a: number) => `${(c + r * Math.cos(a)).toFixed(2)} ${(c + r * Math.sin(a)).toFixed(2)}`
   const arcs = (s: RingSegment) => {
     const { a0, a1, mid } = anglesOf(s, n, g)
-    const large = a1 - a0 > Math.PI ? 1 : 0
-    return {
-      a0,
-      a1,
-      mid,
-      large,
-      d: `M ${pt(rOut, a0)} A ${rOut} ${rOut} 0 ${large} 1 ${pt(rOut, a1)} L ${pt(rIn, a1)} A ${rIn} ${rIn} 0 ${large} 0 ${pt(rIn, a0)} Z`,
-    }
+    return { a0, a1, mid, ...ringArcPath(g, a0, a1) }
   }
   // the measures follow the size up to a limit, so that a large ring does not carry large letters
   const fontPx = Math.min(15, Math.max(9, size * 0.045))
@@ -116,12 +93,9 @@ export default function SlotRing({ model, size = 240, hoverIndex = null, pinnedI
         const pathId = `${uid}p${i}`
         const pinned = pinnedIndex === i
         const lifted = pinned || hoverIndex === i
-        // the text runs along the middle of the stretch, the right way up: the lower half of the circle is read against the clockwise run
-        const lower = Math.sin(a.mid) > 0
-        const run = lower ? `M ${pt(rMid, a.a1)} A ${rMid} ${rMid} 0 ${a.large} 0 ${pt(rMid, a.a0)}` : `M ${pt(rMid, a.a0)} A ${rMid} ${rMid} 0 ${a.large} 1 ${pt(rMid, a.a1)}`
-        const room = Math.floor((rMid * (a.a1 - a.a0)) / (fontPx * 0.62))
-        const full = part ? shortPartName(s.name) : ''
-        const text = full.length <= room ? full : room >= 4 ? `${full.slice(0, room - 1)}…` : ''
+        // the text runs along the middle of the stretch, the right way up (ui/ringDrawing.ts)
+        const run = ringTextRun(g, a.a0, a.a1)
+        const text = fitText(part ? shortPartName(s.name) : '', ringTextRoom(g, a.a0, a.a1, fontPx))
         const arm = Math.min(size * 0.028, (rMid * (a.a1 - a.a0)) / 5)
         const [px, py] = pt(rMid, a.mid).split(' ').map(Number)
         return (

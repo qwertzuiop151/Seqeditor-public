@@ -202,8 +202,8 @@ describe('the row of the part in the junction area', () => {
     })
     const order = [...views.keys()]
     await m.unmount()
-    // the part is the second of the three: the junction into it, the part, the junction out of it, the junction that closes the ring
-    expect(order).toEqual(['cc-junction-0', 'cc-overlap-extension-x', 'cc-junction-1', 'cc-junction-2'])
+    // the junction at the top of the ring (in front of the first part, the one that closes the ring) comes first (03.12.2026), then along the ring: the part is the second of the three, so the junction into it, the part, the junction out of it
+    expect(order).toEqual(['cc-junction-2', 'cc-junction-0', 'cc-overlap-extension-x', 'cc-junction-1'])
     const row = views.get('cc-overlap-extension-x')!
     expect(row.fitUncapped).toBe(true)
     expect(row.blankN).toBe(false)
@@ -231,6 +231,6 @@ describe('the row of the part in the junction area', () => {
     })
     const order = [...views.keys()]
     await m.unmount()
-    expect(order).toEqual(['cc-junction-0', 'cc-junction-1', 'cc-junction-2'])
+    expect(order).toEqual(['cc-junction-2', 'cc-junction-0', 'cc-junction-1'])
   })
 })

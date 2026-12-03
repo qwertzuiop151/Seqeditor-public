@@ -5,6 +5,7 @@
 // while the bases agree, never by searching for the whole molecule.
 import { oligoSegments } from './cloningViewModel'
 import type { DesignedPrimer } from './cloningTypes'
+import { mod } from '../../util/circular'
 
 /**
  * How many bases at the OUTER end of an oligo's tail can never be the molecule's own, whatever the bases say: the clamp, the recognition site,
@@ -42,4 +43,39 @@ export function moleculeStretch(full: string, molecule: string, minLo = 0, maxHi
     if (!best || end - start > best.end - best.start) best = { start, end, shift }
   }
   return best
+}
+
+/**
+ * Of the bases a primer put beyond the molecule in its product (in front of it when `front`, behind it otherwise), how many are the finished construct's OWN bases of the neighbouring part: the end of
+ * the left neighbour in front, the start of the right one behind. An enzyme tail is cut off up to the spacer, but the overhang can lie inside the neighbour, and the oligo then carries the bases from the
+ * overhang on (the last of them the neighbour's last base): they are not added bases, whichever the primer. `edge` is the index in the product where the molecule starts (front) or ends (behind), `room` how many
+ * bases lie between that edge and the part of the tail that can never be the construct's own (`outerNonNative`), `at` the index in the construct where the molecule starts (front) or ends (behind). The bases are
+ * compared with the construct itself, not with the planner's bookkeeping.
+ */
+export function neighbourOwnBases(product: string, construct: string, edge: number, room: number, at: number, front: boolean): number {
+  const n = construct.length
+  if (n === 0) return 0
+  let k = 0
+  while (k < room) {
+    const pi = front ? edge - 1 - k : edge + k
+    if (pi < 0 || pi >= product.length) break
+    if (product[pi].toUpperCase() !== construct[front ? mod(at - 1 - k, n) : mod(at + k, n)].toUpperCase()) break
+    k++
+  }
+  return k
+}
+
+/** The parts of the plan the construct stretch `[from, from + len)` (round the construct of length `n`) lies in, in construct order, with where in the stretch each begins and how long its piece is. */
+export function partsOfStretch(parts: readonly { name: string; start: number; length: number }[], from: number, len: number, n: number): { name: string; offset: number; length: number }[] {
+  const out: { name: string; offset: number; length: number }[] = []
+  let done = 0
+  while (done < len) {
+    const pos = mod(from + done, n)
+    const part = parts.find((x) => mod(pos - x.start, n) < x.length)
+    if (!part) return []
+    const take = Math.min(part.length - mod(pos - part.start, n), len - done)
+    out.push({ name: part.name, offset: done, length: take })
+    done += take
+  }
+  return out
 }

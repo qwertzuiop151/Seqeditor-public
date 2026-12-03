@@ -10,7 +10,8 @@ import { revComp } from '../../util/dna'
 import { enzymeGeometry } from './enzymeGeometry'
 import { primersOfAmplicon } from './ampliconPrimers'
 import { overlapParties, tileLayoutOf } from './overlapExtensionLayout'
-import { moleculeStretch, outerNonNative } from './originStretch'
+import { moleculeStretch, neighbourOwnBases, outerNonNative, partsOfStretch } from './originStretch'
+import { oligoTailNote } from './cloningViewModel'
 import type { CloningPlan, DesignedPrimer, PartSpan } from './cloningTypes'
 import type { ProductFeatureOut } from './cloningProduct'
 import { bpOf, isHalfAPrimer, productFeatureOf, type PartAnnotation } from './partAnnotations'
@@ -163,8 +164,20 @@ export function featuresOfAmplicon(plan: CloningPlan, a: CloningPlan['amplicons'
       if (!restored.some((f) => f.name === span.name && f.start === o + start && f.end === o + end - 1)) {
         add({ name: span.name, type: 'misc_feature', start: o + start, end: o + end - 1, strand: 1, notes: { note: [`${end - start} of the ${molecule.length} bp of ${span.name} are in this product`] } })
       }
-      if (start > 0) add({ name: `${start} nt added`, type: 'misc_feature', start: o, end: o + start - 1, strand: 1, notes: { note: [`not part of ${span.name}; from ${fName}`] } })
-      if (end < L) add({ name: `${L - end} nt added`, type: 'misc_feature', start: o + end, end: o + L - 1, strand: 1, notes: { note: [`not part of ${span.name}; from ${rName}`] } })
+      // Type IIS: the oligo can carry bases of the neighbouring part after the spacer (the overhang lies inside the neighbour): the last bases of the left neighbour in front, the first of the right one behind. They are
+      // the construct's own bases, named after their part like the stretches of the oligo diagram, and only the rest (clamp, site, spacer) is "added".
+      const target = plan.target.toUpperCase()
+      const ownFront = fwd?.enzyme ? neighbourOwnBases(seq, target, start, start - outerNonNative(fwd, fwd.enzyme), span.start, true) : 0
+      const ownBack = rev?.enzyme ? neighbourOwnBases(seq, target, end, L - end - outerNonNative(rev, rev.enzyme), span.start + span.length, false) : 0
+      const named = (from: number, len: number, at: number) => partsOfStretch(plan.parts, from, len, n).map((s) => ({ name: `${s.name}, ${s.length} nt`, type: 'misc_feature', start: o + at + s.offset, end: o + at + s.offset + s.length - 1, strand: 1 as const, notes: { note: [oligoTailNote(s.length, s.name, false)] } }))
+      const frontNamed = ownFront ? named(span.start - ownFront, ownFront, start - ownFront) : []
+      const backNamed = ownBack ? named(span.start + span.length, ownBack, end) : []
+      const front = frontNamed.length ? ownFront : 0
+      const back = backNamed.length ? ownBack : 0
+      if (start - front > 0) add({ name: `${start - front} nt added`, type: 'misc_feature', start: o, end: o + start - front - 1, strand: 1, notes: { note: [`not part of ${span.name}; from ${fName}`] } })
+      for (const f of frontNamed) add(f)
+      for (const f of backNamed) add(f)
+      if (L - end - back > 0) add({ name: `${L - end - back} nt added`, type: 'misc_feature', start: o + end + back, end: o + L - 1, strand: 1, notes: { note: [`not part of ${span.name}; from ${rName}`] } })
       for (const f of restored) add(f)
     }
   }

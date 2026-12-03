@@ -33,7 +33,7 @@ describe('the words', () => {
 describe('the three windows', () => {
   it('draw the switch with the one component, the Designer for a block and the other two for a part', () => {
     expect(designer).toMatch(/<AnnotateSwitch thing="block" checked=\{!box\.unmarked\}/)
-    expect(customCloning).toMatch(/<AnnotateSwitch thing="part" checked=\{!p\.unmarked\} onChange=\{\(on\) => setAssemblyPartUnmarked\(p\.id, !on\)\}/)
+    expect(customCloning).toMatch(/<AnnotateSwitch thing="part" checked=\{!part\.unmarked\} onChange=\{\(on\) => setAssemblyPartUnmarked\(part\.id, !on\)\}/)
     expect(goldenGateRing).toMatch(/<AnnotateSwitch thing="part" checked=\{annotated\} onChange=\{onAnnotate\}/)
     // no checkbox of their own beside it
     expect(designer).not.toMatch(/<input type="checkbox"/)

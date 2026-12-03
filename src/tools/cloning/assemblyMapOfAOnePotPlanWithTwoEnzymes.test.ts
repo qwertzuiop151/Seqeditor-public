@@ -33,10 +33,21 @@ function offsetOf(plan: CloningPlan, amplicon: CloningPlan['amplicons'][number])
 
 /**
  * What the bars called "added" must hold at the two ends of a product, worked out from the plan's junctions and parts and not from the map: the clamp, the recognition
- * site and the spacer of the enzyme of the junction that end builds, plus the bases of that junction's window that lie in the NEIGHBOUR (the window starts before the part,
- * or ends behind it). The part's own overhang bases are the part's own.
+ * site and the spacer of the enzyme of the junction that end builds. The part's own overhang bases are the part's own, and so are the bases of that junction's window that lie in the
+ * NEIGHBOUR (the window starts before the part, or ends behind it): the construct's own bases, which the map names after the neighbour and does not call "added" (03.12.2026: a G that
+ * was the last base of the left part read as a base put in by the primer). `expectedNeighbour` is their number at each end.
  */
 function expectedAdded(plan: CloningPlan, a: CloningPlan['amplicons'][number]): { left: number; right: number } {
+  const { left, right } = enclosingGeometry(plan, a)
+  return { left: left.clamp + left.site + left.spacer, right: right.clamp + right.site + right.spacer }
+}
+
+function expectedNeighbour(plan: CloningPlan, a: CloningPlan['amplicons'][number]): { left: number; right: number } {
+  const { left, right } = enclosingGeometry(plan, a)
+  return { left: left.neighbour, right: right.neighbour }
+}
+
+function enclosingGeometry(plan: CloningPlan, a: CloningPlan['amplicons'][number]) {
   const span = plan.parts.find((p) => p.id === a.moleculeId)!
   const n = plan.target.length
   const at = plan.parts.indexOf(span)
@@ -54,9 +65,19 @@ function expectedAdded(plan: CloningPlan, a: CloningPlan['amplicons'][number]): 
   const relLeft = rel(left.start)
   const windowEnd = rel(right.start) + gr.overhangLen
   return {
-    left: gl.clampF.length + gl.site.length + gl.spacerF.length + (relLeft < 0 ? -relLeft : 0),
-    right: gr.clampR.length + gr.site.length + gr.spacerR.length + (windowEnd > span.length ? windowEnd - span.length : 0),
+    left: { clamp: gl.clampF.length, site: gl.site.length, spacer: gl.spacerF.length, neighbour: relLeft < 0 ? -relLeft : 0 },
+    right: { clamp: gr.clampR.length, site: gr.site.length, spacer: gr.spacerR.length, neighbour: windowEnd > span.length ? windowEnd - span.length : 0 },
   }
+}
+
+/** The stretches of the map named after the neighbouring part ("P2, 3 nt"): the construct's own bases a tail carries, in front of the part and behind it. */
+function neighbourOnMap(map: AssemblyMap, plan: CloningPlan, a: CloningPlan['amplicons'][number]): { left: number; right: number } {
+  const o = offsetOf(plan, a)
+  const span = plan.parts.find((p) => p.id === a.moleculeId)!
+  const bar = map.features.find((f) => f.type === 'misc_feature' && f.name === span.name && f.start >= o && f.end <= o + a.length - 1)!
+  const own = map.features.filter((f) => f.start >= o && f.end <= o + a.length - 1 && (f.notes?.note ?? []).some((t) => /bases of the construct itself, not added bases/.test(t)))
+  const sum = (fs: typeof own) => fs.reduce((n, f) => n + f.end - f.start + 1, 0)
+  return { left: sum(own.filter((f) => f.end < bar.start)), right: sum(own.filter((f) => f.start > bar.end)) }
 }
 
 function addedOnMap(map: AssemblyMap, plan: CloningPlan, a: CloningPlan['amplicons'][number]): { left: number; right: number } {
@@ -80,6 +101,7 @@ describe('the assembly map of a Type IIS plan', () => {
     expect(siteBars(map)).toHaveLength(sites)
     expect(overhangBars(map)).toHaveLength(sites)
     for (const a of plan.amplicons) expect(addedOnMap(map, plan, a), a.name).toEqual(expectedAdded(plan, a))
+    for (const a of plan.amplicons) expect(neighbourOnMap(map, plan, a), a.name).toEqual(expectedNeighbour(plan, a))
   })
 
   describe('with two enzymes in one tube', () => {
@@ -124,10 +146,11 @@ describe('the assembly map of a Type IIS plan', () => {
       }
     })
 
-    it('calls "added" only what the primer put there: clamp, site, spacer, and the window bases of the neighbour; at every end', () => {
+    it('calls "added" only what the primer put there (clamp, site, spacer) and names the window bases of the neighbour after it; at every end', () => {
       if (isFailure(plan)) throw new Error(plan.reason)
       const map = assemblyMapOfPlan(plan, 'one pot')
       for (const a of plan.amplicons) expect(addedOnMap(map, plan, a), `${a.name} (${a.enzyme})`).toEqual(expectedAdded(plan, a))
+      for (const a of plan.amplicons) expect(neighbourOnMap(map, plan, a), `${a.name} (${a.enzyme})`).toEqual(expectedNeighbour(plan, a))
     })
   })
 })

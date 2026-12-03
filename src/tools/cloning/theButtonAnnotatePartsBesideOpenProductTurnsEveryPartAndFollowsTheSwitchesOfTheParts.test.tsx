@@ -11,14 +11,14 @@ import { dom, everyNode, type ShimNode } from '../../workspace/headlessDomNodesF
 import { AnnotateAllButton } from '../../ui/AnnotateSwitch'
 import { annotateStateOf } from '../../ui/annotateState'
 import { addAssemblyPart, getAssemblyParts, replaceAssemblyParts, resetAssemblyPartsCache, setAnnotateParts, subscribeAssemblyParts } from './assemblyParts'
-import PartsColumn from './PartsColumn'
+import { CardsOfTheParts } from './cardsOfThePartsForComponentTests'
 
 function Wiring() {
   const parts = useSyncExternalStore(subscribeAssemblyParts, getAssemblyParts)
   return createElement(
     'div',
     null,
-    createElement(PartsColumn, { parts, plan: null, pins: {}, onPin: () => undefined, overhangsChoosable: false }),
+    createElement(CardsOfTheParts, { parts }),
     createElement(AnnotateAllButton, { thing: 'parts', state: annotateStateOf(parts.map((p) => !!p.unmarked), true), onSet: setAnnotateParts }),
   )
 }

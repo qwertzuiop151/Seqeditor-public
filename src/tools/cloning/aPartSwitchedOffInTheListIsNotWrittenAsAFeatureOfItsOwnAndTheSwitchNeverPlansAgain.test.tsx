@@ -13,7 +13,7 @@ import { samePartsApartFromTheirMarking, withTheMarkingOf } from './cloningViewM
 import { isFailure, type CloningPart } from './cloningTypes'
 import type { PartAnnotation } from './partAnnotations'
 import { planCloning } from './planCloning'
-import PartsColumn from './PartsColumn'
+import { CardsOfTheParts } from './cardsOfThePartsForComponentTests'
 import { ANNOTATE_PART_TOOLTIP_CUSTOM_CLONING } from '../../ui/AnnotateSwitch'
 
 describe('the list of parts', () => {
@@ -140,7 +140,7 @@ describe('the switch in the parts list', () => {
     })
   const show = async () => {
     const parts = getAssemblyParts()
-    mounted = await mount(createElement(PartsColumn, { parts, plan: null, pins: {}, onPin: () => undefined, overhangsChoosable: false }))
+    mounted = await mount(createElement(CardsOfTheParts, { parts }))
   }
 
   it('every part shows "Annotate part" with its checkbox, on by default and off for a part that is switched off', async () => {

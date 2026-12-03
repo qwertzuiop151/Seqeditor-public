@@ -51,7 +51,7 @@ describe('the assembly map of a plan', () => {
       }
     })
 
-    it(`${chemistry}: a product is the part plus what the primers added, and nothing else`, () => {
+    it(`${chemistry}: a product is the part, the neighbours' own bases its primers carry, and what the primers added, and nothing else`, () => {
       const plan = planOf(chemistry, 31)
       const map = assemblyMapOfPlan(plan, 'map')
       let checked = 0
@@ -66,8 +66,12 @@ describe('the assembly map of a plan', () => {
         const bases = map.features.find((f) => f.type === 'misc_feature' && inProduct(f) && f.name === span.name)!
         const added = map.features.filter((f) => /nt added$/.test(f.name) && inProduct(f))
         const addedLen = added.reduce((n, f) => n + (f.end - f.start + 1), 0)
-        expect(bases.end - bases.start + 1 + addedLen, a.name).toBe(a.length)
+        // the bases of a neighbouring part that an enzyme tail carries after its spacer are the construct's own bases, named after their part: not "added" (03.12.2026)
+        const neighbours = map.features.filter((f) => inProduct(f) && (f.notes?.note ?? []).some((t) => /bases of the construct itself, not added bases/.test(t)))
+        const neighbourLen = neighbours.reduce((n, f) => n + (f.end - f.start + 1), 0)
+        expect(bases.end - bases.start + 1 + addedLen + neighbourLen, a.name).toBe(a.length)
         expect(added.every((f) => f.end < bases.start || f.start > bases.end)).toBe(true)
+        expect(neighbours.every((f) => f.end < bases.start || f.start > bases.end)).toBe(true)
         checked++
       }
       expect(checked).toBeGreaterThan(0)

@@ -30,6 +30,7 @@ import { pinsByIndex, planInputOf, planIsOfThisList, samePartsApartFromTheirMark
 import { useJunctionChoices } from './useJunctionChoices'
 import EnzymeChoice, { useEnzymeChoice, useOfferedEnzymes } from './EnzymeChoice'
 import { candidateNames, enzymesOf } from './enzymeChoiceModel'
+import JunctionConnector from './JunctionConnector'
 import PartsColumn from './PartsColumn'
 import PlanResult from './PlanResult'
 import WipBadge from '../../ui/WipBadge'
@@ -54,6 +55,8 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   // The switch "Annotate part" changes what the finished construct writes and nothing the planners are asked, so it must not plan again: the planners keep the list as it was until
   // something else about the parts changes. The product is given the switches as they are now (productParts below).
   const listPlannedFor = useRef(parts)
+  // the frame of the line that joins the field of a seam on the ring to the field of its junction in the plan
+  const gridRef = useRef<HTMLDivElement>(null)
   if (!samePartsApartFromTheirMarking(listPlannedFor.current, parts)) listPlannedFor.current = parts
   const planParts = listPlannedFor.current
   const tables = useOligoTables(true)
@@ -206,10 +209,10 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
         <WipBadge module="tool:custom-cloning" />
       </div>
 
-      <div style={{ ...toolBody, display: 'grid', gridTemplateColumns: 'minmax(340px, 400px) minmax(0, 1fr)', gap: 20, overflow: 'hidden' }}>
+      <div ref={gridRef} style={{ ...toolBody, position: 'relative', display: 'grid', gridTemplateColumns: 'minmax(380px, 540px) minmax(0, 1fr)', gap: 20, overflow: 'hidden' }}>
         {/* the junctions are told apart by the place of the part they follow: a plan that is still on screen from before a part was added, removed or moved is not shown there */}
         <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0, overflow: 'auto', paddingRight: 4 }}>
+        <div data-plan-column="" style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0, overflow: 'auto', paddingRight: 4 }}>
           {/* a plan that is still on its way after the time a typical plan takes: a muted line above and the plan from before dimmed (planningDisplay.ts) */}
           {planning && <div style={{ ...toolMuted, flex: 'none' }}>{PLANNING_NOTE_TEXT}</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 'none', opacity: planning ? OLD_PLAN_OPACITY : undefined }}>
@@ -244,6 +247,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
             {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={productParts} api={api} tables={tables} productName={productName} listName={listName} setProductName={setProductName} defaultNames={defaultNames} listNames={listNames} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} saveBlockedReason={cloningEmptyReason(parts)} />}
           </div>
         </div>
+        <JunctionConnector rootRef={gridRef} />
       </div>
     </div>
   )

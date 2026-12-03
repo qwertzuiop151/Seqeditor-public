@@ -1,6 +1,6 @@
 // The list of parts a user collects: order, unique names, persistence.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addAssemblyPart, clearAssemblyParts, getAssemblyParts, moveAssemblyPart, removeAssemblyPart, renameAssemblyPart, resetAssemblyPartsCache, reverseAssemblyPart, reversedPart, uniqueName } from './assemblyParts'
+import { addAssemblyPart, clearAssemblyParts, getAssemblyParts, moveAssemblyPart, moveAssemblyPartTo, removeAssemblyPart, renameAssemblyPart, resetAssemblyPartsCache, reverseAssemblyPart, reversedPart, uniqueName } from './assemblyParts'
 import { planCloning } from './planCloning'
 import { ALL_SITES, randomDna } from './cloningTestSequences'
 import { isFailure } from './cloningTypes'
@@ -22,6 +22,20 @@ describe('assembly parts', () => {
     addAssemblyPart({ name: 'NOS', sequence: 'ttaa', source: 'y' })
     expect(getAssemblyParts().map((p) => p.name)).toEqual(['GFP', 'GFP (2)', 'NOS'])
     expect(getAssemblyParts()[0].sequence).toBe('ACGT')
+  })
+
+  it('moves a part to a place of the list (drag and drop on the ring): the place it has once it is there, nothing for a place that is none', () => {
+    const ids = ['a', 'b', 'c', 'd'].map((name) => addAssemblyPart({ name, sequence: 'ACGT', source: '' }).id)
+    const order = () => getAssemblyParts().map((p) => p.name).join('')
+    moveAssemblyPartTo(ids[0], 2)
+    expect(order()).toBe('bcad')
+    moveAssemblyPartTo(ids[3], 0)
+    expect(order()).toBe('dbca')
+    moveAssemblyPartTo(ids[3], 0) // where it is
+    moveAssemblyPartTo(ids[2], 9) // no such place
+    moveAssemblyPartTo(ids[2], -1)
+    moveAssemblyPartTo('unknown', 1)
+    expect(order()).toBe('dbca')
   })
 
   it('moves a part one place, renames without clashing, removes, clears', () => {
