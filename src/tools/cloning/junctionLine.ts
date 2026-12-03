@@ -9,7 +9,7 @@ import { revComp } from '../../util/dna'
 import { APPEARANCE_PALETTE } from '../../editor/appearance'
 import type { CloningPlan, DesignedPrimer, Junction } from './cloningTypes'
 import { primersOfAmplicon } from './ampliconPrimers'
-import { OLIGO_ROLE_COLOR, oligoSegmentLabel, oligoSegments, oligoTailNote, pairedBases, type OligoSegment } from './cloningViewModel'
+import { OLIGO_ROLE_COLOR, oligoSegmentLabel, oligoSegments, oligoTailNote, pairedBases, pairedBasesOfTheOwnPart, type OligoSegment } from './cloningViewModel'
 
 /** The N between the two ends. */
 export const JUNCTION_GAP = 10
@@ -156,8 +156,16 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
     // runs of one role are one stretch here, whether or not all of their bases pair with the template (the oligo list shows that in bold); a "tail" is cut where the pairing begins,
     // because its two halves come from two parts (the bases that pair from the oligo's own part, the bases beyond them from the neighbour)
     const stretches: OligoSegment[] = []
-    const whole = oligoSegments(p, enzyme, pairedBases(binding, p))
-    const withSite = whole.some((w) => w.role === 'site')
+    // what pairs and belongs to the oligo's own part: a base beyond it that matches the template by chance is the other part's base, drawn as that part's and not as "annealed" (03.12.2026)
+    const measured = oligoSegments(p, enzyme, pairedBases(binding, p))
+    const withSite = measured.some((w) => w.role === 'site')
+    const tailLength = measured.filter((w) => w.role === 'tail').reduce((t, w) => t + w.text.length, 0)
+    // the construct base the annealing part starts at, and the bases beyond it (toward the overhang): upward on a reverse oligo's side, downward on a forward one's
+    const firstAnnealed = strand === -1 ? j.start - 1 - tailLength : j.start + j.sequence.length + tailLength
+    const paired = withSite
+      ? pairedBasesOfTheOwnPart(pairedBases(binding, p), p.annealing.length, partNameAt(plan, firstAnnealed) ?? undefined, (e) => partNameAt(plan, strand === -1 ? firstAnnealed + e + 1 : firstAnnealed - e - 1) ?? undefined)
+      : pairedBases(binding, p)
+    const whole = paired === pairedBases(binding, p) ? measured : oligoSegments(p, enzyme, paired)
     let seen = 0
     for (const piece of whole) {
       if (seen >= n) break
@@ -200,7 +208,6 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
     }
     // The bases of the oligo that really pair with the template, from its 3' end back: the annealing part the design chose plus the native bases of
     // the tail (a window of the junction inside this part is read off the part, so its bases pair too). Where nothing of it is shown, nothing is drawn.
-    const paired = pairedBases(binding, p)
     const a = Math.max(0, p.sequence.length - paired)
     if (a < n) {
       add({

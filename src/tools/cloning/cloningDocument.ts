@@ -305,7 +305,7 @@ export function parseCloningDocument(text: string): CloningDocument {
   if (raw.version !== CLONING_DOCUMENT_VERSION) throw new Error(`The Custom cloning file was saved by a newer version (format ${String(raw.version)}).`)
   if (!Array.isArray(raw.parts)) incomplete('parts missing')
   const sources = raw.sources
-  if (!isObject(sources) || !Object.values(sources).every((s) => isObject(s) && typeof s.sequence === 'string' && typeof s.circular === 'boolean')) incomplete('source constructs missing')
+  if (!isObject(sources) || !Object.values(sources).every((s) => isObject(s) && typeof s.sequence === 'string' && typeof s.circular === 'boolean' && (s.name === undefined || typeof s.name === 'string') && (s.genbank === undefined || typeof s.genbank === 'string'))) incomplete('source constructs missing')
   // a part that points at a source construct the file does not hold would lose its PCR template without a word
   for (const p of raw.parts as Record<string, unknown>[]) {
     if (!isObject(p) || typeof p.id !== 'string' || typeof p.name !== 'string' || typeof p.sequence !== 'string' || !/^[A-Za-z]+$/.test(p.sequence)) incomplete('a part has no bases')

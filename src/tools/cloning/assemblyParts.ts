@@ -50,7 +50,7 @@ export interface StoredPart {
 }
 
 /** The source constructs of a stored list, each ONCE under its key (`sourceKey`). */
-export type StoredSources = Record<string, { sequence: string; circular: boolean }>
+export type StoredSources = Record<string, { sequence: string; circular: boolean; name?: string; genbank?: string }>
 
 const KEY = 'seqeditor.assembly.parts.v1'
 const SOURCES_KEY = 'seqeditor.assembly.sources.v1'
@@ -63,6 +63,8 @@ export const ASSEMBLY_PARTS_CHANGED_EVENT = 'seqeditor:assembly-parts-changed'
 export const OPEN_CUSTOM_CLONING_EVENT = 'seqeditor:open-custom-cloning'
 /** The longest source construct that is kept as a PCR template (a genome of a few hundred kb is a normal source; beyond a megabase the list would not fit the browser's storage). */
 export const MAX_TEMPLATE_BASES = 1_000_000
+/** The longest source whose whole record (GenBank text with its annotations) is kept with its parts: a plasmid or a few hundred kb; a larger genome keeps its bases only, and its source window shows the bases. */
+export const MAX_STORED_RECORD_BASES = 300_000
 
 let cache: AssemblyPart[] | null = null
 let nameCache: string | null = null
@@ -100,7 +102,10 @@ export function partsOfStoredForm(stored: unknown, stash: StoredSources): Assemb
             unmarked: p.um ? true : undefined,
             madeBy: p.mb === 'annealed' || p.mb === 'overlap' ? p.mb : undefined,
             // the part's own flag first: a list saved before sources were told apart by topology holds one flag per source, the last part's, and the part's own `tc` is the one it was added with
-            template: src && typeof p.ts === 'number' ? { sequence: src.sequence, circular: typeof p.tc === 'boolean' ? p.tc : src.circular, start: p.ts } : undefined,
+            template:
+              src && typeof p.ts === 'number'
+                ? { sequence: src.sequence, circular: typeof p.tc === 'boolean' ? p.tc : src.circular, start: p.ts, ...(typeof src.name === 'string' ? { name: src.name } : {}), ...(typeof src.genbank === 'string' ? { genbank: src.genbank } : {}) }
+                : undefined,
           }
         })
     : []
@@ -118,7 +123,7 @@ export function storedFormOf(list: readonly AssemblyPart[]): { stored: StoredPar
     if (p.madeBy) s.mb = p.madeBy
     if (p.template) {
       const key = sourceKey(p.template.sequence, p.template.circular)
-      used[key] = { sequence: p.template.sequence, circular: p.template.circular }
+      used[key] = { sequence: p.template.sequence, circular: p.template.circular, ...(p.template.name !== undefined ? { name: p.template.name } : {}), ...(p.template.genbank !== undefined ? { genbank: p.template.genbank } : {}) }
       s.tk = key
       s.ts = p.template.start
       s.tc = p.template.circular

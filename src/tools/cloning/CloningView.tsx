@@ -12,7 +12,7 @@ import { useOligoTables } from '../../io/useOligoTables'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
 import { toolBody, toolHeader, toolMuted, toolNote, toolRoot } from '../toolWindowStyles'
 import type { ToolResultApi } from '../toolTypes'
-import { getAnnotateParts, getAssemblyName, getAssemblyParts, setAssemblyPartMadeBy, subscribeAssemblyParts } from './assemblyParts'
+import { getAnnotateParts, getAssemblyName, getAssemblyParts, setAssemblyPartMadeBy, subscribeAssemblyParts, type AssemblyPart } from './assemblyParts'
 import { cloningDocumentOfPayload, cloningEmptyReason, cloningSnapshotOf, oligoNamesOfPlan, savedPlanOf, serializeCloningDocument, type CloningSteps } from './cloningDocument'
 import { useRestoredPlan, useSavedChoices } from './useSavedChoices'
 import { useToolDocument } from '../../workspace/useToolDocument'
@@ -32,6 +32,7 @@ import EnzymeChoice, { useEnzymeChoice, useOfferedEnzymes } from './EnzymeChoice
 import { candidateNames, enzymesOf } from './enzymeChoiceModel'
 import JunctionConnector from './JunctionConnector'
 import PartsColumn from './PartsColumn'
+import { sourceToOpen } from './sourceToOpen'
 import PlanResult from './PlanResult'
 import WipBadge from '../../ui/WipBadge'
 import { segmentButtonClass } from '../../ui/segmentButton'
@@ -60,6 +61,11 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   if (!samePartsApartFromTheirMarking(listPlannedFor.current, parts)) listPlannedFor.current = parts
   const planParts = listPlannedFor.current
   const tables = useOligoTables(true)
+  // "Open in source construct": the construct a part was taken from, as the record that was kept with the part, with the part selected; one window per source
+  const openSource = (part: AssemblyPart) => {
+    const s = sourceToOpen(part)
+    if (s) api.openExistingFile(new File([s.text], s.filename), { select: s.select, sourceKey: s.identity })
+  }
   const [chemistry, setChemistry] = useState<Chemistry>(saved?.method ?? 'typeIIS')
   const [stages, setStages] = useState<CloningSteps>(saved?.steps ?? 'auto')
   // the enzymes the planners can use, read again whenever the enzyme set of the app changes (an enzyme made or taken away in the enzyme manager while the window is open)
@@ -211,7 +217,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
 
       <div ref={gridRef} style={{ ...toolBody, position: 'relative', display: 'grid', gridTemplateColumns: 'minmax(380px, 540px) minmax(0, 1fr)', gap: 20, overflow: 'hidden' }}>
         {/* the junctions are told apart by the place of the part they follow: a plan that is still on screen from before a part was added, removed or moved is not shown there */}
-        <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} />
+        <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} onOpenSource={openSource} />
         <div data-plan-column="" style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0, overflow: 'auto', paddingRight: 4 }}>
           {/* a plan that is still on its way after the time a typical plan takes: a muted line above and the plan from before dimmed (planningDisplay.ts) */}
           {planning && <div style={{ ...toolMuted, flex: 'none' }}>{PLANNING_NOTE_TEXT}</div>}

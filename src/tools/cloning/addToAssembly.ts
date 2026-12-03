@@ -10,12 +10,23 @@
 import { blockPartOf } from '../../designer/blockPart'
 import { fillDesignBlock, fillWaitingBlock, type FilledBlock } from '../../designer/designBlockTargets'
 import { selectedBases } from '../../util/rangeGeometry'
-import { MAX_TEMPLATE_BASES, OPEN_CUSTOM_CLONING_EVENT, addAssemblyPart, getAssemblyParts, type AssemblyPartInput } from './assemblyParts'
+import { genbankTextOfRebuilt, type ExportableSequence } from '../../io/exportSequence'
+import { MAX_STORED_RECORD_BASES, MAX_TEMPLATE_BASES, OPEN_CUSTOM_CLONING_EVENT, addAssemblyPart, getAssemblyParts, type AssemblyPartInput } from './assemblyParts'
 import { annotationsInRange } from './partAnnotations'
 
 type Range = { start: number; end: number; name?: string }
 /** The parts of a sequence record that a part is made from. */
 type SequenceDataLike = { sequence?: string; circular?: boolean; features?: unknown; primers?: unknown }
+
+/** The whole record of the source as GenBank text, to be kept with its parts ("Open in source construct" shows it again where the original file is gone); undefined where the source is too large or cannot be written. */
+function recordTextOf(sequenceData: SequenceDataLike | undefined, bases: number): string | undefined {
+  if (!sequenceData || bases === 0 || bases > MAX_STORED_RECORD_BASES) return undefined
+  try {
+    return genbankTextOfRebuilt({ ...(sequenceData as ExportableSequence) })
+  } catch {
+    return undefined
+  }
+}
 
 /** The part a range of a sequence gives (`sequenceData`: the record as the editor holds it): its bases, its annotations and the construct it was cut out of; null where the range holds no base. */
 export function partOfSequenceData(sequenceData: SequenceDataLike | undefined, docTitle: string, range: Range): TakenPart | null {
@@ -25,7 +36,7 @@ export function partOfSequenceData(sequenceData: SequenceDataLike | undefined, d
   // The whole construct is the PCR template unless it is absurdly large (then the part is its own template, and the PCRs table says so). A base
   // other than A, C, G and T somewhere in it (an N, an IUPAC code) does not cost the construct its place: the planners match exact bases, and such
   // a base matches none, so the primer ends are still tested on everything else of the construct.
-  const template = whole.length <= MAX_TEMPLATE_BASES ? { sequence: whole, circular: !!sequenceData?.circular, start: range.start } : undefined
+  const template = whole.length <= MAX_TEMPLATE_BASES ? { sequence: whole, circular: !!sequenceData?.circular, start: range.start, name: docTitle, genbank: recordTextOf(sequenceData, whole.length) } : undefined
   const feature = range.name?.trim() || undefined
   const name = feature || `${docTitle} ${range.start + 1}-${range.end + 1}`
   // what the source annotates inside the range travels with the part

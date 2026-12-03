@@ -279,6 +279,22 @@ export function oligoSegments(primer: DesignedPrimer, enzymeName: string | undef
 }
 
 /**
+ * How many of an oligo's 3' bases pair with the template AND belong to the part it anneals to (`ownPart`, the part of the first base of the annealing part). The binding length (`bindingLength`) reaches
+ * past the annealing part into the tail while the bases keep matching the template, and where the bases there are those of ANOTHER part (a short part the oligo carries, the neighbour where the overhang lies
+ * inside it) the first of them can match the template by chance: it pairs, but it is the other part's base, and two parts share no base (03.12.2026: the first base of a carried TEV site was drawn \"annealed\"
+ * and as TEV at once). `paired` is the binding length, `annealing` the annealing part the design chose, `partOfExtension(e)` the part of the e-th base beyond the annealing part (0 = the base next to it), or
+ * undefined where no part says. The pairing counts as far as the bases stay in the own part: a window of the junction inside that part is that part's own and stays paired; from the first base of another part
+ * on, nothing more is the oligo's own pairing, whatever the bases match.
+ */
+export function pairedBasesOfTheOwnPart(paired: number, annealing: number, ownPart: string | undefined, partOfExtension: (e: number) => string | undefined): number {
+  const extra = paired - annealing
+  if (extra <= 0 || ownPart === undefined) return paired
+  let legit = 0
+  while (legit < extra && partOfExtension(legit) === ownPart) legit++
+  return annealing + legit
+}
+
+/**
  * The words under a stretch of an oligo in its diagram: what it is for, with the length where the length is the point.
  * A "tail" stretch is made of the construct's OWN bases, not of added ones (clamp, spacer and recognition site are the added bases, and the enzyme cuts them off): it is named after the
  * part its bases come from (`origin`, "P1, 3 nt"), or "native" where the part is not known. The word "tail" alone read as random nucleotides put in by faulty code (25.11.2026).

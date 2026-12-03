@@ -12,6 +12,7 @@ import { AnnotateSwitch, ANNOTATE_PART_TOOLTIP_CUSTOM_CLONING } from '../../ui/A
 import { clearAssemblyParts, moveAssemblyPart, moveAssemblyPartTo, removeAssemblyPart, renameAssemblyPart, reverseAssemblyPart, setAssemblyPartMadeBy, setAssemblyPartUnmarked, type AssemblyPart } from './assemblyParts'
 import { carriedHosts, junctionsByPart } from './cloningViewModel'
 import type { CloningPlan, CloningRules, Junction } from './cloningTypes'
+import { opensAMap } from '../../ui/opensAMap'
 import MadeByChoice from './MadeByChoice'
 import { partsRingOf } from './partsRingModel'
 import PartsRing, { RING_LABEL_ROOM, partKey, seamKey } from './PartsRing'
@@ -43,9 +44,11 @@ export interface PartsColumnProps {
   onePot?: { enzymes: string[]; pins: Record<string, string>; onPin: (partId: string, enzyme: string | null) => void }
   /** The limits and rules the planners work with (the settings of the window), for the lengths up to which a part is carried, annealed or made by overlap extension; the defaults where none are given. */
   rules?: CloningRules
+  /** "Open in source construct" of a part that was taken from a construct: the window of the source, with the part selected. Left out: the card has no such button. */
+  onOpenSource?: (part: AssemblyPart) => void
 }
 
-export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosable, chemistry = 'typeIIS', onePot, rules }: PartsColumnProps) {
+export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosable, chemistry = 'typeIIS', onePot, rules, onOpenSource }: PartsColumnProps) {
   const confirm = useConfirm()
   const junctions = junctionsByPart(plan)
   const carried = carriedHosts(plan)
@@ -151,6 +154,7 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
                     rules={rules}
                     selected={shown === picked}
                     onRemove={() => void removePart(parts[i])}
+                    onOpenSource={onOpenSource && parts[i].template ? () => onOpenSource(parts[i]) : undefined}
                   />
                 )
               })()}
@@ -192,7 +196,7 @@ const cardStyle = (selected: boolean): CSSProperties => ({
 })
 
 /** The card of a part: what the row of the list carried. `selected` is false while the card only shows the part under the pointer. */
-export function PartCard({ part, index, count, host, chemistry, rules, selected = true, onRemove }: { part: AssemblyPart; index: number; count: number; host: string[] | undefined; chemistry: Chemistry; rules?: CloningRules; selected?: boolean; onRemove: () => void }) {
+export function PartCard({ part, index, count, host, chemistry, rules, selected = true, onRemove, onOpenSource }: { part: AssemblyPart; index: number; count: number; host: string[] | undefined; chemistry: Chemistry; rules?: CloningRules; selected?: boolean; onRemove: () => void; onOpenSource?: () => void }) {
   return (
     <div role="group" aria-label={`Part ${index + 1}: ${part.name}`} style={cardStyle(selected)}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -214,8 +218,15 @@ export function PartCard({ part, index, count, host, chemistry, rules, selected 
           }}
         />
       </div>
-      <div style={{ ...toolMuted, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={part.source}>
-        {part.source}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <div style={{ ...toolMuted, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }} title={part.source}>
+          {part.source}
+        </div>
+        {onOpenSource && (
+          <button type="button" className={opensAMap('bp3-button bp3-small')} aria-label={`Open ${part.name} in its source construct`} title="Open the construct this part was taken from, with the part selected" onClick={onOpenSource}>
+            Open in source construct
+          </button>
+        )}
       </div>
       {host && <div style={{ color: '#7fb4ec', fontSize: 12 }}>{host.length > 1 ? `carried in the primers of ${host.join(' and ')}` : `carried in the primer of ${host[0]}`}</div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

@@ -16,6 +16,10 @@ export interface PartTemplate {
   circular: boolean
   /** 0-based index of the part's first base in `sequence`; the part runs forward from there (across the origin of a circular template). */
   start: number
+  /** The name of the source construct (the window it was taken from): the name of the window that shows it again. */
+  name?: string
+  /** The whole record of the source as GenBank text, annotations included, kept WITH the part so that the source can be shown where the original file is gone (`sourceToOpen.ts`). Absent for a source above `MAX_STORED_RECORD_BASES` and for a list stored before this was kept. */
+  genbank?: string
 }
 
 /**

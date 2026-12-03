@@ -17,6 +17,7 @@ describe('the sign that a button opens a map', () => {
   const BUTTONS: [file: string, buttons: string, count: number][] = [
     ['../tools/goldengate/GoldenGateView.tsx', 'Open product', 1],
     ['../tools/cloning/PlanResult.tsx', 'Open product and Open assembly map', 2],
+    ['../tools/cloning/PartsColumn.tsx', 'Open in source construct', 1],
     ['../tools/codon/CodonView.tsx', 'Open as new construct', 1],
     ['../tools/random/RandomSequenceView.tsx', 'Open as new sequence', 1],
     ['../reads/FastqReadsView.tsx', 'Open as sequence', 1],
