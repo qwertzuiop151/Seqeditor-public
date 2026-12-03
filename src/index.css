@@ -773,14 +773,21 @@ body {
   border-left: 2px solid #d9822b;
 }
 
-/* The modules (30.10.2026): one COLUMN per group, side by side, so the groups are seen before
+/* The modules (30.10.2026): the groups stand side by side as columns, so that they are seen before
    anything is read. Size order = reading order: section heading > group heading > module name >
-   sentence. A module is one button (name + sentence); hover and focus show it is one. */
+   sentence. A module is one button (name + sentence); hover and focus show it is one.
+   THREE BALANCED COLUMNS (03.12.2026, his choice "a" from the variants image; before, one column per group
+   with four columns of room for five groups of 2, 2, 6, 1 and 4 modules left half the block empty and
+   put the fifth group alone in a second row): the groups flow into at most three columns of equal width
+   (fewer in a narrow window) and a group is never split between two columns. The reading order is the
+   order of the groups, column by column; the order of the elements, and so of the Tab key, is the same. */
 .app-start__groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 28px 32px;
-  align-items: start;
+  columns: 15rem 3;
+  column-gap: 32px;
+}
+.app-start__group {
+  break-inside: avoid;
+  margin-bottom: 28px;
 }
 .app-start__grouphead {
   margin: 0;

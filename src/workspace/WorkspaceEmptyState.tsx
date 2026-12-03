@@ -17,7 +17,7 @@
 // Two sections, in the order they are used: OPEN A CONSTRUCT (the real Quick-open field — the
 // second instance of the same component, sharing the folder set with the top bar — the oligo lists
 // as a row like the folder row, and the three ways to get a document as buttons) and MODULES (the ONE catalogue, moduleCatalog.ts, which the
-// Tools menu, the tooltips and the help render too: one column per group, each module one button
+// Tools menu, the tooltips and the help render too: the groups in three balanced columns, each module one button
 // with its name and sentence; no example lines since 30.10.2026, a group's shared property is one
 // note under its heading). For a module that needs a construct, Start queues it, the field takes the caret and a
 // line under it says what happens next; the module starts on the construct opened next.) No title (the window was just
@@ -164,8 +164,9 @@ export default function WorkspaceEmptyState({ items, ctx, onOpenFile, onNewSeque
           )}
         </section>
 
-        {/* THE MODULES AS COLUMNS, ONE PER GROUP (30.10.2026: not clear at
-            a glance, headings smaller than the module names, poorly structured).
+        {/* THE MODULES AS COLUMNS OF GROUPS (30.10.2026: not clear at
+            a glance, headings smaller than the module names, poorly structured; 03.12.2026: the groups flow into
+            three balanced columns, none split between two, see `.app-start__groups` in index.css).
             The size order is the reading order: section heading > group heading > module name >
             sentence. Each module IS its button (name and sentence in one target); the fourteen
             identical "Start" buttons beside a long single column were what made the page read as
