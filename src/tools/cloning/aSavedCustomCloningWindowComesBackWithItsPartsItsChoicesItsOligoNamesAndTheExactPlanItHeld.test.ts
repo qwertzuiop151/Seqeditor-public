@@ -12,6 +12,7 @@ import {
   partSignature,
   savedAskedKey,
   restoredPlanOf,
+  savedJobOf,
   savedPlanOf,
   serializeCloningDocument,
   type CloningDocument,
@@ -155,6 +156,22 @@ describe('what the file keeps that the states do not show on their own', () => {
     const back = parseCloningDocument(serializeCloningDocument(failed))
     expect(back.plan?.outcome).toEqual(failed.plan.outcome)
     expect(parseCloningDocument(serializeCloningDocument({ ...base, plan: null })).plan).toBeNull()
+  })
+
+  // 04.12.2026: a window saved by 2.17.13 held "no plan" for three parts that 2.17.14 plans, and kept holding it when an input was changed and changed back (the saved plan is the plan again for the saved
+  // inputs). Nothing is made of a plan that failed, and the planners of a later version, or the oligo tables of another PC, may plan the same parts: only a PLAN is held, the window plans anew for a failure.
+  it('a plan that FAILED is not held by the window: the file keeps it, the window does not restore it, so that the planners are asked again; a plan is held as before', () => {
+    const base = find('hybrid').document
+    const failed = { ...base, plan: { outcome: { failed: true as const, reason: 'no Type IIS + Gibson plan reproduces the construct', details: ['a detail'] }, options: base.plan!.options, extras: base.plan!.extras } }
+    const back = parseCloningDocument(serializeCloningDocument(failed))
+    expect(back.plan?.outcome).toEqual(failed.plan.outcome)
+    expect(restoredPlanOf(back)).toBeNull()
+    // the question the failed plan answered is still the file's (the parts as the planners read them, with the existing oligos they took, and the options)
+    const held = restoredPlanOf(parseCloningDocument(serializeCloningDocument(base)))
+    expect(held).not.toBeNull()
+    expect(savedJobOf(back)).toEqual(held!.job)
+    // no plan in the file, no question
+    expect(savedJobOf(parseCloningDocument(serializeCloningDocument({ ...base, plan: null })))).toBeNull()
   })
 })
 

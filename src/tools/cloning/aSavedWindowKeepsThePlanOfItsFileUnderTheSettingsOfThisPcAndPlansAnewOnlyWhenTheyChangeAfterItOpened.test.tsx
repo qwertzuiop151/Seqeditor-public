@@ -8,14 +8,17 @@ import { dom, everyNode } from '../../workspace/headlessDomNodesForComponentTest
 import { overridesOf, withRuleOverrides, type RuleOverrides } from './cloningRuleSettings'
 import type { AssemblyPart } from './assemblyParts'
 import type { CloningDocument } from './cloningDocument'
+import type { PlanOutcome } from './cloningPlanJob'
 import { useRestoredPlan } from './useSavedChoices'
 
 const parts: AssemblyPart[] = [
   { id: 'a', name: 'A', sequence: 'ACGT'.repeat(40), source: 'x' },
   { id: 'b', name: 'B', sequence: 'TTGCA'.repeat(40), source: 'x' },
 ]
+/** A plan: the hook holds the plan of a file and never reads inside it (a plan that failed is not held, restoredPlanOf), so a stand-in does. */
+const aPlan = { chemistry: 'typeIIS' } as unknown as PlanOutcome
 /** The file of a window whose plan was made under the settings `rules` (the options of the plan carry them). */
-const fileMadeUnder = (rules: Partial<Record<string, number>> = {}): CloningDocument => ({
+const fileMadeUnder = (rules: Partial<Record<string, number>> = {}, outcome: PlanOutcome = aPlan): CloningDocument => ({
   parts,
   method: 'typeIIS',
   steps: 'auto',
@@ -24,7 +27,7 @@ const fileMadeUnder = (rules: Partial<Record<string, number>> = {}): CloningDocu
   junctionEnzymes: {},
   list: { name: '', annotateParts: true, productName: '' },
   oligoNames: {},
-  plan: { outcome: { failed: true, reason: 'no plan', details: [] }, options: withRuleOverrides({ chemistry: 'typeIIS' }, overridesOf(rules)), extras: [{}, {}] },
+  plan: { outcome, options: withRuleOverrides({ chemistry: 'typeIIS' }, overridesOf(rules)), extras: [{}, {}] },
 })
 
 function Host({ saved, rules }: { saved: CloningDocument; rules: RuleOverrides }) {
@@ -78,5 +81,14 @@ describe('the plan of a saved window and the settings of the PC it is opened on'
     expect(answers()).toBe('false')
     await change(file, overridesOf({ minAnnealGc: 8 }))
     expect(answers()).toBe('true')
+  })
+
+  // 04.12.2026: only a PLAN is held. A saved "no plan" was held for the saved inputs, and a window saved by 2.17.13 showed it for parts that 2.17.14 plans, after an input was changed and changed back as well.
+  it('holds nothing for a file whose plan FAILED: there is no restored plan, so the window plans anew, whatever the settings of this PC are', async () => {
+    const failed = fileMadeUnder({}, { failed: true, reason: 'no plan', details: [] })
+    await open(failed, overridesOf({}))
+    expect(answers()).toBe('undefined')
+    await change(failed, overridesOf({ minAnnealGc: 6 }))
+    expect(answers()).toBe('undefined')
   })
 })

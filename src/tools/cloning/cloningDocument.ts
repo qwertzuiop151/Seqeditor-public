@@ -10,14 +10,15 @@
 // THE PLAN IS STORED, NOT RECOMPUTED. Its inputs are not all in the file: the existing oligos came from the user's oligo tables, the candidate enzymes from the enzyme library of the PC, and the planners
 // keep a time budget of their own (`planCloning` asks for a deadline of 30 s, the planners for `timeBudgetMs`), so the same question can have another answer on a slower machine. A saved version has
 // to be equal to the original in everything that is made of the plan (Open product, Open assembly map, the oligos, the notes in them): so what the window shows when it opens IS the stored plan, and it
-// stays on screen until something the plan was made from is changed in the window (`planInputsKey`); from then on the plan is made anew, as it always is.
+// stays on screen until something the plan was made from is changed in the window (`planInputsKey`); from then on the plan is made anew, as it always is. ONLY A PLAN IS HELD: a saved "no plan" is not
+// (`restoredPlanOf`): nothing is made of it, and the planners of a later version, or the oligo tables of another PC, may plan the same parts.
 //
 // Pure: no React, no store.
 import { hash53 } from '../../util/hash53'
 import { partsOfStoredForm, storedFormOf, type AssemblyPart, type StoredSources } from './assemblyParts'
 import type { CloningPlanJob, PlanOutcome } from './cloningPlanJob'
 import { NO_RULE_OVERRIDES, overridesKey, overridesOfOptions, type RuleOverrides } from './cloningRuleSettings'
-import type { CloningPart } from './cloningTypes'
+import { isFailure, type CloningPart } from './cloningTypes'
 import type { Chemistry, PlanOptions } from './planCloning'
 import { applyPrimerNames, defaultPrimerNames, displayedPrimerNames, type PrimerNames } from './primerNames'
 import { choicesByPart, pinsByIndex, templateOfPlannerPart } from './cloningViewModel'
@@ -93,11 +94,22 @@ export function savedPlanOf(planned: { plan: PlanOutcome; job: CloningPlanJob; m
   return { outcome: planned.plan, options: planned.job.options, extras: planned.job.parts.map(extrasOfPlannedPart) }
 }
 
-/** The plan a document holds, as the window keeps it while it is on screen: the outcome, the job it answers (the planners' parts and options) and the parts it was made for. */
-export function restoredPlanOf(doc: CloningDocument): { plan: PlanOutcome; job: CloningPlanJob; meta: AssemblyPart[] } | null {
+/** The question a document's saved plan answered, whatever the answer was: the planners' parts (with the existing oligos they took) and options. For a tool that plans the parts of a file again. */
+export function savedJobOf(doc: CloningDocument): CloningPlanJob | null {
   if (!doc.plan) return null
   const planned = doc.parts.map((p, i): CloningPart => ({ id: p.id, name: p.name, sequence: p.sequence, template: templateOfPlannerPart(p), ...(doc.plan!.extras[i] as Partial<CloningPart>) }))
-  return { plan: doc.plan.outcome, job: { parts: planned, options: doc.plan.options }, meta: doc.parts }
+  return { parts: planned, options: doc.plan.options }
+}
+
+/**
+ * The plan a document holds, as the window keeps it while it is on screen: the outcome, the job it answers (the planners' parts and options) and the parts it was made for. A plan that FAILED is not held:
+ * nothing is made of it (no product, no map, no oligo), it is what the planners of the version that wrote the file said, and a later version, or a PC with other oligo tables, may plan the same parts. 04.12.2026:
+ * a window saved by 2.17.13 held "no plan" for three parts that 2.17.14 plans, and kept holding it when an input was changed and changed back (the saved plan is the plan again for the saved inputs). The window plans anew.
+ */
+export function restoredPlanOf(doc: CloningDocument): { plan: PlanOutcome; job: CloningPlanJob; meta: AssemblyPart[] } | null {
+  const job = savedJobOf(doc)
+  if (!job || !doc.plan || isFailure(doc.plan.outcome)) return null
+  return { plan: doc.plan.outcome, job, meta: doc.parts }
 }
 
 /** The names of an oligo list that is not there: nothing is given a name by it. */
