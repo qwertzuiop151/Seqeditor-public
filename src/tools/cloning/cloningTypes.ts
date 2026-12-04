@@ -61,7 +61,8 @@ export interface CloningPart {
   madeBy?: MadeBy
   /**
    * Existing oligos used as they are at the part's outer ends when the part sits at the end of a chain reaction (the start or end
-   * of an arc). Ignored where the part has a junction on both sides, since an end that joins a neighbour needs a tailed primer.
+   * of an arc). Ignored where the part has a junction on both sides, since an end that joins a neighbour needs a tailed primer, and
+   * where the end of the arc joins another arc by a Gibson overlap (Type IIS + Gibson), which rides on the outer primer as its tail.
    */
   fixedForward?: string
   fixedReverse?: string

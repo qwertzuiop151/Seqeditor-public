@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { inSilicoPcr, type PcrPrimer } from '../pcr/inSilicoPcr'
 import PcrResultPanel from '../pcr/PcrResultPanel'
 import { MATCH_DEFAULT, MISMATCH_DEFAULT } from '../pcr/pcrWorkbench'
+import { revealClearOfPinnedBars } from '../revealClearOfPinnedBars'
 
 export default function PcrCheckSection({
   title,
@@ -28,7 +29,7 @@ export default function PcrCheckSection({
   const section = useRef<HTMLElement>(null)
   // appended at the bottom of the window and brought into view once, when it is appended: the check is read where it is, and nothing changes the window
   useEffect(() => {
-    section.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+    if (section.current) revealClearOfPinnedBars(section.current)
   }, [])
   return (
     <section ref={section} aria-label={title}>

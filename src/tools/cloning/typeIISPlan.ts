@@ -73,12 +73,15 @@ export function designChainTube(
   const molecules: Molecule[] = arc.map((i) => moleculeOfSpan(spans[i]))
   const templates = arc.map((i) => partTpl(prepared, i))
   const outerPer = arc.map((_, k) => ({ left: k === 0 ? outer.left : '', right: k === arc.length - 1 ? outer.right : '' }))
-  // existing oligos at the chain's two ends
+  // Existing oligos at the chain's two ends, used as they are. An end that carries a tail (`outer`: the Gibson overlap of a hybrid plan, which rides on the outer primer of an arc) takes a primer designed with
+  // that tail instead: an existing oligo would leave the overlap out and the reaction that closes the circle would find none (CloningPart.fixedForward: ignored where the end joins a neighbour).
+  const startTakesOligo = (k: number) => k === 0 && !outer.left
+  const endTakesOligo = (k: number) => k === arc.length - 1 && !outer.right
   const fixedOuter = arc.map((i, k) => ({
-    left: k === 0 ? prepared.parts[i].fixedForward : undefined,
-    right: k === arc.length - 1 ? prepared.parts[i].fixedReverse : undefined,
-    leftName: k === 0 ? prepared.parts[i].fixedForwardName : undefined,
-    rightName: k === arc.length - 1 ? prepared.parts[i].fixedReverseName : undefined,
+    left: startTakesOligo(k) ? prepared.parts[i].fixedForward : undefined,
+    right: endTakesOligo(k) ? prepared.parts[i].fixedReverse : undefined,
+    leftName: startTakesOligo(k) ? prepared.parts[i].fixedForwardName : undefined,
+    rightName: endTakesOligo(k) ? prepared.parts[i].fixedReverseName : undefined,
   }))
   const pins = arc.map((i) => overhangs?.[i])
   for (const a of analyses) {

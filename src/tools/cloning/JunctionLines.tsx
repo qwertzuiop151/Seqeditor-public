@@ -6,6 +6,7 @@
 // overlaps they share, overlapExtensionLine.ts), the junction out of it (30.11.2026: the part has a row of its own, as every pair of overlapping primers has one).
 import { lazy, Suspense, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { JUNCTION_PILL } from '../../ui/ringDrawing'
+import { revealClearOfPinnedBars } from '../revealClearOfPinnedBars'
 import { toolMuted } from '../toolWindowStyles'
 import type { CloningPlan } from './cloningTypes'
 import { CLONING_CHAR_WIDTH, junctionLine, primerAtRange, renamableOligoOfBar, type JunctionLine } from './junctionLine'
@@ -62,7 +63,8 @@ export function RowFrame({ afterPart, children }: { afterPart: number | undefine
   useEffect(() => {
     if (request === seen.current) return
     seen.current = request
-    if (request > 0) frame.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    // clear of the bar that stays at the top of the plan: the title line of the row must not come to rest under it
+    if (request > 0 && frame.current) revealClearOfPinnedBars(frame.current)
   }, [request])
   return (
     <div ref={frame} data-shown-junction={shown ? 'true' : undefined} style={{ paddingLeft: 3, borderRadius: 3, ...(shown ? { background: 'rgba(255,255,255,0.045)', boxShadow: 'inset 3px 0 0 #ffffff' } : null) }}>
