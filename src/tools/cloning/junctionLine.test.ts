@@ -27,7 +27,19 @@ const CASES: [string, PlanOptions][] = [
   ['Type IIS, one step', { chemistry: 'typeIIS', typeIIS: { enzymes: ['SapI', 'BsaI'] } }],
   ['Type IIS, two steps', { chemistry: 'typeIIS', typeIIS: { enzymes: ['SapI', 'BsaI'], stages: 'two-step' } }],
   ['Gibson', { chemistry: 'gibson' }],
+  ['Gibson, two steps', { chemistry: 'gibson', gibson: { stages: 'two-step' } }],
+  ['Type IIS + Gibson', { chemistry: 'hybrid' }],
 ]
+
+/**
+ * The PCR products at the two sides of a junction, found the way a person reads the plan: the product named after the side, or, where the side is an arc of parts that a reaction joined (named after
+ * them, "P1 + P2") and no PCR made it again, the product of its last part on the left of the junction and of its first part on the right.
+ */
+function productsAt(plan: CloningPlan, j: { leftPart: string; rightPart: string }) {
+  const left = plan.amplicons.find((a) => a.name === j.leftPart) ?? plan.amplicons.find((a) => j.leftPart.endsWith(' + ' + a.name))
+  const right = plan.amplicons.find((a) => a.name === j.rightPart) ?? plan.amplicons.find((a) => j.rightPart.startsWith(a.name + ' + '))
+  return { left: left!.sequence.toUpperCase(), right: right!.sequence.toUpperCase(), arcs: (left!.name !== j.leftPart ? 1 : 0) + (right!.name !== j.rightPart ? 1 : 0) }
+}
 
 describe('one line per junction', () => {
   for (const [label, opt] of CASES) {
@@ -39,8 +51,7 @@ describe('one line per junction', () => {
         expect(r.ok, `${label} ${j.leftPart} | ${j.rightPart}`).toBe(true)
         if (!r.ok) continue
         const { sequence } = r.line
-        const left = plan.amplicons.find((a) => a.name === j.leftPart)!.sequence.toUpperCase()
-        const right = plan.amplicons.find((a) => a.name === j.rightPart)!.sequence.toUpperCase()
+        const { left, right } = productsAt(plan, j)
         const gapAt = sequence.indexOf('N'.repeat(JUNCTION_GAP))
         expect(gapAt).toBeGreaterThan(0)
         expect(left.endsWith(sequence.slice(0, gapAt))).toBe(true)
@@ -159,10 +170,51 @@ describe('one line per junction', () => {
     }
   })
 
-  it('a junction that ends at a reaction product says so instead of being left out', () => {
+  // 04.12.2026: a junction with an arc on one side (parts that a Type IIS or a Gibson reaction joined first, so that no PCR product carries the name of the arc) had no line, only the sentence "No PCR product ends here"
+  // (240 of the 540 junctions of 120 random plans, in Type IIS + Gibson and in Gibson in two steps). It has the line of every other junction now: the ends are those of the products of the parts of the arc that lie there.
+  for (const [label, opt] of CASES.filter(([l]) => l === 'Type IIS + Gibson' || l === 'Gibson, two steps')) {
+    it(`${label}: the junction between two arcs, or an arc and a part, has its line: the ends are those of the PCR products of the parts that lie at it, and the overlap stands in both`, () => {
+      let withArc = 0
+      for (const seed of [5, 7, 13, 17, 21, 33]) {
+        const { plan, binding } = plan4(opt, seed)
+        for (const j of plan.junctions) {
+          const r = junctionLine(plan, j, binding)
+          expect(r.ok, `${label} seed ${seed}: ${j.leftPart} | ${j.rightPart}`).toBe(true)
+          if (!r.ok) continue
+          const { left, right, arcs } = productsAt(plan, j)
+          withArc += arcs
+          const gapAt = r.line.sequence.indexOf('N'.repeat(JUNCTION_GAP))
+          const leftEnd = r.line.sequence.slice(0, gapAt)
+          const rightEnd = r.line.sequence.slice(gapAt + JUNCTION_GAP)
+          expect(left.endsWith(leftEnd), `${label} seed ${seed}: left end of ${j.leftPart} | ${j.rightPart}`).toBe(true)
+          expect(right.startsWith(rightEnd), `${label} seed ${seed}: right end of ${j.leftPart} | ${j.rightPart}`).toBe(true)
+          // what joins the two ends is what the plan says: the overhang or the overlap stands in both of them (a wrong part of the arc would not carry it)
+          expect(leftEnd.includes(j.sequence.toUpperCase()), `${label} seed ${seed}: ${j.kind} in the left end`).toBe(true)
+          expect(rightEnd.includes(j.sequence.toUpperCase()), `${label} seed ${seed}: ${j.kind} in the right end`).toBe(true)
+          // an overlap has no enzyme to tick; an overhang inside an arc names the enzyme that cuts it
+          expect(r.line.enzyme).toBe(j.kind === 'overlap' ? undefined : j.enzyme)
+        }
+      }
+      expect(withArc, `${label}: the seeds make plans with an arc at a junction`).toBeGreaterThan(0)
+    })
+  }
+
+  it('the line of a junction between arcs names the parts at its ends, not the arcs: the bases an oligo carries are called after the part they come from', () => {
+    for (const seed of [5, 7, 13]) {
+      const { plan, binding } = plan4({ chemistry: 'hybrid' }, seed)
+      for (const j of plan.junctions.filter((x) => x.leftPart.includes(' + ') || x.rightPart.includes(' + '))) {
+        const r = junctionLine(plan, j, binding)
+        if (!r.ok) throw new Error(r.reason)
+        for (const f of Object.values(r.line.features)) expect(f.name, `${j.leftPart} | ${j.rightPart}`).not.toContain(' + ')
+      }
+    }
+  })
+
+  it('a side that is no PCR product and no arc of parts of one tube still says so instead of being left out', () => {
     const { plan, binding } = plan4({ chemistry: 'hybrid' }, 13)
-    const results = plan.junctions.map((j) => junctionLine(plan, j, binding))
-    expect(results.length).toBe(plan.junctions.length)
-    for (const m of results.filter((r) => !r.ok)) expect(m.ok === false && m.reason.length > 0).toBe(true)
+    const j = { ...plan.junctions[0], leftPart: 'no such molecule' }
+    const r = junctionLine(plan, j, binding)
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.reason).toMatch(/No PCR product ends here/)
   })
 })

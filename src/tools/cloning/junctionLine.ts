@@ -90,10 +90,31 @@ export function renamableOligoOfBar(line: JunctionLine, bar: { id: string; type:
   return oligo && !oligo.existing && !heldByList(oligo.sequence) ? oligo : null
 }
 
+type Amplicon = CloningPlan['amplicons'][number]
+
+/**
+ * The PCR product that stands at one side of a junction. The molecule on that side is a PCR product itself (a part, or an arc that a PCR made again), and it is found by its name; or it is an arc of parts that a Type IIS
+ * reaction joined earlier (a Type IIS + Gibson plan, 04.12.2026): the arc is no PCR product, its parts are, all of one tube, and the arc is named after them in the order of the chain (`arcMolecule`: "C + A"). What stands at the
+ * junction then is the end of the PCR product of the part of the arc that lies there: the last one where the arc is on the left of the junction, the first where it is on the right. The outer ends of an arc are the ends of
+ * those products, with the tails of their outer primers: no Type IIS reaction cuts there.
+ */
+function productAtJunction(plan: CloningPlan, name: string, side: 'left' | 'right'): { amplicon: Amplicon; ofArc: boolean } | null {
+  const own = plan.amplicons.find((a) => a.name === name)
+  if (own) return { amplicon: own, ofArc: false }
+  const byTube = new Map<string, Amplicon[]>()
+  for (const a of plan.amplicons) if (a.stage === 1) byTube.set(a.tube, [...(byTube.get(a.tube) ?? []), a])
+  for (const members of byTube.values()) {
+    if (members.length > 1 && members.map((m) => m.name).join(' + ') === name) return { amplicon: members[side === 'left' ? members.length - 1 : 0], ofArc: true }
+  }
+  return null
+}
+
 export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string, number>): JunctionLineResult {
-  const left = plan.amplicons.find((a) => a.name === j.leftPart)
-  const right = plan.amplicons.find((a) => a.name === j.rightPart)
-  if (!left || !right) return { ok: false, reason: 'No PCR product ends here: this junction forms inside a reaction (see Steps).' }
+  const atLeft = productAtJunction(plan, j.leftPart, 'left')
+  const atRight = productAtJunction(plan, j.rightPart, 'right')
+  if (!atLeft || !atRight) return { ok: false, reason: 'No PCR product ends here: this junction forms inside a reaction (see Steps).' }
+  const left = atLeft.amplicon
+  const right = atRight.amplicon
   // the two oligos of the junction as the products say they are (two oligos may carry one name: ampliconPrimers.ts)
   const rev = primersOfAmplicon(plan, left).reverse
   const fwd = primersOfAmplicon(plan, right).forward
@@ -113,7 +134,8 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
   const leftEnd = la.slice(la.length - leftShown)
   const rightEnd = ra.slice(0, rightShown)
   const rightAt = leftEnd.length + JUNCTION_GAP
-  const enzyme = j.enzyme ?? left.enzyme ?? right.enzyme
+  // the enzyme of the tube of an arc's part is the enzyme of the junctions inside the arc: an overlap between arcs has none to tick
+  const enzyme = j.enzyme ?? (atLeft.ofArc || atRight.ofArc ? undefined : left.enzyme ?? right.enzyme)
 
   const features: Record<string, JunctionFeature> = {}
   const oligoOfBar: Record<string, DesignedPrimer> = {}
@@ -222,8 +244,9 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
       })
     }
   }
-  draw(rev, 0, -1, leftShown, j.leftPart, j.rightPart)
-  draw(fwd, rightAt, 1, rightShown, j.rightPart, j.leftPart)
+  // the stretches an oligo carries are named after the parts they come from: the parts that stand at the junction (an arc is named by its parts, the oligo belongs to the one at the end)
+  draw(rev, 0, -1, leftShown, left.name, right.name)
+  draw(fwd, rightAt, 1, rightShown, right.name, left.name)
 
   return {
     ok: true,
