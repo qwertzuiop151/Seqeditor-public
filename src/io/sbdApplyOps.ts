@@ -43,6 +43,14 @@ export class SbdApplyError extends Error {
   }
 }
 
+/** The refusal of changes this build cannot write to a `.sbd`, named one by one; one sentence for every place that refuses (sbdSave.ts refuses what the diff does not see). */
+export function sbdRefusal(refused: string[]): SbdApplyError {
+  return new SbdApplyError(
+    `This build cannot write ${refused.length === 1 ? 'one change' : `${refused.length} changes`} back to a .sbd: ` + `${refused.join('; ')}. Save as GenBank to keep everything.`,
+    refused,
+  )
+}
+
 /** What a caller gets back: the new bytes, plus what was done, in the words a user would read. */
 export interface SbdApplyResult {
   buffer: Uint8Array
@@ -165,14 +173,7 @@ export function applySbdEdits(
   }
 
   const plan = planSbdWrite(before, after)
-  if (plan.unsupported.length) {
-    const refused = plan.unsupported.map(describeOp)
-    throw new SbdApplyError(
-      `This build cannot write ${refused.length === 1 ? 'one change' : `${refused.length} changes`} back to a .sbd: ` +
-        `${refused.join('; ')}. Save as GenBank to keep everything.`,
-      refused,
-    )
-  }
+  if (plan.unsupported.length) throw sbdRefusal(plan.unsupported.map(describeOp))
 
   // WHICH RECORD each annotation of `before` is, resolved against the untouched file.
   const records = recordSections(doc)
@@ -218,8 +219,8 @@ export function applySbdEdits(
       let text = latin1Text(fields.text)
       if (old.name !== now.name) {
         fields.name = fitUtf8(now.name, RECORD_NAME_MAX_BYTES)
-        // The qualifier that carried the old name states the new one, unless the document changed
-        // that qualifier itself in the same save.
+        // The entries that mirror the name (/label, /dnas_title) state the new one, unless the document
+        // changed that qualifier itself in the same save; no other qualifier is touched (c2-01).
         text = renameInQualifierText(text, old.name, now.name)
         changed = true
       }

@@ -165,7 +165,7 @@ export function editBases(doc: SbdDocument, edit: SequenceEdit): void {
   }
 
   const translations = doc.seq.sections.find((s) => s.tag === 'UVTR')
-  const movedTranslations = translations ? remapTranslations(translations.payload, edit, oldLength) : null
+  const movedTranslations = translations ? remapTranslations(translations.payload, partsOfEdit(sq.payload, edit), oldLength) : null
 
   // Nothing has been changed up to here: a refusal above leaves the document as it was.
   sq.payload = residues
@@ -181,9 +181,13 @@ export function editBases(doc: SbdDocument, edit: SequenceEdit): void {
  * `start` is the 0-based position of the FIRST translated base on the translation's own strand and
  * the length is negative on the reverse strand: "KanR2" is the record 1554..739 (reverse) and its
  * translation states start 1553, length -816 (pRSF Duet-1); "NpmA" is the record 3252..3935 and
- * states start 3251, length 684 (pJF1475). Both ends are moved by the same rule as an annotation's.
+ * states start 3251, length 684 (pJF1475). A translation is not tied to a record (3 of the 12
+ * translations of the corpus, e.g. "MCS-ORF 1" of pRSF Duet-1, span no record), so it is moved by the
+ * bases alone: through every part of the edit in turn (`partsOfEdit`), its lower end to the first
+ * base that is left behind a deletion, its upper end to the last base that is left in front of one
+ * (a deletion that takes the first bases of a frame shortens it; it never gives start -1).
  */
-function remapTranslations(payload: Uint8Array, edit: SequenceEdit, seqLength: number): Uint8Array {
+function remapTranslations(payload: Uint8Array, parts: readonly SequenceEdit[], seqLength: number): Uint8Array {
   const out = payload.slice()
   if (latin1(out.subarray(0, 8)) !== 'TRHEAD00') throw new Error('sbd: the translation section has an unknown layout.')
   const count = u32(out, 12)
@@ -198,15 +202,128 @@ function remapTranslations(payload: Uint8Array, edit: SequenceEdit, seqLength: n
     if (length !== 0) {
       const first = u32(out, startAt) + 1 // 1-based, the base the translation begins at
       const last = length > 0 ? first + length - 1 : first + length + 1
-      const newFirst = remapCoordinate(first, edit, seqLength)
-      const newLast = remapCoordinate(last, edit, seqLength)
-      putU32(out, startAt, newFirst - 1)
-      putU32(out, startAt + 4, (length > 0 ? newLast - newFirst + 1 : -(newFirst - newLast + 1)) >>> 0)
+      let lo = Math.min(first, last)
+      let hi = Math.max(first, last)
+      // The parts are in the coordinates of the sequence BEFORE the edit. Taken from the last to the first, each part leaves the positions of the parts in front of it valid.
+      let len = seqLength
+      for (let p = parts.length - 1; p >= 0; p--) {
+        lo = remapSpanEnd(lo, parts[p], len, 'lo')
+        hi = remapSpanEnd(hi, parts[p], len, 'hi')
+        len += parts[p].inserted.length - parts[p].deleted
+      }
+      // a frame whose every base was deleted keeps one base where it stood, never a position before base 1
+      if (hi < lo) lo = hi
+      lo = Math.max(1, lo)
+      hi = Math.max(lo, hi)
+      putU32(out, startAt, (length > 0 ? lo : hi) - 1)
+      putU32(out, startAt + 4, (length > 0 ? hi - lo + 1 : -(hi - lo + 1)) >>> 0)
     }
     at = startAt + 20
   }
   if (at !== out.length) throw new Error('sbd: the translation section has an unknown layout.')
   return out
+}
+
+/**
+ * One end of a span moved across one edit. A part that replaces bases by as many bases moves nothing
+ * (a substitution keeps every frame). Inside a stretch that is taken out, the lower end goes to the
+ * first base behind it and the upper end to the last base in front of it; everywhere else the end
+ * moves by `remapCoordinate`, the rule every annotation coordinate follows.
+ */
+function remapSpanEnd(c: number, edit: SequenceEdit, seqLength: number, side: 'lo' | 'hi'): number {
+  const { start, deleted } = edit
+  if (deleted === edit.inserted.length) return c
+  if (deleted > 0 && c >= start && seqLength > 0) {
+    const from = start + Math.floor((c - start) / seqLength) * seqLength
+    if (c <= from + deleted - 1) return remapCoordinate(side === 'lo' ? from + deleted : from - 1, edit, seqLength)
+  }
+  return remapCoordinate(c, edit, seqLength)
+}
+
+/** The most work `partsOfEdit` spends on finding the parts (cells of the edit graph it visits), and the most separate changes it looks for. */
+const PARTS_WORK_LIMIT = 20_000_000
+const PARTS_MAX_CHANGES = 2000
+
+/**
+ * The separate changes ONE base edit consists of, in the coordinates of the sequence before it,
+ * ordered by position. A save hands over a single replacement from the first to the last changed
+ * base (`sbdDiffOps.diffSequence`): two substitutions at 100 and 4000 come as "replace 3901 bases at
+ * 100", and a translation inside that stretch collapsed onto base 98 (review level C, c2-02,
+ * 06.12.2026). The parts are a shortest edit script between the replaced and the inserted bases in
+ * which a substitution is ONE step (edit distance by the Landau-Vishkin furthest-reaching diagonals,
+ * O(N*D)): with insertions and deletions alone, a substitution could come out as a deletion here and
+ * an insertion a few bases on, and the bases between them would count as moved. A few changed bases
+ * cost a few passes over the stretch; where the script would cost more than PARTS_WORK_LIMIT or hold
+ * more than PARTS_MAX_CHANGES changes, the edit is taken whole.
+ */
+export function partsOfEdit(residues: Uint8Array, edit: SequenceEdit): SequenceEdit[] {
+  const a = residues.subarray(edit.start - 1, edit.start - 1 + edit.deleted)
+  const b = edit.inserted
+  const n = a.length
+  const m = b.length
+  if (n === 0 || m === 0) return [edit]
+  // the letters of the file and of the document may differ in case only; that is no change of a base
+  const same = (x: number, y: number) => (a[x] | 0x20) === (b.charCodeAt(y) | 0x20)
+  const slide = (x: number, k: number) => {
+    while (x < n && x - k < m && same(x, x - k)) x++
+    return x
+  }
+  const NONE = -1
+  const valid = (x: number, k: number) => x >= 0 && x <= n && x - k >= 0 && x - k <= m
+  // the furthest position in `a` reached on diagonal k (= x - y) with e changes, from the row of e - 1: sub, del, ins in this order of preference
+  const candidates = (prev: (k: number) => number, k: number): Array<[number, 'sub' | 'del' | 'ins']> => {
+    const out: Array<[number, 'sub' | 'del' | 'ins']> = []
+    if (prev(k) !== NONE && valid(prev(k) + 1, k)) out.push([prev(k) + 1, 'sub'])
+    if (prev(k - 1) !== NONE && valid(prev(k - 1) + 1, k)) out.push([prev(k - 1) + 1, 'del'])
+    if (prev(k + 1) !== NONE && valid(prev(k + 1), k)) out.push([prev(k + 1), 'ins'])
+    return out
+  }
+  const maxE = Math.min(n + m, PARTS_MAX_CHANGES, Math.max(16, Math.floor(PARTS_WORK_LIMIT / (n + m))))
+  const goal = n - m
+  const rows: Int32Array[] = [Int32Array.of(slide(0, 0))] // rows[e][k + e]: diagonals -e..e
+  let found = rows[0][0] >= n && goal === 0 ? 0 : -1
+  for (let e = 1; e <= maxE && found < 0; e++) {
+    const last = rows[e - 1]
+    const prev = (k: number) => (k >= -(e - 1) && k <= e - 1 ? last[k + e - 1] : NONE)
+    const row = new Int32Array(2 * e + 1).fill(NONE)
+    for (let k = -e; k <= e; k++) {
+      const c = candidates(prev, k)
+      if (!c.length) continue
+      row[k + e] = slide(Math.max(...c.map((x) => x[0])), k)
+    }
+    rows.push(row)
+    if (Math.abs(goal) <= e && row[goal + e] >= n) found = e
+  }
+  if (found < 0) return [edit]
+  // Back through the rows: each change is one base of `a` replaced, taken out, or one base of `b` put in front of a base of `a`.
+  const steps: Array<{ at: number; deleted: number; insert?: number }> = []
+  let k = goal
+  for (let e = found; e > 0; e--) {
+    const last = rows[e - 1]
+    const prev = (j: number) => (j >= -(e - 1) && j <= e - 1 ? last[j + e - 1] : NONE)
+    const c = candidates(prev, k)
+    const x0 = Math.max(...c.map((p) => p[0]))
+    const op = c.find((p) => p[0] === x0)![1]
+    const y0 = x0 - k
+    if (op === 'sub') steps.push({ at: x0 - 1, deleted: 1, insert: y0 - 1 })
+    else if (op === 'del') steps.push({ at: x0 - 1, deleted: 1 })
+    else steps.push({ at: x0, deleted: 0, insert: y0 - 1 })
+    k = op === 'sub' ? k : op === 'del' ? k - 1 : k + 1
+  }
+  steps.reverse()
+  const parts: SequenceEdit[] = []
+  for (const s of steps) {
+    const last = parts[parts.length - 1]
+    const at = edit.start + s.at
+    const put = s.insert === undefined ? '' : b[s.insert]
+    if (last && last.start + last.deleted === at) {
+      last.deleted += s.deleted
+      last.inserted += put
+    } else {
+      parts.push({ start: at, deleted: s.deleted, inserted: put })
+    }
+  }
+  return parts
 }
 
 // ---------------------------------------------------------------------------------------------

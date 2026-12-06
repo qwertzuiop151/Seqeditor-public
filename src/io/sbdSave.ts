@@ -17,9 +17,11 @@
 //
 // Pure: no store, no React, no file system. The Workspace holds one `SbdDocState` per window and
 // hands it back on the next save.
-import { applySbdEdits, SbdApplyError, type SbdApplyResult } from './sbdApplyOps'
+import { applySbdEdits, SbdApplyError, sbdRefusal, type SbdApplyResult } from './sbdApplyOps'
 import type { DiffFeature, DiffState } from './sbdDiffOps'
 import { createSbdFromSeed, genbankHeaderOf, type SbdCreateResult } from './sbdCreate'
+import { openSbdDocument, sbdDocumentBytes, setDocumentHeaderText } from './sbdDocument'
+import { sbdHeaderText } from './sbdBinary'
 
 export { SbdApplyError }
 
@@ -34,6 +36,64 @@ export interface SbdDocState {
    * still true offsets into `bytes` and resolve on their own.
    */
   slotById?: Map<string, number>
+  /** What the dirty check counts as written beside the diff's state, as `bytes` state it (`extrasOf`). Absent: not compared. */
+  extras?: SbdDocExtras
+}
+
+/**
+ * What a save of a sequence window writes besides the bases and the annotations the diff compares
+ * (workspace/describeChanges.ts counts all of it as a change): the description, an annotation's
+ * arrowheads when they are not the default ("BOTH" or "NONE"), and a primer's own bases. Review
+ * level C, c2-05, 06.12.2026: the diff did not look at these, so such an edit was written as nothing
+ * and reported as "No changes".
+ */
+export interface SbdDocExtras {
+  description: string
+  arrowheads: Record<string, string>
+  bases: Record<string, string>
+}
+
+export function extrasOf(sequenceData: unknown): SbdDocExtras {
+  const sd = (sequenceData ?? {}) as OveSequenceData & { description?: unknown }
+  const out: SbdDocExtras = { description: typeof sd.description === 'string' ? sd.description.trim() : '', arrowheads: {}, bases: {} }
+  for (const a of [...list(sd.features), ...list(sd.primers)]) {
+    const id = String(a.id ?? '')
+    const arrows = String(a.arrowheadType ?? '').toUpperCase()
+    if (arrows === 'BOTH' || arrows === 'NONE') out.arrowheads[id] = arrows
+    if (typeof a.bases === 'string' && a.bases) out.bases[id] = a.bases
+  }
+  return out
+}
+
+/**
+ * A GenBank header (CR LF lines, as a `UVTX` section holds it) with its DEFINITION stating
+ * `description`, wrapped at 80 columns with the continuation indent of 12 the format uses; an empty
+ * description is the format's ".". Every other line stays as it is; a header without a DEFINITION
+ * gets one behind its LOCUS line.
+ */
+export function headerWithDefinition(header: string, description: string): string {
+  const eol = header.includes('\r\n') ? '\r\n' : '\n'
+  const lines = header.split(/\r?\n/)
+  const words = (description.replace(/[\r\n]+/g, ' ').trim() || '.').split(/\s+/)
+  const block: string[] = []
+  let line = 'DEFINITION  '
+  for (const w of words) {
+    if (line.length > 12 && line.length + 1 + w.length > 80) {
+      block.push(line)
+      line = ' '.repeat(12)
+    }
+    line += line.length > 12 ? ` ${w}` : w
+  }
+  block.push(line)
+  const at = lines.findIndex((l) => l.startsWith('DEFINITION'))
+  if (at < 0) {
+    lines.splice(1, 0, ...block)
+  } else {
+    let end = at + 1
+    while (end < lines.length && lines[end].startsWith(' ')) end++
+    lines.splice(at, end - at, ...block)
+  }
+  return lines.join(eol)
 }
 
 /** The annotation shape both OVE buckets present. Read structurally: this module does not import OVE. */
@@ -48,6 +108,8 @@ interface OveAnnotation {
   color?: string
   locations?: { start: number; end: number }[]
   notes?: Record<string, string[]>
+  arrowheadType?: string
+  bases?: string
 }
 
 interface OveSequenceData {
@@ -122,7 +184,7 @@ export function templateBytesOf(sequenceData: unknown): Uint8Array | null {
 export function sbdStateFrom(sequenceData: unknown): SbdDocState | null {
   const bytes = templateBytesOf(sequenceData)
   if (!bytes) return null
-  return { bytes, baseline: diffStateOf(sequenceData) }
+  return { bytes, baseline: diffStateOf(sequenceData), extras: extrasOf(sequenceData) }
 }
 
 export interface SbdSaveResult extends SbdApplyResult {
@@ -143,13 +205,49 @@ export interface SbdSaveResult extends SbdApplyResult {
  */
 export function sbdSaveBytes(state: SbdDocState, sequenceData: unknown): SbdSaveResult {
   const after = diffStateOf(sequenceData)
-  const result = applySbdEdits(state.bytes, state.baseline, after, { slotById: state.slotById })
+  const extras = extrasOf(sequenceData)
+
+  // What the diff does not see, measured here: written where the file has a place for it, refused by name where it has none.
+  const refused: string[] = []
+  let header: string | null = null
+  const was = state.extras
+  if (was) {
+    const nameOf = new Map(after.features.map((f) => [f.id, f.name]))
+    for (const id of new Set([...Object.keys(was.arrowheads), ...Object.keys(extras.arrowheads)])) {
+      if (nameOf.has(id) && was.arrowheads[id] !== extras.arrowheads[id]) refused.push(`change the arrowheads of "${nameOf.get(id)}"`)
+    }
+    for (const id of new Set([...Object.keys(was.bases), ...Object.keys(extras.bases)])) {
+      if (nameOf.has(id) && was.bases[id] !== extras.bases[id]) refused.push(`change the bases of primer "${nameOf.get(id)}"`)
+    }
+    if (was.description !== extras.description) {
+      const doc = openSbdDocument(state.bytes)
+      const own = doc.seq.sections.find((s) => s.tag === 'UVTX')
+      const text = own ? sbdHeaderText(own.payload) : null
+      if (text) header = headerWithDefinition(text, extras.description)
+      else refused.push('change the description') // the file's header is SeqBuilder's empty marker: no LOCUS line to put a DEFINITION under
+    }
+  }
+
+  let result: SbdApplyResult
+  try {
+    result = applySbdEdits(state.bytes, state.baseline, after, { slotById: state.slotById })
+  } catch (err) {
+    if (err instanceof SbdApplyError && err.refused.length && refused.length) throw sbdRefusal([...err.refused, ...refused])
+    throw err
+  }
+  if (refused.length) throw sbdRefusal(refused)
+  if (header !== null) {
+    const doc = openSbdDocument(result.buffer)
+    setDocumentHeaderText(doc, new TextEncoder().encode(header))
+    const buffer = sbdDocumentBytes(doc)
+    result = { ...result, buffer, applied: [...result.applied, 'change the description'], delta: buffer.length - state.bytes.length }
+  }
   return {
     ...result,
     unchanged: result.applied.length === 0,
     // The written bytes become the template for the next save, and `after` becomes what that save
     // diffs against — otherwise the second save would try to apply the first one's changes again.
-    next: { bytes: result.buffer, baseline: after, slotById: result.slotById },
+    next: { bytes: result.buffer, baseline: after, slotById: result.slotById, extras },
   }
 }
 
@@ -189,14 +287,20 @@ export function sbdBytesFromSeed(seed: Uint8Array, sequenceData: unknown, path: 
     circular: !!sd.circular,
     features: list(sd.features).map(map),
     primers: list(sd.primers).map(map),
-    // the file states itself: its path and name, and the header of the GenBank file it was opened from
+    // the file states itself: its path and name, and the header of the GenBank file it was opened from, with the description the window holds now
     path,
-    headerText: genbankHeaderOf(typeof sd.originalText === 'string' ? sd.originalText : undefined),
+    headerText: headerOfSeedRoute(typeof sd.originalText === 'string' ? sd.originalText : undefined, extrasOf(sequenceData).description),
   })
   // The document is now a patch of the file just built: the NEXT save edits it, and finds each
   // annotation's record through `slotById` (the document's ids are OVE's, not record offsets;
   // without the map every later edit was refused as "added after the file was opened").
-  return { ...made, next: { bytes: made.buffer, baseline: diffStateOf(sequenceData), slotById: made.slotById } }
+  return { ...made, next: { bytes: made.buffer, baseline: diffStateOf(sequenceData), slotById: made.slotById, extras: extrasOf(sequenceData) } }
+}
+
+/** The header a Save as .sbd writes: the header of the GenBank text the window was opened from, its DEFINITION stating the window's description when the window has one. */
+function headerOfSeedRoute(originalText: string | undefined, description: string): string | undefined {
+  const header = genbankHeaderOf(originalText)
+  return header && description ? headerWithDefinition(header, description) : header
 }
 
 /** The seed shipped beside the Electron main script, or null in a build that has no bridge. */

@@ -19,7 +19,20 @@ import { jsonToFasta, jsonToGenbank } from '@teselagen/bio-parsers'
 import { applyOriginalLocations, flippedLocation, PRAGMA_BUCKETS } from './preserveLocations'
 import { rewrapQualifiers } from './rewrapQualifiers'
 import { reconcileDirection } from './reconcileDirection'
-import { annotationsOf, saveKeepingSource, sourceSlotsOf, type PreserveInput, type SourceFingerprints, type SourceSlot } from './preserveSourceText'
+import {
+  annotationsOf,
+  movedLocation,
+  movedPositionsOf,
+  recordAtOpen,
+  saveKeepingSource,
+  sequenceOfOrigin,
+  sourceSlotsOf,
+  splitGenbank,
+  type MovedPosition,
+  type PreserveInput,
+  type SourceFingerprints,
+  type SourceSlot,
+} from './preserveSourceText'
 import { asOveArray } from '../ove/collections'
 import { withTrailingGenbankRecords } from './genbankRecords'
 import { doubleQuotesForExport } from './genbankQualifierQuotes'
@@ -132,14 +145,17 @@ function firstRecordTextOf(sequenceData: ExportableSequence): string {
   const source = (sequenceData as { originalText?: string }).originalText
   const fingerprints = (sequenceData as { originalFingerprints?: SourceFingerprints }).originalFingerprints
   if (!source || !fingerprints) return genbankTextOfRebuilt(sequenceData)
+  // Where the bases of the file stand now, when the bases were edited (an annotation pushed along by the edit is still the one it was).
+  const parts = splitGenbank(source)
+  const moved = parts ? movedPositionsOf(sequenceOfOrigin(parts.tail), String(sequenceData.sequence ?? '')) : undefined
   // Which source annotation each current one is, decided ONCE on the whole document: a text that
   // holds one annotation lifted out of it cannot tell (see rememberedLocationsFor).
-  const slots = sourceSlotsOf(sequenceData, fingerprints)
+  const slots = sourceSlotsOf(sequenceData, fingerprints, moved)
   return saveKeepingSource({
     source,
     current: sequenceData as PreserveInput['current'],
     sourceFingerprints: fingerprints,
-    reserialise: (only) => genbankTextOfRebuilt(only ? withOnly(sequenceData, only) : sequenceData, slots),
+    reserialise: (only) => genbankTextOfRebuilt(only ? withOnly(sequenceData, only) : sequenceData, slots, moved),
   }).text
 }
 
@@ -174,16 +190,46 @@ function rememberedLocationsFor(
   serialised: ExportableSequence,
   slots: Map<object, SourceSlot>,
   originalLocations: Record<string, string[]> | undefined,
+  moved: MovedPosition | undefined,
 ): Record<string, (string | undefined)[]> | undefined {
   if (!originalLocations) return undefined
   const out: Record<string, (string | undefined)[]> = {}
   for (const { feature, key } of annotationsOf(serialised)) {
     if (!key) continue
     const slot = slots.get(feature)
-    const remembered = slot?.sameSpan ? originalLocations[slot.key]?.[slot.slot] : undefined
+    const stated = slot?.sameSpan ? originalLocations[slot.key]?.[slot.slot] : undefined
+    // pushed along by a base edit in front of it (whole-app review level C, c1-10): the string moves with the annotation
+    const remembered = stated && slot?.moved ? (moved ? movedLocation(stated, moved) : undefined) : stated
     ;(out[key] ??= []).push(remembered && slot?.flipped ? flippedLocation(remembered, (feature as { strand?: number }).strand === -1) : remembered)
   }
   return out
+}
+
+/** A top-level line a GenBank file states between its feature table and ORIGIN, never above FEATURES. */
+const BASE_COUNT = /^BASE COUNT\b/
+
+/**
+ * The header lines the writer is given (`extraLines`), without the ones that stood BEHIND the feature table in the source, and those lines
+ * apart (whole-app review level C, c1-02). The writer puts every line the parser did not model above FEATURES, so a rebuilt file with
+ * `BASE COUNT` had it in the head, and Biopython refused the file ("Sequence line mal-formed"). BASE COUNT states the counts of the bases
+ * the file had; after a base edit they are wrong, so it is not written at all (the source-preserving save, bases unchanged, keeps it where
+ * it was). Any other line from behind the table goes back there, in front of ORIGIN.
+ */
+function linesBehindTheFeatureTable(sequenceData: ExportableSequence): { head: string[] | undefined; behind: string[] } {
+  const extra = (sequenceData as { extraLines?: unknown }).extraLines
+  if (!Array.isArray(extra)) return { head: undefined, behind: [] }
+  const source = (sequenceData as { originalText?: string }).originalText
+  const mid = source ? splitGenbank(source)?.mid ?? '' : ''
+  const stated = new Set(mid.split(/\r\n|\r|\n/).map((l) => l.trimEnd()).filter(Boolean))
+  const head: string[] = []
+  const behind: string[] = []
+  for (const line of extra as unknown[]) {
+    const text = String(line)
+    if (BASE_COUNT.test(text)) continue
+    if (stated.has(text.trimEnd())) behind.push(text)
+    else head.push(text)
+  }
+  return { head, behind }
 }
 
 /** What the parser reads a primer's bases from: the first note containing this (bio-parsers validateSequence). */
@@ -218,10 +264,18 @@ function statedBasesOnce(prepared: ExportableSequence): void {
  * The document rebuilt from the parsed object. `slots` is given by the source-preserving save, which
  * asks for a part of the document and knows the whole; alone, the document is the whole.
  */
-export function genbankTextOfRebuilt(sequenceData: ExportableSequence, slots?: Map<object, SourceSlot>): string {
+export function genbankTextOfRebuilt(sequenceData: ExportableSequence, slots?: Map<object, SourceSlot>, moved?: MovedPosition): string {
   // doNotMangleOrStripUrls: without it jsonToGenbank DELETES every URL from a note value
   // (mangleOrStripUrls' default branch replaces the match with ''). 10 occurrences in the corpus.
   const prepared = stringifyNoteValues(preservePrimerTypesForExport(sequenceData))
+  const fingerprints = (sequenceData as { originalFingerprints?: SourceFingerprints }).originalFingerprints
+  // A description changed under Properties > General is the DEFINITION (whole-app review level C, c1-01): the writer prefers `definition`,
+  // which the parser filled from the file and nothing updates. On the export copy only.
+  const opened = recordAtOpen(fingerprints)
+  const description = typeof prepared.description === 'string' ? prepared.description : ''
+  if (opened && description !== opened.description) (prepared as { definition?: string }).definition = description
+  const { head: headLines, behind } = linesBehindTheFeatureTable(sequenceData)
+  if (headLines) (prepared as { extraLines?: string[] }).extraLines = headLines
   // #88: a direction the user CHANGED must not be contradicted by the one the file used to state.
   // Runs on the export copy (stringifyNoteValues owns fresh `notes` objects), never on the store.
   reconcileDirection(asOveArray<{ arrowheadType?: unknown; notes?: Record<string, unknown> }>(prepared.features))
@@ -229,15 +283,21 @@ export function genbankTextOfRebuilt(sequenceData: ExportableSequence, slots?: M
   // reader cut the value at it. On the export copy only (stringifyNoteValues made it).
   for (const bucket of [prepared.features, prepared.primers, (prepared as { parts?: unknown }).parts]) doubleQuotesForExport(asOveArray<{ name?: unknown; notes?: Record<string, unknown> }>(bucket))
   statedBasesOnce(prepared)
-  const text = jsonToGenbank(prepared, {
+  const written = jsonToGenbank(prepared, {
     doNotMangleOrStripUrls: true,
   }) as string
+  // the lines that stood between the feature table and ORIGIN go back there (linesBehindTheFeatureTable)
+  const text = behind.length ? written.replace(/^ORIGIN/m, () => `${behind.join('\n')}\nORIGIN`) : written
   // S2: put back the location syntax the parser could not model (join / order / <, > / 55^56).
-  // Only for features whose coordinates are still exactly what the file stated — see preserveLocations.
-  const fingerprints = (sequenceData as { originalFingerprints?: SourceFingerprints }).originalFingerprints
+  // Only for features whose coordinates are still exactly what the file stated, or where a base edit pushed them — see preserveLocations.
   const withLocations = applyOriginalLocations(
     text,
-    rememberedLocationsFor(sequenceData, slots ?? sourceSlotsOf(sequenceData, fingerprints), (sequenceData as { originalLocations?: Record<string, string[]> }).originalLocations),
+    rememberedLocationsFor(
+      sequenceData,
+      slots ?? sourceSlotsOf(sequenceData, fingerprints),
+      (sequenceData as { originalLocations?: Record<string, string[]> }).originalLocations,
+      slots ? moved : undefined,
+    ),
   )
   // S5 last: re-wrap qualifier values at SPACES. jsonToGenbank breaks them mid-word, and reading
   // rejoins wrapped values with a space — together that rotted our own files on the second save.

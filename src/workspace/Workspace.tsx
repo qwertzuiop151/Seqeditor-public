@@ -216,9 +216,16 @@ export default function Workspace() {
   // store subscription below.
   const [, bumpBar] = useReducer((c: number) => c + 1, 0)
 
+  // The content a save of a sequence window WROTE, taken from the very document object its text or bytes were built from (whole-app
+  // review level C, c1-04). The clean baseline after the save is this, not the window as it stands when the write resolves: bases typed
+  // while a slow write was under way (a scanner or a sync client holding the file) were otherwise counted as saved, and closing the window
+  // lost them without a question. `pinnedSnapshot` hands it to useDirtyDocs for the one markClean call that records it.
+  const writtenContent = useRef<Record<string, DocSnapshot>>({})
+  const pinnedSnapshot = useRef<{ id: string; snapshot: DocSnapshot } | null>(null)
   // A doc's live signature — branches on kind (design docs have no OVE seq data). This branch is
   // the only thing `useDirtyDocs` must not know, so it is what gets passed in.
   const snapshotFor = useCallback((id: string) => {
+    if (pinnedSnapshot.current?.id === id) return pinnedSnapshot.current.snapshot
     if (designs.current[id]) return designSnapshot(designs.current[id])
     // A window that is a document of its own signs by what it holds: an alignment (savable since 2026-09-27) by its reads, ticks and result; Custom cloning and Golden Gate (2026-11-29) by their parts and choices
     const doc = toolDocumentOf(toolPayloads.current[id])
@@ -242,6 +249,19 @@ export default function Workspace() {
     markCleanRaw(id)
     bumpDirty()
   }, [markCleanRaw])
+  // After a save: clean as what was written where the save recorded it (writtenContent), else as the window is now.
+  const markSaved = useCallback((id: string) => {
+    const written = writtenContent.current[id]
+    delete writtenContent.current[id]
+    if (written === undefined) return markClean(id)
+    pinnedSnapshot.current = { id, snapshot: written }
+    try {
+      markCleanRaw(id)
+    } finally {
+      pinnedSnapshot.current = null
+    }
+    bumpDirty()
+  }, [markClean, markCleanRaw])
   const [dirtyIds, setDirtyIds] = useState<ReadonlySet<string>>(() => new Set())
   // The content of a window that is a document of its own exists once its view has registered (a reopened .seqaln has its reads, a reopened .seqcloning its parts and plan, a new window is empty) —
   // that is its clean baseline for the close guard. A window also says when what it holds changed, so Save (greyed out with its reason while the window holds nothing) and the dot are not a poll behind.
@@ -1113,9 +1133,8 @@ export default function Workspace() {
    * the user asked for Save As and chose a name that is not a `.sbd`. A name chosen in this function's own dialog comes back with it
    * (`{ genbankPath }`), so the caller writes there instead of asking a second time (whole-app review, workspace-windows-07).
    */
-  const saveSbdDoc = async (id: string, title: string, asNew: boolean): Promise<'saved' | 'cancelled' | 'not-sbd' | { genbankPath: string }> => {
+  const saveSbdDoc = async (id: string, title: string, asNew: boolean, seq: ExportableSequence): Promise<'saved' | 'cancelled' | 'not-sbd' | { genbankPath: string }> => {
     const state = sbdDocs.current[id]
-    const seq = liveSeq(id)
     if (!state || !seq) return 'not-sbd'
     const nb = nativeSave()
     if (!nb || typeof nb.writeFileBytes !== 'function') return 'not-sbd'
@@ -1159,7 +1178,7 @@ export default function Workspace() {
     docSourcePath.current[id] = path
     docOpenKey.current[id] = identityOfPath(path)
     patch(id, { title: path.split(/[\\/]/).pop() || title })
-    markClean(id)
+    // the window is marked clean by saveSettled, with the content written (writtenContent), not here with the content it holds now
     const what = written.unchanged ? 'No changes; the file was written unchanged.' : written.applied.join('; ')
     window.toastr?.success(what, res.backup ? 'Saved (original kept as .original.bak)' : 'Saved')
     return 'saved'
@@ -1178,8 +1197,7 @@ export default function Workspace() {
    * A refusal is by NAME — the message lists what could not be written — and the file is not
    * touched. Silence here would mean a construct saved without the change the user just made.
    */
-  const writeSbdToPath = async (id: string, title: string, path: string): Promise<boolean> => {
-    const seq = liveSeq(id)
+  const writeSbdToPath = async (id: string, title: string, path: string, seq: ExportableSequence): Promise<boolean> => {
     if (!seq) return false
     const state = sbdDocs.current[id]
     let bytes: Uint8Array
@@ -1285,6 +1303,8 @@ export default function Workspace() {
       if (opts.warnEmpty) window.toastr?.warning('The sequence is empty.', 'Nothing to save')
       return false
     }
+    // Every writer below builds its text or bytes from THIS object, so this is what a save that succeeds has written (c1-04).
+    writtenContent.current[id] = contentSnapshot(seq)
     // issue #126: a window opened from a `.sbd` saves back to `.sbd` — by patching the file it came
     // from, never by re-serialising. It is tried FIRST and falls through to GenBank when the file
     // holds a change this build cannot write, because a refusal that names the change is the whole
@@ -1315,7 +1335,7 @@ export default function Workspace() {
     }
     let sbdRefused = false
     if (!opts.as && sbdDocs.current[id]) {
-      const done = await saveSbdDoc(id, doc.title, false)
+      const done = await saveSbdDoc(id, doc.title, false, seq)
       if (typeof done === 'object') return await writeGenbankAt(done.genbankPath)
       if (done !== 'not-sbd') return done === 'saved'
       sbdRefused = true
@@ -1359,7 +1379,7 @@ export default function Workspace() {
       const suggestion = fromSbd ? suggestedSbdName(doc.title) : suggestedFileName(seq, doc.title)
       const chosen = await nb.saveDialog(suggestion, fromSbd ? ['sbd', 'gb', 'gbk'] : ['gb', 'gbk', 'sbd'])
       if (!chosen) return false
-      if (isSbdPath(chosen)) return await writeSbdToPath(id, doc.title, chosen)
+      if (isSbdPath(chosen)) return await writeSbdToPath(id, doc.title, chosen, seq)
       return await writeGenbankAt(chosen)
     }
     // Offer the name of THIS window (the file the user opened / last saved it as), not the LOCUS.
@@ -1385,26 +1405,25 @@ export default function Workspace() {
   // saved", so what waits for it always runs; before, the rejection went nowhere and the unsaved-changes dialog stayed open without
   // effect (whole-app review 22.11.2026). After a save that succeeded the window may hold ANOTHER file (Save As, the first save of a new
   // sequence): the per-construct enzyme memory is told, or it would go on storing this window's enzymes under the file it was loaded from.
+  //
+  // A save that succeeded marks the window clean HERE, with the content it wrote (markSaved, c1-04); the callers do not mark it again.
   const saveSettled = async (id: string, opts: { as?: boolean; warnEmpty?: boolean }): Promise<boolean> => {
+    delete writtenContent.current[id]
     const ok = await settledSave(saveDoc(id, opts), (reason) => window.toastr?.error(reason, 'Save failed'))
     // Only where the file has a path: a window without one (a browser file handle) keeps the key it was loaded under.
     const path = docSourcePath.current[id]
     if (ok && path && docsRef.current.find((d) => d.id === id)?.kind === 'sequence') rekeyEditorConstruct(id, constructKey(path, ''), store)
+    if (ok) markSaved(id)
+    else delete writtenContent.current[id]
     return ok
   }
   const doSave = () => {
     if (!focusedId || !focusedDoc) return warnNoWindow()
-    const id = focusedId
-    void saveSettled(id, { warnEmpty: true }).then((ok) => {
-      if (ok) markClean(id)
-    })
+    void saveSettled(focusedId, { warnEmpty: true })
   }
   const doSaveAs = () => {
     if (!focusedId || !focusedDoc) return warnNoWindow()
-    const id = focusedId
-    void saveSettled(id, { as: true, warnEmpty: true }).then((ok) => {
-      if (ok) markClean(id)
-    })
+    void saveSettled(focusedId, { as: true, warnEmpty: true })
   }
   saveKeyRef.current = (e) => {
     const which = saveShortcutFor(e, focusedKind)
@@ -1536,7 +1555,8 @@ export default function Workspace() {
     void saveSettled(id, { warnEmpty: false }).then((ok) => {
       setClosing(null)
       if (ok || isEmptySeq) {
-        markClean(id)
+        // a save that succeeded has marked the window clean with what it wrote (saveSettled); an empty sequence had nothing to write
+        if (!ok) markClean(id)
         forceClose(id)
       }
     })

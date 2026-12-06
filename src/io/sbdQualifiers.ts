@@ -137,25 +137,31 @@ export function replaceQualifierValues(text: string, key: string, values: readon
   return out.length ? out.join('\r') + '\r' : ''
 }
 
+/** The entries that MIRROR an annotation's name: `/label` (GenBank writes the name as /label) and SeqBuilder's own `/dnas_title`. */
+const NAME_MIRROR_KEYS: ReadonlySet<string> = new Set(['label', 'dnas_title'])
+
 /**
- * The qualifier text after the annotation was RENAMED: the first entry whose whole value is the old
- * name states the new one. SeqBuilder's own rename does this (pDC128_02 -> _03: the record's
- * `/gene="bla"` became `/gene="bla_RENAMED"`). Only the first such entry, quoted or bare; replacing
- * every quoted occurrence also rewrote unrelated qualifiers that happened to hold the same word,
- * and a bare `/label` was not reached at all.
+ * The qualifier text after the annotation was RENAMED: the first `/label` and the first `/dnas_title`
+ * whose whole value is the old name state the new one, quoted or bare; every other entry stays byte
+ * for byte. SeqBuilder's own rename also rewrote a `/gene` equal to the name (pDC128_02 -> _03:
+ * `/gene="bla"` became `/gene="bla_RENAMED"`), but here the open window keeps that /gene, /note or
+ * /organism as it was (the user did not edit it), so writing the new name into it made the saved file
+ * and the window disagree (review level C, c2-01, 06.12.2026: 29 of the 51 renames of pDC128.sbd).
  */
 export function renameInQualifierText(text: string, oldName: string, newName: string): string {
   if (!oldName) return text
   const parts = text.split('\r')
+  const done = new Set<string>()
   for (let i = 0; i < parts.length; i++) {
     const m = /^\/([A-Za-z_0-9]+)=([\s\S]*)$/.exec(parts[i])
     if (!m) continue
     const key = m[1]
+    if (!NAME_MIRROR_KEYS.has(key) || done.has(key)) continue
     let value = m[2]
     if (!isBare(key) && value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1)
     if (value !== sanitiseQualifierValue(oldName)) continue
     parts[i] = formatQualifier(key, newName).slice(0, -1)
-    break
+    done.add(key)
   }
   return parts.join('\r')
 }

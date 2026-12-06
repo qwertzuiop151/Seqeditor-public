@@ -38,6 +38,9 @@ export interface SequenceSnapshot {
   description?: string
   /** The Parts of the record, where it has any: a GenBank save writes them like features. */
   parts?: Anno[]
+  /** Circular or linear (Properties, General): a GenBank save writes it into the LOCUS line, a .sbd save into the file (whole-app review
+   *  level C, c4-03: OVE's "Linear" changes nothing else when no annotation crosses the origin, and the change went unnoticed). */
+  circular?: boolean
 }
 
 export interface DesignSnapshot {
@@ -134,7 +137,7 @@ export function toAnnoList(coll: unknown): Anno[] {
  * the same object, so "what counts as a change" is stated once.
  */
 export function sequenceSnapshot(seq: unknown): DocSnapshot {
-  const s = seq as { sequence?: string; features?: unknown; primers?: unknown; parts?: unknown; name?: unknown; description?: unknown } | undefined
+  const s = seq as { sequence?: string; features?: unknown; primers?: unknown; parts?: unknown; name?: unknown; description?: unknown; circular?: unknown } | undefined
   if (!s?.sequence) return null
   const parts = toAnnoList(s.parts)
   return {
@@ -145,6 +148,7 @@ export function sequenceSnapshot(seq: unknown): DocSnapshot {
     name: typeof s.name === 'string' ? s.name : undefined,
     description: typeof s.description === 'string' && s.description ? s.description : undefined,
     parts: parts.length ? parts : undefined,
+    circular: !!s.circular,
   }
 }
 

@@ -20,7 +20,21 @@ const LINE_H = 2355 / 2048
 /** A stroked arc at least this wide (points) is a gene block and becomes a filled ring segment; thinner ones stay lines. */
 const BLOCK_MIN_WIDTH = 2
 
-const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+/**
+ * Every character XML 1.0 does not allow in a document (production [2], Char): the C0 controls but tab, line feed and carriage return,
+ * U+FFFE, U+FFFF and a surrogate without its partner. Not even a character reference may name one.
+ */
+const NOT_XML_CHAR = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
+/**
+ * A text as it may stand in the slide XML, in an attribute or as character data: the ONE place where a name or a title enters the slide.
+ * A character XML does not allow becomes a space, as the "Boxes to scale" writer does it (linearMapCore.ts); written as it was, it made the
+ * slide not well-formed and the .pptx impossible to open, while the window said "Saved" (whole-app review level C, c4-01; a manual line
+ * break from a word processor is U+000B in plain text).
+ */
+export const escapeSlideText = (s: string): string =>
+  s.replace(NOT_XML_CHAR, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const esc = escapeSlideText
 const hex = (c: Rgb): string => c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase()
 const int = (v: number): number => Math.round(v)
 /** An angle in 60000ths of a degree, as DrawingML wants it; `norm` folds it into [0, 360). */

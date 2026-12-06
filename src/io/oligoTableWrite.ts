@@ -19,8 +19,8 @@ export interface OligoPatchReport {
   appended: Array<{ name: string; row: number }>
   /** Name and sequence were in the sheet already. */
   already: string[]
-  /** The sheet has this name with ANOTHER sequence: left as it is. */
-  conflicts: Array<{ name: string; row: number }>
+  /** The sheet has this name with ANOTHER sequence: left as it is. `byFormula`: the sequence cell of that row holds a formula (whose result may be empty text). */
+  conflicts: Array<{ name: string; row: number; byFormula?: true }>
   sheet: string
   /** Column letters the oligos went into. */
   nameColumn: string
@@ -50,7 +50,45 @@ function columnIndex(letters: string): number {
 }
 
 export const escapeXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const textCell = (ref: string, text: string, keep = '') => `<c r="${ref}"${keep} t="inlineStr"><is><t>${escapeXml(text)}</t></is></c>`
+
+// Characters outside the XML 1.0 Char production (XML 1.0, 2.2), plus the carriage return, which every XML parser turns into a line feed (2.11).
+const NOT_XML_CHAR = /[^\t\n\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu
+/**
+ * Cell text as the XML of a spreadsheet cell holds it (ECMA-376 Part 1, 22.9.2.19 ST_Xstring): a character XML cannot carry is written as _xHHHH_, and a literal "_xHHHH_" in
+ * the text escapes its underscore as _x005F_, so the reader (io/oligoTable.ts decodeXmlEntities) gives back exactly the text that was written. Review 06.12.2026: a name with a
+ * vertical tab (a line break pasted from a slide title) went in raw, and the sheet was no longer well-formed XML for any other program.
+ */
+export const xstringXml = (s: string) =>
+  escapeXml(s.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replace(NOT_XML_CHAR, (ch) => `_x${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`))
+const textCell = (ref: string, text: string, keep = '') => `<c r="${ref}"${keep} t="inlineStr"><is><t>${xstringXml(text)}</t></is></c>`
+
+/** The cells of one worksheet's XML that hold a formula (an `<f>` element, a shared formula's reference included), as references like "B4". */
+export function formulaCellsOf(sheetXml: string): Set<string> {
+  const out = new Set<string>()
+  for (const m of sheetXml.matchAll(/<c\s+r="([A-Z]+\d+)"[^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g)) if (m[2] && /<f[\s>/]/.test(m[2])) out.add(m[1])
+  return out
+}
+
+// CT_Workbook is a sequence (ECMA-376 Part 1, 18.2.27): calcPr comes after definedNames and before these elements.
+const AFTER_CALC_PR = ['oleSize', 'customWorkbookViews', 'pivotCaches', 'smartTagPr', 'smartTagTypes', 'webPublishing', 'fileRecoveryPr', 'webPublishObjects', 'extLst']
+/**
+ * The workbook part with calcPr fullCalcOnLoad="1" (ECMA-376 Part 1, 18.2.2): every spreadsheet program recalculates the formulas when it opens the file. The writer patches
+ * cells and leaves the cached results of the formulas that depend on them as they were; without this flag a program that trusts cached values shows the old ones (review
+ * 06.12.2026: a LEN column showed 0 beside a written sequence). Every other attribute of calcPr stays.
+ */
+export function withRecalculationOnLoad(workbookXml: string): string {
+  const calc = /<((?:\w+:)?)calcPr\b([^>]*?)(\/?)>/.exec(workbookXml)
+  if (calc) {
+    if (/\sfullCalcOnLoad="(?:1|true)"/.test(calc[2])) return workbookXml
+    const attrs = calc[2].replace(/\sfullCalcOnLoad="[^"]*"/, '')
+    return `${workbookXml.slice(0, calc.index)}<${calc[1]}calcPr${attrs} fullCalcOnLoad="1"${calc[3]}>${workbookXml.slice(calc.index + calc[0].length)}`
+  }
+  const prefix = /<((?:\w+:)?)workbook\b/.exec(workbookXml)?.[1] ?? ''
+  const before = AFTER_CALC_PR.map((name) => new RegExp(`<${prefix}${name}[\\s/>]`).exec(workbookXml)?.index).filter((i): i is number => i !== undefined)
+  const at = before.length ? Math.min(...before) : workbookXml.lastIndexOf(`</${prefix}workbook>`)
+  if (at < 0) return workbookXml
+  return `${workbookXml.slice(0, at)}<${prefix}calcPr fullCalcOnLoad="1"/>${workbookXml.slice(at)}`
+}
 
 interface RowSeg {
   r: number
@@ -100,6 +138,10 @@ export interface CellGuard {
   col: number
   text: string
 }
+/** A sheet as the plan reads it: the text of its cells and, where the source can tell, the cells that hold a formula ("B4"). */
+export interface PlanSheet extends GridSheet {
+  formulaCells?: ReadonlySet<string>
+}
 export type OligoWritePlan = ({ ok: true; writes: CellWrite[]; guards: CellGuard[] } & OligoPatchReport) | { ok: false; error: string }
 
 /**
@@ -107,24 +149,30 @@ export type OligoWritePlan = ({ ok: true; writes: CellWrite[]; guards: CellGuard
  * these rules in a copy of its own). The sheet is the one the reader reads (pickOligoSheet), so what is written is where the next read looks. `sheetName`, when given, is the
  * sheet the list was read from a moment ago; a list that is not on it any more is not written. Pure.
  */
-export function planOligoWrite(sheets: readonly GridSheet[], oligos: readonly Oligo[], sheetName?: string): OligoWritePlan {
+export function planOligoWrite(sheets: readonly PlanSheet[], oligos: readonly Oligo[], sheetName?: string): OligoWritePlan {
   const pick = pickOligoSheet(sheets)
   if (!pick) return { ok: false, error: `No “Oligo Name” and “Sequence” columns found${sheetName ? ` on sheet ${sheetName}` : ''}.` }
   if (sheetName && pick.sheet.name !== sheetName) return { ok: false, error: `The table is not on sheet ${sheetName} any more (found on ${pick.sheet.name}).` }
   const { cols } = pick
   const rows = pick.sheet.rows
   const cell = (i: number, c: number) => (rows[i]?.[c] ?? '').trim()
+  // A cell that holds a formula is not empty, whatever its result (review 06.12.2026: a Sequence column computed from a raw column gives "" on reserved rows, and the
+  // writer replaced those formulas with the oligo). Its row counts as used, and a reserved name whose sequence cell is a formula is not filled.
+  const formula = (i: number, c: number) => pick.sheet.formulaCells?.has(`${columnLetter(c)}${i + 1}`) ?? false
 
   // What the sheet holds, by name: its rows in order, with the sequence each carries.
-  const byName = new Map<string, Array<{ row: number; seq: string; used: boolean }>>()
+  const byName = new Map<string, Array<{ row: number; seq: string; used: boolean; byFormula: boolean }>>()
   let lastUsed = cols.headerRow + 1
-  for (let i = cols.headerRow + 1; i < rows.length; i++) {
+  // the grid ends with the last row that holds a value, so formula rows whose result is "" behind it are reached through their references
+  let end = rows.length
+  for (const ref of pick.sheet.formulaCells ?? []) end = Math.max(end, Number(/\d+$/.exec(ref)![0]))
+  for (let i = cols.headerRow + 1; i < end; i++) {
     const name = cell(i, cols.nameCol)
     const seq = cell(i, cols.seqCol)
-    if (name || seq) lastUsed = i + 1
+    if (name || seq || formula(i, cols.nameCol) || formula(i, cols.seqCol)) lastUsed = i + 1
     if (!name) continue
     const list = byName.get(name) ?? []
-    list.push({ row: i + 1, seq, used: false })
+    list.push({ row: i + 1, seq, used: false, byFormula: formula(i, cols.seqCol) })
     byName.set(name, list)
   }
   // the look of a new cell: the last cell with a value in the same column, below the header
@@ -152,7 +200,7 @@ export function planOligoWrite(sheets: readonly GridSheet[], oligos: readonly Ol
       writes.push({ row: nextRow, col: cols.seqCol, text: seq, expect: cell(nextRow - 1, cols.seqCol), like: seqLike })
       report.appended.push({ name, row: nextRow })
       // the sheet now has this name: a second oligo of the same call under it with ANOTHER sequence is a conflict like any other, not a second row of that name
-      byName.set(name, [{ row: nextRow, seq, used: true }])
+      byName.set(name, [{ row: nextRow, seq, used: true, byFormula: false }])
       nextRow++
       continue
     }
@@ -160,7 +208,7 @@ export function planOligoWrite(sheets: readonly GridSheet[], oligos: readonly Ol
       report.already.push(name)
       continue
     }
-    const empty = there.find((e) => !e.seq && !e.used)
+    const empty = there.find((e) => !e.seq && !e.used && !e.byFormula)
     if (empty) {
       empty.used = true
       empty.seq = seq
@@ -168,7 +216,8 @@ export function planOligoWrite(sheets: readonly GridSheet[], oligos: readonly Ol
       guards.push({ row: empty.row, col: cols.nameCol, text: name })
       report.filled.push({ name, row: empty.row })
     } else {
-      report.conflicts.push({ name, row: there[0].row })
+      const held = there.find((e) => !e.seq && !e.used && e.byFormula)
+      report.conflicts.push(held ? { name, row: held.row, byFormula: true } : { name, row: there[0].row })
     }
   }
   return { ok: true, writes, guards, ...report }
@@ -181,7 +230,7 @@ export function patchXlsxOligos(data: Uint8Array, oligos: Oligo[], sheetName?: s
   } catch {
     return { ok: false, error: 'The file is not a readable .xlsx package.' }
   }
-  const sheets = xlsxSheets(files)
+  const sheets = xlsxSheets(files).map((s) => ({ ...s, formulaCells: formulaCellsOf(strFromU8(files[s.path])) }))
   const plan = planOligoWrite(sheets, oligos, sheetName)
   if (!plan.ok) return plan
   const { writes, guards: _guards, ok: _ok, ...report } = plan
@@ -225,8 +274,9 @@ export function patchXlsxOligos(data: Uint8Array, oligos: Oligo[], sheetName?: s
   xml = xml.replace(/<dimension\s+ref="([A-Z]+\d+):([A-Z]+)(\d+)"\s*\/>/, (whole, from: string, toCol: string, toRow: string) =>
     lastRow > Number(toRow) ? `<dimension ref="${from}:${toCol}${lastRow}"/>` : whole,
   )
-  // every other part of the package goes back as it was
+  // every other part of the package goes back as it was, except that a workbook with formulas recalculates them when it is opened (their cached results may now be stale)
   files[sheet.path] = strToU8(xml)
+  if (files['xl/workbook.xml'] && sheets.some((s) => s.formulaCells.size)) files['xl/workbook.xml'] = strToU8(withRecalculationOnLoad(strFromU8(files['xl/workbook.xml'])))
   return { ok: true, bytes: zipSync(files, { level: 6 }), ...report }
 }
 

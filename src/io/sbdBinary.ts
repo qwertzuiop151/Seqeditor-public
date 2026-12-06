@@ -259,8 +259,22 @@ const ACCEPTED_QUALS = new Set([
   // the reader threw it away, and from the outside that is indistinguishable from a writer bug.
   'mol_type', 'organelle', 'cultivar', 'tissue_type', 'strain', 'culture_collection', 'isolate',
   'codon_recognized',
+  // The rest of the INSDC qualifier list (Feature Table Definition, Appendix III). Added 06.12.2026 (review level C, c2-04): Save as .sbd writes
+  // every qualifier of a GenBank construct, and /plasmid, /host, /country or /artificial_location were gone when the file was opened again. None of
+  // these keys occurs in the 18 915 records of the 572 corpus files, so no file opened before shows anything new.
+  'altitude', 'artificial_location', 'bio_material', 'cell_line', 'cell_type', 'chromosome', 'circular_RNA', 'collected_by',
+  'collection_date', 'country', 'dev_stage', 'ecotype', 'environmental_sample', 'focus', 'geo_loc_name', 'germline', 'haplogroup',
+  'haplotype', 'host', 'identified_by', 'isolation_source', 'lab_host', 'lat_lon', 'macronuclear', 'mating_type', 'metagenome_source',
+  'PCR_conditions', 'PCR_primers', 'plasmid', 'pop_variant', 'proviral', 'rearranged', 'segment', 'serotype', 'serovar', 'sex',
+  'specimen_voucher', 'sub_clone', 'sub_species', 'sub_strain', 'submitter_seqid', 'tissue_lib', 'transgenic', 'type_material', 'variety',
   // common non-INSDC keys real tools (SnapGene / ApE / Vector NTI) write as qualifiers
   'ApEinfo_fwdcolor', 'ApEinfo_revcolor', 'ApEinfo_label', 'ApEinfo_graphicformat', 'vntifkey',
+])
+// Qualifiers that carry no value by definition (INSDC "Value format: none"): GenBank writes them as a bare /key, the .sbd writer as /key="".
+// Their empty value IS the qualifier; for every other key an empty value says nothing and stays hidden (703 empty /note entries in the corpus).
+const VALUELESS_QUALS = new Set([
+  'circular_RNA', 'environmental_sample', 'focus', 'germline', 'macronuclear', 'partial', 'proviral', 'pseudo', 'rearranged',
+  'ribosomal_slippage', 'trans_splicing', 'transgenic',
 ])
 // A control / non-printable byte in a value marks it as binary noise, not qualifier text
 // (real GenBank text is printable; \t is allowed, hard newlines already end the match).
@@ -317,7 +331,7 @@ export function readQualifiers(rec: Uint8Array): Record<string, string[]> {
     let v = decodeValue(q.value)
     if (hasControlChars(v)) continue // a RAW control byte is binary noise; an escaped one is text (below)
     v = decodeEntityText(v).trim()
-    if (!v) continue
+    if (!v && !VALUELESS_QUALS.has(key)) continue
     if (key === 'note' && v.toLowerCase().startsWith('color:')) continue
     ;(out[key] ??= []).push(v)
   }
@@ -424,8 +438,14 @@ export function parseSbdBinary(buffer: ArrayBuffer, filename: string): SbdSeqDat
   if (unlocated.length) out.unlocated = unlocated
   const header = resource.sections.find((s) => s.tag === 'UVTX')
   if (header) {
-    const headerText = decodeValue(latin1(sectionBytes(bytes, header)))
-    if (headerText.startsWith('LOCUS')) out.headerText = headerText
+    const headerText = sbdHeaderText(sectionBytes(bytes, header))
+    if (headerText) out.headerText = headerText
   }
   return out
+}
+
+/** The GenBank header a `UVTX` section states, or null for SeqBuilder's empty marker "^^" (anything that does not begin with a LOCUS line). */
+export function sbdHeaderText(section: Uint8Array): string | null {
+  const text = decodeValue(latin1(section))
+  return text.startsWith('LOCUS') ? text : null
 }

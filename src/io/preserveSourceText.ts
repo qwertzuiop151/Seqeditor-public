@@ -27,6 +27,7 @@
 // is exactly today's behaviour. Fidelity improves where it can be proven and nowhere else.
 import { asOveArray } from '../ove/collections'
 import { locationKeyOf, pragmaOfBlock, PRAGMA_BUCKETS } from './preserveLocations'
+import { diffSequence } from './sbdDiffOps'
 
 export interface SourceBlock {
   key: string
@@ -201,25 +202,164 @@ export function headWithTopology(head: string, circular: boolean | undefined): s
 /** What `saveKeepingSource` needs to know about the source's features: their fingerprints, keyed. */
 export type SourceFingerprints = Record<string, string[]>
 
+/**
+ * Under this key `fingerprintsOf` also keeps the record's NAME and DESCRIPTION as they were at open time (whole-app review level C, c1-01):
+ * the head of the file is copied as it is, so without them a name or description changed under Properties > General was never written while
+ * the bases were unchanged. No annotation key can be this one: every key starts with the feature key (`locationKeyOf`), never a line break.
+ */
+const RECORD_KEY = `${LF}record`
+
+interface RecordFields {
+  name: string
+  description: string
+}
+
+const recordFieldsOf = (doc: AnnotationBuckets): RecordFields => ({
+  name: typeof doc.name === 'string' ? doc.name : '',
+  description: typeof doc.description === 'string' ? doc.description : '',
+})
+
+/** The record's name and description as the file was opened, when the fingerprints were taken by this version (undefined otherwise). */
+export function recordAtOpen(fingerprints: SourceFingerprints | undefined): RecordFields | undefined {
+  const print = fingerprints?.[RECORD_KEY]?.[0]
+  return print === undefined ? undefined : (JSON.parse(print) as RecordFields)
+}
+
 export function fingerprintsOf(parsed: AnnotationBuckets): SourceFingerprints {
   const out: SourceFingerprints = {}
   for (const { feature, key } of annotationsOf(parsed)) {
     if (!key) continue
     ;(out[key] ??= []).push(fingerprint(feature))
   }
+  out[RECORD_KEY] = [JSON.stringify(recordFieldsOf(parsed))]
   return out
+}
+
+/** A line of the head, with its own line ending. */
+const HEAD_LINE = '[^\\r\\n]*(?:\\r\\n|\\r|\\n)'
+
+/**
+ * The head with the record name and description the document has now, where either differs from what the file was opened with. The LOCUS
+ * name and the DEFINITION are taken from the writer's own head (`written`), so they read exactly as a rebuilt file states them; the name
+ * replaces the second token of the LOCUS line in place, padded so the columns behind it stay where they were, and the DEFINITION replaces
+ * the file's DEFINITION line with its continuation lines (or stands under the LOCUS line where the file had none). Everything else of the
+ * head stays byte for byte.
+ */
+function headWithRecord(head: string, opened: RecordFields | undefined, now: RecordFields, written: () => string, ending: string): string {
+  if (!opened || (opened.name === now.name && opened.description === now.description)) return head
+  const rebuilt = toLineEnding(written(), ending)
+  let out = head
+  if (opened.name !== now.name) {
+    const name = /^LOCUS +(\S+)/m.exec(rebuilt)?.[1]
+    if (name)
+      out = out.replace(/^(LOCUS +)(\S+)( *)/m, (_m, before: string, token: string, gap: string) => {
+        const width = token.length + gap.length
+        return `${before}${name}${gap ? ' '.repeat(Math.max(1, width - name.length)) : ''}`
+      })
+  }
+  if (opened.description !== now.description) {
+    const definition = new RegExp(`^DEFINITION${HEAD_LINE}(?:[ \\t]${HEAD_LINE})*`, 'm')
+    const block = definition.exec(rebuilt)?.[0] ?? ''
+    if (definition.test(out)) out = out.replace(definition, () => block)
+    else out = out.replace(new RegExp(`^LOCUS${HEAD_LINE}`, 'm'), (locus) => locus + block)
+  }
+  return out
+}
+
+/** Maps a 0-based position of the source's bases to where that base stands now; null for a base the edit replaced or removed. */
+export type MovedPosition = (at: number) => number | null
+
+/**
+ * Where every base of `before` stands in `after`, for the ONE base edit between them (`diffSequence`): in front of the edit a base keeps its
+ * place, behind it the base moves by the length the edit added or removed. A base inside the edited stretch keeps its place where the edit
+ * kept the length (bases typed over), and has no place where it did not. Undefined when the sequences are the same.
+ */
+export function movedPositionsOf(before: string, after: string): MovedPosition | undefined {
+  const edit = diffSequence(before, after)
+  if (!edit) return undefined
+  const from = edit.start - 1
+  const behind = from + edit.deleted
+  const shift = edit.inserted.length - edit.deleted
+  return (at) => (at < from ? at : at >= behind ? at + shift : shift === 0 ? at : null)
+}
+
+/**
+ * A remembered location string moved the way its annotation was pushed along by a base edit: every number is a 1-based position of the
+ * source. Undefined when one of them lies in the edited stretch, or when the string names another record (`J00194.1:100..202`), whose
+ * numbers are positions of THAT record.
+ */
+export function movedLocation(location: string, moved: MovedPosition): string | undefined {
+  if (location.includes(':')) return undefined
+  let lost = false
+  const out = location.replace(/\d+/g, (n) => {
+    const now = moved(Number(n) - 1)
+    if (now === null) lost = true
+    return String((now ?? 0) + 1)
+  })
+  return lost ? undefined : out
 }
 
 /** Which annotation of the source a current one is, and whether it still covers the bases it covered. */
 export interface SourceSlot {
-  /** The key the annotation has now. */
+  /** The key the source annotation had (the key it has now, unless a base edit pushed it along). */
   key: string
   /** Its index among the source's annotations of that key, in file order. */
   slot: number
-  /** Start, end and the spans of a join are what they were at open time (the strand may differ). */
+  /** Start, end and the spans of a join are what they were at open time, or what the base edit moved them to (the strand may differ). */
   sameSpan: boolean
   /** The annotation lies on the other strand than at open time. */
   flipped: boolean
+  /** A base edit in front of it pushed the annotation along: its remembered location must be moved with it (`movedLocation`). */
+  moved: boolean
+}
+
+/** A source annotation as it would stand now: the key and fingerprint it has after the base edit moved it, and which source slot it is. */
+interface SourceAnnotationNow {
+  print: string
+  key: string
+  slot: number
+  moved: boolean
+}
+
+/**
+ * The source's annotations by the key they have NOW. Without a base edit that is the source's own key; with one, start, end and the spans
+ * of a join are moved as the edit moved their bases (whole-app review level C, c1-10: a feature pushed along by an edit in front of it had
+ * a new key, was taken for a new annotation and lost its `<`, `>`, order() or a^b, while the features in front of the edit kept theirs). A
+ * source annotation with a coordinate inside the edited stretch has no place now and is left out.
+ */
+function sourceAnnotationsNow(sourceFingerprints: SourceFingerprints, moved: MovedPosition | undefined): Map<string, SourceAnnotationNow[]> {
+  const out = new Map<string, SourceAnnotationNow[]>()
+  for (const [key, prints] of Object.entries(sourceFingerprints)) {
+    if (key === RECORD_KEY) continue
+    prints.forEach((print, slot) => {
+      let nowKey = key
+      let nowPrint = print
+      let shifted = false
+      if (moved) {
+        const was = JSON.parse(print) as { start?: number; end?: number; locations?: number[][] | null }
+        const at = (n: number | undefined) => (typeof n === 'number' ? moved(n) : null)
+        const start = at(was.start)
+        const end = at(was.end)
+        const locations = was.locations ? was.locations.map(([s, e]) => [at(s), at(e)]) : null
+        if (start === null || end === null || locations?.some(([s, e]) => s === null || e === null)) return
+        // Pushed along, not stretched: every span moved as a whole. An edit inside a span (or between the two bases of a^b) changed what
+        // the annotation covers, and its remembered string no longer describes it.
+        const whole = (s: number, e: number, s0: number, e0: number) => s - s0 === e - e0
+        if (locations ? locations.some(([s, e], i) => !whole(s!, e!, was.locations![i][0], was.locations![i][1])) : !whole(start, end, was.start!, was.end!)) return
+        shifted = start !== was.start || end !== was.end
+        if (shifted) {
+          const [type, , , pragma] = key.split('\t')
+          nowKey = locationKeyOf(type, start + 1, end + 1, pragma ?? '')
+          nowPrint = JSON.stringify({ ...was, start, end, locations })
+        }
+      }
+      const list = out.get(nowKey)
+      const entry = { print: nowPrint, key, slot, moved: shifted }
+      if (list) list.push(entry)
+      else out.set(nowKey, [entry])
+    })
+  }
+  return out
 }
 
 /**
@@ -234,8 +374,12 @@ export interface SourceSlot {
  *
  * Without fingerprints (a document built by hand with remembered locations only) the order is all
  * there is, and the key alone guards the span.
+ *
+ * `moved` (the bases changed since open time): the source's annotations are compared where the base
+ * edit put them (`sourceAnnotationsNow`), so an annotation pushed along by an edit in front of it is
+ * still the source annotation it was.
  */
-export function sourceSlotsOf(current: AnnotationBuckets, sourceFingerprints: SourceFingerprints | undefined): Map<object, SourceSlot> {
+export function sourceSlotsOf(current: AnnotationBuckets, sourceFingerprints: SourceFingerprints | undefined, moved?: MovedPosition): Map<object, SourceSlot> {
   const byKey = new Map<string, FeatureLike[]>()
   for (const { feature, key } of annotationsOf(current)) {
     if (!key) continue
@@ -244,32 +388,34 @@ export function sourceSlotsOf(current: AnnotationBuckets, sourceFingerprints: So
     else byKey.set(key, [feature])
   }
   const out = new Map<object, SourceSlot>()
+  const sources = sourceFingerprints ? sourceAnnotationsNow(sourceFingerprints, moved) : undefined
   for (const [key, nows] of byKey) {
-    if (!sourceFingerprints) {
-      nows.forEach((f, slot) => out.set(f, { key, slot, sameSpan: true, flipped: false }))
+    if (!sources) {
+      nows.forEach((f, slot) => out.set(f, { key, slot, sameSpan: true, flipped: false, moved: false }))
       continue
     }
-    const olds = sourceFingerprints[key] ?? []
+    const olds = sources.get(key) ?? []
     const free = olds.map(() => true)
     const changed: FeatureLike[] = []
     for (const f of nows) {
       const print = fingerprint(f)
-      const slot = olds.findIndex((old, i) => free[i] && old === print)
-      if (slot < 0) {
+      const at = olds.findIndex((old, i) => free[i] && old.print === print)
+      if (at < 0) {
         changed.push(f)
         continue
       }
-      free[slot] = false
-      out.set(f, { key, slot, sameSpan: true, flipped: false })
+      free[at] = false
+      out.set(f, { key: olds[at].key, slot: olds[at].slot, sameSpan: true, flipped: false, moved: olds[at].moved })
     }
     let next = 0
     for (const f of changed) {
       while (next < olds.length && !free[next]) next++
       if (next >= olds.length) break
       // Start and end are in the key; what the key cannot see is compared with the annotation as it was.
-      const was = JSON.parse(olds[next]) as { strand?: number; locations?: number[][] | null }
+      const old = olds[next++]
+      const was = JSON.parse(old.print) as { strand?: number; locations?: number[][] | null }
       const sameSpan = JSON.stringify(was.locations ?? null) === JSON.stringify(innerSpans(f))
-      out.set(f, { key, slot: next++, sameSpan, flipped: (was.strand === -1) !== (f.strand === -1) })
+      out.set(f, { key: old.key, slot: old.slot, sameSpan, flipped: (was.strand === -1) !== (f.strand === -1), moved: old.moved })
     }
   }
   return out
@@ -417,7 +563,8 @@ export function saveKeepingSource(input: PreserveInput): PreserveResult {
 
   const body = out.join('')
   return {
-    text: headWithTopology(parts.head, current.circular) + body + parts.mid + parts.tail,
+    // the writer is asked for the head (a document without annotations) only where the name or the description changed
+    text: headWithRecord(headWithTopology(parts.head, current.circular), recordAtOpen(sourceFingerprints), recordFieldsOf(current), () => reserialise(new Set<object>()), ending) + body + parts.mid + parts.tail,
     verbatimBlocks: verbatim,
     rewrittenBlocks: rewritten,
     fellBack: null,
