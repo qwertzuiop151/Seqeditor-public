@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('seqEditorNative', {
   // issue #213: what the main process found at start about the PREVIOUS run's quit and about SeqEditor processes outside this run
   // (electron/quitWitness.cjs); sentences for the error log, handed out once.
   previousRunFindings: () => ipcRenderer.invoke('diag:previousRunFindings'),
+  // issue #234: the machine as the main process sees it (graphics path, displays, remote session, power, memory) for the environment block of an issue report
+  environment: () => ipcRenderer.invoke('diag:environment'),
   // The `.sbd` SEED shipped with the app: a real SeqBuilder file that "Save as .sbd" patches into
   // the construct being saved. It lives beside main.cjs and is read here rather than fetched by the
   // renderer — a fetch over file:// is the failure this app has already had once (issue #139).

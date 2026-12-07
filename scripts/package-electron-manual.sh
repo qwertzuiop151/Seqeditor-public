@@ -48,6 +48,11 @@ cp build/icon.ico "$APP/electron/icon.ico"
 cp electron/sbd-seed.sbd "$APP/electron/sbd-seed.sbd"
 cp -r dist "$APP/dist"
 
+# The licence notices travel WITH the app: third-party terms ask for their notice in every copy, and the bundle keeps no comment of any source file.
+# SeqEditor's own LICENSE gets another name because the Electron runtime brings a LICENSE of its own into the same folder.
+cp THIRD-PARTY-NOTICES.md "$OUT/THIRD-PARTY-NOTICES.md"
+cp LICENSE "$OUT/LICENSE-SeqEditor.txt"
+
 cat > "$APP/package.json" <<JSON
 {
   "name": "seqeditor",

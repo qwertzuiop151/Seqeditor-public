@@ -1,0 +1,77 @@
+LOCUS       synthetic_b             3400 bp    DNA     circular SYN 01-JAN-2000
+DEFINITION  Synthetic ring: plasmid A with a 200 bp insertion
+ACCESSION   unassigned
+FEATURES             Location/Qualifiers
+     promoter        401..560
+                     /label="synthetic promoter"
+     CDS             601..1200
+                     /label="reporter CDS"
+                     /codon_start="1"
+     terminator      1231..1330
+                     /label="synthetic terminator"
+     misc_feature    1331..1530
+                     /label="inserted stretch"
+     rep_origin      complement(2001..2600)
+                     /label="origin of replication"
+     CDS             complement(join(3201..3400,1..250))
+                     /label="marker CDS"
+                     /codon_start="1"
+ORIGIN
+        1 ttaaccgcga tacaggacac ttcagcgacc tggcacatac tgtagtcttg agccatcgca
+       61 ttggtaattc tagtagcccc gaggacccgt ttaccctcgg cttttctaga ctgagctggt
+      121 tccattcaca ggctcggcgc atggcacgtg caggccggtg gaccgactgc ccttggtgat
+      181 gcggctgtgc catgccctgg aacttcaaat gaacaagaac aaaaagctct gcataacact
+      241 ctgatttcat tagttaaaac ctgcgggggc tggccccgcg ccagtcacaa acaaagtgtt
+      301 gatgcaggcg ataccatgct gtcgctaaaa cgacggacga taaatactaa gattgaaccc
+      361 atgggtgcgg catagtgcgc ccgcggaatc ggactttgta ggcgaaggat cgatagccag
+      421 aattcgcggt tagattcgac cgggctacgc cagcagatgc gactatggaa agactgaacg
+      481 cgcaccggga ccctgggaaa tgaagaatgt ttagtaagcg ttgaaccacc tatatggccc
+      541 ctacgtgttt tacttcgagc actttggccg cctgcggagc cgggcgctcg caatctgcga
+      601 atgattttaa caatccctat cccagcgcta tgtatggcga atcataaaca acgtgcaaag
+      661 gcagacacaa tcacgtatct agccaaccta ttgtgttccc gtgtgcttga cgttactaca
+      721 gccaactcgg tgtcgatcgg aaaatttgag atctgcttga tccctatagt gaaccctatg
+      781 gcaggagtga gctacctgaa acacggaacg tacgttcgta acgtataccg tcggcatttg
+      841 tctagctgtc aactgctaag gcttaggcaa gtgtgcaacc atttcgtccg gcaaacgata
+      901 tccttcacaa cgaacctcga ttatgccgag gcatcccaga aggtgcggtt gatatacacc
+      961 ttggctatac tgtgccataa tcgttgcagt gcctgtatgc tgcgtatggg tccaggaggt
+     1021 gcccagcacg tcgctcgagg tgagcaacat ggtctggctc ttgcgggtcg aatttttgca
+     1081 gggtctataa aagagctgtt taccctgcga tacctacgcg ttggcattat taaggagact
+     1141 aatgtcccag gacgaggtcg ggcgagtttg tttcacggca attcgaacct ttcgtattaa
+     1201 gaatgtatgt cgaatcaaac atcactataa cgtctacaat caggcatagg gatcctcaca
+     1261 cgttactgct ttgtgttcgg accagcgaaa ctataggtgg agtgtaagac gtagatagga
+     1321 accctgacct tcatacggag gtatatgtac atgaaaagcg attggtacat gactgatatt
+     1381 ttgacgtcta cactattgac gacattttga cttaaatacc tactaaatag ctggcctagc
+     1441 ccagaaaatg gtatcccgta tcctttcttt ttcgtggctc gggcagacta tgggaagggt
+     1501 cataggtaga cgtagactta aatattttgt atgagcatga cgccggctcc gctgtacggt
+     1561 aagggttacc taacgatggc tacgctcacc tcgcaccagc ggtggatact tcggtgaaag
+     1621 accctgtagg gagcgattat cgtgtaggta aattcgttgt gcctatgtga ggccgcactc
+     1681 gcaactttgg actgcgacta aaactgtcac agttggcaac gtcaatagct gcactgcgca
+     1741 atggattaga aattcgcgga tagttcacgg ttatcaccgg gttcgtatcc gggatcagaa
+     1801 cactgcctat ccttggaata tttttatatg cgatcgcatg gtagggccgc gttgagcatc
+     1861 atacctcgaa gtaaaattgg gcaatcggaa cctgtgagct tcatgagtag ccagctttga
+     1921 ggatagtaac caatagatcc tttggtgaac accagcatga cccgcctacg gagccgttcg
+     1981 caagaaacag acactaggtg ctagcagatt agcggattgt gagtaagagc cggcaggacc
+     2041 tatatgaact gctatggccg ctggagttac gagtgctgaa tatgcttcct ccgagttcca
+     2101 gatgcgacgt ttacccatgc gggtaatcgt cgaagtggag agtaccacat cccagctgtg
+     2161 tcatacaatt cggctagggt attcacgatc tctcactcta agcttttcgc aaaaagatta
+     2221 aattgagtgt aatcgagctc aacggaactc gacatcgcag tttgtagtga ctcttgcgac
+     2281 cctcgtaagg gttacattgt cgcccgcgga gtcccgagag gtcatcatct tggcgatagc
+     2341 acgacacgaa acgagggaga gatctaggta cctatgcgta gaggatatct agttagacgt
+     2401 ccgatgattg gcgtcaatca cgacgctagt atatattatc ccacggacgt cctgctgatc
+     2461 gccgtcagcc aggagcgggt accagcaccc tctctccata ggttatagga ccctagcttc
+     2521 acagagtatt agcagcaacg ccaagtcccc acctagccaa tgtcagactc ttagaagaaa
+     2581 gtgtttcgag ggcgcagagg tgtatatcta gagggcccga cgctgatatc agcgggggtc
+     2641 ggttatctct acccctcgct gtaaaattgc gttgacatga tctccgggac cataaaggct
+     2701 agcctagagc cctatgtcct acgtccctga taaagatatt agattggcgt gactttgtgg
+     2761 acggaggatt ctaacaacgc gtgcaggcaa actccgagac tgcagcacgg atgggagagt
+     2821 aaaaccgagg aacggatcgt ttcgataggt attctacaaa taaatcaccg caacgcgcga
+     2881 atagtcagta tctgcgattt cggtctgggg actgactgat cttctaatat gtaagcagta
+     2941 ggcgaatcaa gtcgagccgt ccactatgct aaaactgtaa ttggggttat tcccacgtta
+     3001 tgcaggatgt gcattcggca atgcaggttt tactccagaa ctttcaacct tatcccaaga
+     3061 aaacggccat cctgtaaact gccggcatat gcaccccgag aattccggta tctgcatgaa
+     3121 tcagctctgg cggcacgcac gcccctctaa cttacgcgcg gataaatatt gatcttctcg
+     3181 cttaagtaag agtgaccaga ttagattgta tcggcatact ttatgcgcga actgacacaa
+     3241 atggttgtct ggaggcgcac ttctgagctt ctggaattac ttgaatagca tcccccatcg
+     3301 aaacctctaa ccacgtactg tgggcgctcg cactcaatcg atcgtggatg ctttgcagta
+     3361 cgggggtcac tgggagaacg atcgaagaaa tggtgatcgt
+//

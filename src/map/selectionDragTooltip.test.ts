@@ -23,6 +23,17 @@ describe('dragTooltipExtent', () => {
     expect(dragTooltipExtent(true, selKey({ start: 0, end: 9 }), sel, 4400)).toEqual({ length: 209, bounds: '111-319' })
   })
 
+  it('issue #234: once the drag has changed the selection the badge stays where the selection equals the one at the press', () => {
+    // a range dragged a second time, or a drag that returns to where it began, passes through the selection held at the press
+    expect(dragTooltipExtent(true, selKey(sel), sel, 4400, true)).toEqual({ length: 209, bounds: '111-319' })
+    // without a change since the press (a pan, a scrollbar, a window) it still shows nothing
+    expect(dragTooltipExtent(true, selKey(sel), sel, 4400, false)).toBeNull()
+  })
+
+  it('a caret mid-drag still shows nothing after a change', () => {
+    expect(dragTooltipExtent(true, selKey(sel), { start: -1, end: -1 }, 4400, true)).toBeNull()
+  })
+
   it('nothing for a caret (no range)', () => {
     expect(dragTooltipExtent(true, '', { start: -1, end: -1 }, 4400)).toBeNull()
     expect(dragTooltipExtent(true, '', undefined, 4400)).toBeNull()

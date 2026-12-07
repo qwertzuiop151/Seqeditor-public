@@ -5,7 +5,11 @@ on the third-party open-source components listed below. Each is used under its o
 license; the required copyright and permission notices are reproduced here.
 
 All components below are distributed under the **MIT License**, the full text of
-which is reproduced once at the end of this file.
+which is reproduced once at the end of this file, unless their section states other terms.
+
+One file of SeqEditor's own source tree is not covered by the MIT License of the rest:
+the port of NAVIEW (`src/tools/rnafold/naviewLayout.ts`), which carries its own terms (section
+"RNA structure drawing: NAVIEW").
 
 ## Embedded editor core — TeselaGen Open Source (`tg-oss`)
 
@@ -34,11 +38,17 @@ the copyright notice above is retained as required.
 - **FileSaver.js** — Copyright (c) 2016 Eli Grey
 - **Electron** — Copyright (c) Electron contributors / OpenJS Foundation
 
-## Folding energy parameters: ViennaRNA
+## Folding energy model and algorithms: ViennaRNA
 
 `src/tools/structure/nnParams.rna.json` and `nnParams.dna.json` hold the nearest-neighbour
 free-energy tables (37 °C) of the **ViennaRNA Package 2.7.2** (RNA: Turner 2004; DNA: Mathews 2004),
-exported from ViennaRNA's own parameter object.
+exported from ViennaRNA's own parameter object. The loop energy functions that read them
+(`src/tools/structure/viennaRnaLoopEnergies.ts`) and the calculations of the RNA folding module
+(`src/tools/rnafold/`: minimum free energy, partition function with base-pair probabilities, centroid and
+maximum expected accuracy structures) are re-implementations in TypeScript that follow ViennaRNA's
+energy model (RNAfold defaults, `-d2`, `--noLP`), its loop energy terms and its algorithms (Zuker and
+Stiegler 1981; McCaskill 1990); ViennaRNA itself is the reference they are tested against. They are
+treated here as derived works of the ViennaRNA Package.
 
 > ViennaRNA Package, Copyright (c) Institute for Theoretical Chemistry, University of Vienna.
 > Lorenz R, Bernhart SH, Höner zu Siederdissen C, Tafer H, Flamm C, Stadler PF, Hofacker IL (2011).
@@ -48,6 +58,29 @@ ViennaRNA's licence permits research, educational and commercial use and modific
 package and derived works are not redistributed for a fee (other than media costs) and proper credit is
 given to the authors and the Institute for Theoretical Chemistry of the University of Vienna; this
 section is that credit. SeqEditor is distributed free of charge.
+
+## RNA structure drawing: NAVIEW (not under the MIT License)
+
+`src/tools/rnafold/naviewLayout.ts` is a TypeScript port of **NAVIEW** (`naview.c` as shipped in the
+ViennaRNA Package 2.7.2), the program that computes the layout of the structure drawings of RNAplot and of
+the RNAfold web server. NAVIEW has its own terms, which differ from the MIT License; that file alone is not
+covered by the MIT License of SeqEditor. ViennaRNA's licence names this file as carrying its own copyright.
+
+> NAVIEW -- A program to make a modified radial drawing of an RNA secondary structure.
+> Copyright (c) 1988 Robert E. Bruccoleri
+> Copying of this software, in whole or in part, is permitted provided that the copies are not made for
+> commercial purposes, appropriate credit for the use of the software is given, this copyright notice
+> appears, and notice is given that the copying is by permission of Robert E. Bruccoleri. Any other copying
+> requires specific permission.
+> See R. Bruccoleri and G. Heinrich, Computer Applications in the Biosciences, 4, 167-173 (1988) for a full
+> description.
+> In November 1997, Michael Zuker made a number of changes to bring naview up to modern standards.
+> Adapted for use as a subroutine in the Vienna RNA Package by Ivo Hofacker, May 1998.
+
+SeqEditor's copy of NAVIEW is made by permission of Robert E. Bruccoleri under these terms. It is distributed
+free of charge and not for commercial purposes. Copying SeqEditor, whole or in part, for a commercial purpose
+requires leaving that file out together with the code that calls it, or the specific permission of the
+copyright holder.
 
 ## Restriction enzyme data: REBASE
 

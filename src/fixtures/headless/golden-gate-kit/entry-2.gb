@@ -1,0 +1,26 @@
+LOCUS       entry_2                 1062 bp    DNA     circular SYN 01-JAN-2000
+DEFINITION  Synthetic entry plasmid 2
+ACCESSION   unassigned
+FEATURES             Location/Qualifiers
+     misc_feature    412..651
+                     /label="module 2"
+ORIGIN
+        1 tccactgtcc gctcctagag caataatgca taccagtgcg tttatgtcgg attgtctgga
+       61 attaggaggc cattggaatc agatacttcg agcaacgggg cagcttacgc cctatcgtgt
+      121 gagatgacgg cgggctctac acattccatc agccttccgt acgactacga gttcggactc
+      181 tcctatctga gtggaggggc tacaacgaat gagctacaag aggatgtctg cattaatttc
+      241 tataagccct acttggtagc gcgattcgaa tgtcgtaact cgtgagtgcg tgagagcccg
+      301 tcgagagcac gcatctttgc taccggctac cgctaccagt agggggtccc ccgatcctgc
+      361 tcccctgggg gtagcaacct acaagacggt tctaaccgaa ggtctctgct ttgctaaagc
+      421 ccccatgttc gcctcccgag tggtaggctc ctcccaggat ggcgtcagat cttaactatt
+      481 ataaacaacc tgcggttgtc tgttcgatct atgatagagt atactctttc gggaacggaa
+      541 caactggaag ttcccacgga ttcgcattat ctttgatggt agctagatct atagtaactc
+      601 ttgcggcgag tgctccatga catcttggtg acacgatacg tcactcagga gcatctgaga
+      661 ccgcatcgaa tcaaccctaa tgttgaggat tcgaacgcag gtcgacagat agcattgtcc
+      721 gccggcgact tcgtaatacc ttccgctagc tcccagtacg accgcagtgc tatcaagcaa
+      781 ggggactcag cgctgcttgg atagtaccga atcaaactat gcactcacaa gttacggtaa
+      841 cggaaggacc tatctagctg gagatacatc cccatatgct tcagatcctc ggtgtctgcg
+      901 gacactccgc tttcttccaa attctggtga ggtcagagat accctatcgg ggcctcacta
+      961 gcatgtctgc cactatgaac ttccgactgc cgcgtcccgt attaaaatgt tcttcccttg
+     1021 gatacgattc atctgagctc taggtgtttt cctttggtct gc
+//

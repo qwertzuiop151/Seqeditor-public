@@ -6,6 +6,8 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import Overlay from './Overlay'
 import { dialogSteps, formatDialogSteps, hasDialogFailure, summariseDialogSteps } from '../io/dialogWatch'
 import { formatLoggedErrors, loggedErrors, summariseLoggedErrors } from '../io/errorLog'
+import { formatDrags, recordedDrags, summariseDrags } from '../map/dragWatch'
+import { collectEnvironmentSnapshot, formatEnvironment, type EnvironmentSnapshot } from '../feedback/environmentSnapshot'
 import {
   createIssue,
   buildIssueBody,
@@ -57,6 +59,17 @@ export default function FeedbackDialog({
   const canSend = shipsToken || !!token.trim()
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
+  // The machine, read once when the report is opened (issue #234): it takes about a second (frames are counted), so Send never waits for it.
+  const [machine, setMachine] = useState<EnvironmentSnapshot | null>(null)
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    setMachine(null)
+    void collectEnvironmentSnapshot().then((s) => current && setMachine(s))
+    return () => {
+      current = false
+    }
+  }, [open])
 
   // A proposed report fills the fields ONCE, when it arrives — never overwriting what is being
   // typed. The user edits it like any other report; nothing is sent without their click.
@@ -74,6 +87,7 @@ export default function FeedbackDialog({
   const steps = dialogSteps()
   const attach = hasDialogFailure(steps)
   const errors = loggedErrors()
+  const drags = recordedDrags()
   const bodyFor = () =>
     buildIssueBody(description, {
       reporter,
@@ -82,6 +96,8 @@ export default function FeedbackDialog({
       construct,
       diagnostics: attach ? { summary: summariseDialogSteps(steps), log: formatDialogSteps(steps) } : undefined,
       errors: errors.length ? { summary: summariseLoggedErrors(errors), log: formatLoggedErrors(errors) } : undefined,
+      machine: machine ? formatEnvironment(machine) : undefined,
+      drags: drags.length ? { summary: summariseDrags(drags), log: formatDrags(drags.slice(-8)) } : undefined,
     })
 
   const reset = () => {

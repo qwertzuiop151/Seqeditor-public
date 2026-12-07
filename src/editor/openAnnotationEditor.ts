@@ -46,8 +46,9 @@ export async function openAnnotationEditor(id: string, editorName: string): Prom
   if (!(await waitFor(() => annotationNode(id, editorName)))) return false
   // A DIALOG ALREADY ON SCREEN IS NOT OURS (issue #93, the part that stayed unexplained).
   // `showAddOrEditAnnotationDialog` starts with a SILENT guard —
-  //     if (Object.values(typeToDialogType).includes(dialogHolder.dialogType)) return
-  // — so while any add/edit annotation dialog is registered as open, a double-click opens NOTHING
+  //     if (seqEditorAnnotationDialogOpenIn(seqEditorEditorOfNextDialog())) return
+  // — so while an add/edit annotation dialog is open in the SAME window (one per window since issue #233; until then one for the whole
+  // page, which is what this was measured on), a double-click opens NOTHING
   // and reports nothing. Measured live: with one dialog up, double-clicking a second primer left the
   // name field still showing the FIRST primer's name. Matching on "is there a dialog" therefore
   // returned true for a dialog that was never ours, the caller skipped its rename prompt, and the

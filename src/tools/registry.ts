@@ -7,6 +7,7 @@ import { codonTool } from './codon/codonTool'
 import { pcrTool } from './pcr/pcrTool'
 import { gcTool } from './gc/gcTool'
 import { structureTool } from './structure/structureTool'
+import { rnaFoldTool } from './rnafold/rnaFoldTool'
 import { randomSequenceTool } from './random/randomTool'
 import { silentMutationsTool } from './silent/silentTool'
 import { librarySearchTool } from '../search/librarySearchTool'
@@ -25,6 +26,8 @@ export const TOOL_REGISTRY: ToolDef[] = [
   gcTool,
   // issue #217 (2026-11-25): folding free energy of a sliding window, aligned with the features like the GC profile
   structureTool,
+  // 2026-12-07: the structure of ONE selected region as the RNAfold web server shows it (structures, base-pair probabilities, mountain plot)
+  rnaFoldTool,
   randomSequenceTool,
   alignTool,
   librarySearchTool,

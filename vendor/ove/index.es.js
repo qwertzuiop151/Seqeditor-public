@@ -59615,7 +59615,7 @@ const wrapDialog = /* @__PURE__ */ __name((topLevelDialogProps = {}) => (Compone
         combo: topLevelDialogProps.useCmdEnter ? "cmd+enter" : "enter",
         global: true,
         allowInInput: true,
-        onKeyDown: /* @__PURE__ */ __name(() => {
+        onKeyDown: /* @__PURE__ */ __name((keyEvent) => {
           var _a3;
           function doNotTriggerClick() {
           }
@@ -59634,6 +59634,17 @@ const wrapDialog = /* @__PURE__ */ __name((topLevelDialogProps = {}) => (Compone
                 return doNotTriggerClick();
             }
             const parentEl = (_a3 = r2.current) == null ? void 0 : _a3.closest(".bp3-dialog-container");
+            // SEQEDITOR PATCH (2026-12-07, issue #233): this key is global, every open dialog hears it, and only the dialog LAST in the page
+            // answered. With the dialogs of two construct windows open (each lies in its own window, in the order of the windows), Enter
+            // typed in the first one saved the second. The dialog that holds the keyboard focus answers, and only that one; with the focus
+            // in no dialog the rule below is unchanged. The dialog is read from the TARGET of the key event, not from document.activeElement:
+            // the dialog that answers first closes at once, and the next dialog's handler of the SAME key press would find the focus gone
+            // (on the body), take itself for the only dialog and save as well.
+            const focusedDialog = (keyEvent && keyEvent.target && keyEvent.target.closest ? keyEvent.target : document.activeElement).closest(".bp3-dialog-container");
+            if (focusedDialog) {
+              if (focusedDialog === parentEl) triggerClick();
+              return;
+            }
             const dialogs = document.querySelectorAll(
               ".bp3-dialog-container"
             );
@@ -70546,7 +70557,10 @@ const _ResizableDraggableDialog = class _ResizableDraggableDialog extends React_
       if (height) {
         heightToUse = height;
       } else {
-        heightToUse = (document.querySelector(".bp3-dialog-body") || {}).scrollHeight;
+        // SEQEDITOR PATCH (2026-12-07, issue #233): the height comes from the body of THIS dialog. document.querySelector found the body of the FIRST
+        // dialog in the page, so with two dialogs open (an Edit Primer beside an Edit Feature) the second was cut to the height of the first,
+        // with a scroll bar, and its Save and Cancel lay outside it.
+        heightToUse = (this.containerEl && this.containerEl.querySelector(".bp3-dialog-body") || {}).scrollHeight;
         if (heightToUse) {
           heightToUse = heightToUse + 60;
         } else {
@@ -99605,74 +99619,106 @@ __name(requireDomToImage, "requireDomToImage");
 var domToImageExports = requireDomToImage();
 const domtoimage = /* @__PURE__ */ getDefaultExportFromCjs(domToImageExports);
 const dialogHolder = {};
-function showDialog({
-  ModalComponent,
-  dialogType,
-  props,
-  overrideName
-}) {
-  var _a2, _b2, _c, _d;
-  dialogHolder.dialogType = dialogType;
-  if (!dialogHolder.dialogType && ModalComponent) {
-    dialogHolder.dialogType = "TGCustomModal";
-  }
-  dialogHolder.editorName = props == null ? void 0 : props.editorName;
+/* SEQEDITOR PATCH (2026-12-07, issue #233: an Edit Feature dialog in each of two construct windows at the same time): the dialogs belong to
+   their EDITOR. OVE kept ONE dialog for the whole page on this object (dialogType, props, overrideName, editorName), so
+   (1) while an add/edit annotation dialog was open anywhere, hidden behind a maximized window as well, a double click in any other
+       construct opened NOTHING and said nothing (the guard in showAddOrEditAnnotationDialog),
+   (2) hideDialog and the clean-up of GlobalDialog took the dialog of every window away, whichever window saved, cancelled or closed,
+   (3) the add/edit annotation dialogs had ONE form name, so two open ones shared their values and the preview selection of the maps.
+   Now every editor has a slot of its own: dialogHolder.byEditor[editorName] = { dialogType, CustomModalComponent, props, overrideName,
+   setUniqKeyToForceRerender }, and the form of an add/edit annotation dialog is named after its editor (seqEditorAnnotationDialogFormName).
+   A dialog that belongs to no editor (no editor has the keyboard focus and the app names no front window) lives in the slot noEditorSlot
+   and is shown by every GlobalDialog, as before. ONE dialog per editor stays: a second one in the same editor replaces the first, and the
+   guard for the annotation dialogs is the same silent refusal as before, now per editor. dialogHolder.shownLast lists the slots in the
+   order their dialog was shown: hideDialog() without a slot (OVE's own dialogs call it that way) closes the one shown last, as the single
+   dialog was. Tested by extracting this block (src/ove/oveDialogsBelongToTheirEditor.test.ts); live gate
+   dev/harness/annotation-dialogs-of-two-windows-open-at-once-with-stall-guard.mjs. */
+dialogHolder.byEditor = /* @__PURE__ */ Object.create(null);
+dialogHolder.shownLast = [];
+const noEditorSlot = "(no editor)";
+// the editor a dialog opened NOW belongs to: the editor the caller names, overridden by the editor that holds the keyboard focus (OVE's own
+// rule), and with the focus in no editor the front window the app names
+function seqEditorEditorOfNextDialog(props) {
+  var _a2;
+  let editorName = props == null ? void 0 : props.editorName;
   if (document.activeElement && document.activeElement.closest(".veEditor")) {
-    let editorName;
+    let focusedEditorName;
     (_a2 = document.activeElement.closest(".veEditor")) == null ? void 0 : _a2.className.split(" ").forEach((c2) => {
       if (!c2.trim()) return;
       if (!c2.trim().includes("veEditor") && !c2.trim().includes("previewModeFullscreen")) {
-        editorName = c2;
+        focusedEditorName = c2;
       }
     });
-    dialogHolder.editorName = editorName;
+    editorName = focusedEditorName;
   }
   // SeqEditor patch (issue #160/#161): with the keyboard focus in NO editor (our find bar, a right-click
   // menu) OVE had no editor name, so the dialog was rendered by every window's GlobalDialog that
   // re-rendered, the last-opened window among them: the New Feature dialog of another construct
   // checked the range against ITS length ("Range must fit within sequence" for 100001-100024 on a
   // 155 943 bp genome, the dialog belonging to a 4477 bp plasmid). The app names the front window.
-  if (!dialogHolder.editorName && typeof window !== "undefined" && typeof window.__seqEditorFrontEditorName === "function") {
-    dialogHolder.editorName = window.__seqEditorFrontEditorName() || void 0;
+  if (!editorName && typeof window !== "undefined" && typeof window.__seqEditorFrontEditorName === "function") {
+    editorName = window.__seqEditorFrontEditorName() || void 0;
   }
-  dialogHolder.CustomModalComponent = ModalComponent;
-  dialogHolder.props = props;
-  dialogHolder.overrideName = overrideName;
-  if (dialogHolder.editorName && (dialogHolder == null ? void 0 : dialogHolder[dialogHolder.editorName])) {
-    (_c = (_b2 = dialogHolder == null ? void 0 : dialogHolder[dialogHolder.editorName]) == null ? void 0 : _b2.setUniqKeyToForceRerender) == null ? void 0 : _c.call(
-      _b2,
-      uuid()
-    );
-  } else {
-    (_d = dialogHolder == null ? void 0 : dialogHolder.setUniqKeyToForceRerender) == null ? void 0 : _d.call(dialogHolder, uuid());
+  return editorName;
+}
+function showDialog({
+  ModalComponent,
+  dialogType,
+  props,
+  overrideName
+}) {
+  const editorName = seqEditorEditorOfNextDialog(props);
+  const slotKey = editorName || noEditorSlot;
+  const slot = dialogHolder.byEditor[slotKey] || (dialogHolder.byEditor[slotKey] = {});
+  slot.dialogType = dialogType;
+  if (!slot.dialogType && ModalComponent) {
+    slot.dialogType = "TGCustomModal";
   }
+  slot.CustomModalComponent = ModalComponent;
+  slot.props = props;
+  slot.overrideName = overrideName;
+  dialogHolder.shownLast = dialogHolder.shownLast.filter((k) => k !== slotKey).concat(slotKey);
+  const rerender = editorName ? slot.setUniqKeyToForceRerender : dialogHolder.setUniqKeyToForceRerender;
+  if (rerender) rerender(uuid());
 }
 __name(showDialog, "showDialog");
-function hideDialog() {
-  var _a2, _b2, _c;
-  delete dialogHolder.dialogType;
-  delete dialogHolder.CustomModalComponent;
-  delete dialogHolder.props;
-  delete dialogHolder.overrideName;
-  if (dialogHolder.editorName && (dialogHolder == null ? void 0 : dialogHolder[dialogHolder.editorName])) {
-    (_b2 = (_a2 = dialogHolder == null ? void 0 : dialogHolder[dialogHolder.editorName]) == null ? void 0 : _a2.setUniqKeyToForceRerender) == null ? void 0 : _b2.call(_a2);
-  } else {
-    (_c = dialogHolder == null ? void 0 : dialogHolder.setUniqKeyToForceRerender) == null ? void 0 : _c.call(dialogHolder);
-  }
-  delete dialogHolder.editorName;
+function hideDialog(slotKey) {
+  const key = typeof slotKey === "string" ? slotKey : dialogHolder.shownLast[dialogHolder.shownLast.length - 1];
+  const slot = key === void 0 ? void 0 : dialogHolder.byEditor[key];
+  if (!slot) return;
+  delete slot.dialogType;
+  delete slot.CustomModalComponent;
+  delete slot.props;
+  delete slot.overrideName;
+  dialogHolder.shownLast = dialogHolder.shownLast.filter((k) => k !== key);
+  const rerender = key === noEditorSlot ? dialogHolder.setUniqKeyToForceRerender : slot.setUniqKeyToForceRerender;
+  if (rerender) rerender();
 }
 __name(hideDialog, "hideDialog");
+// the function a dialog gets as hideDialog / hideModal: it closes the dialog of ITS slot, the same function every time
+function seqEditorHideDialogOf(slotKey) {
+  const hiders = dialogHolder.hiders || (dialogHolder.hiders = /* @__PURE__ */ Object.create(null));
+  return hiders[slotKey] || (hiders[slotKey] = () => hideDialog(slotKey));
+}
+// the form of an add/edit annotation dialog, named after its editor: two open dialogs of one kind never share their values
+function seqEditorAnnotationDialogFormName(formName, editorName) {
+  return editorName ? formName + "--" + editorName : formName;
+}
 const typeToDialogType = {
   part: "AddOrEditPartDialog",
   feature: "AddOrEditFeatureDialog",
   primer: "AddOrEditPrimerDialog"
 };
+function seqEditorAnnotationDialogOpenIn(editorName) {
+  const slot = dialogHolder.byEditor[editorName || noEditorSlot];
+  return !!slot && Object.values(typeToDialogType).includes(slot.dialogType);
+}
 function showAddOrEditAnnotationDialog({
   type: type2,
   annotation: _annotation
 }) {
   const dialogType = typeToDialogType[type2];
-  if (Object.values(typeToDialogType).includes(dialogHolder.dialogType)) {
+  if (seqEditorAnnotationDialogOpenIn(seqEditorEditorOfNextDialog())) {
     return;
   }
   const nameUpper = startCase(type2);
@@ -100383,25 +100429,29 @@ function mapStateToProps(state2, ownProps) {
   const { findTool: findTool2, annotationsToSupport: annotationsToSupport2 = {} } = editorState;
   const visibilities = getVisibilities(editorState);
   let annotationToAdd;
+  /* SEQEDITOR PATCH (issue #210, background maps jumped; reworked for issue #233): an editor turns the values of an annotation dialog into its
+     preview selection only for the dialog it has open itself, and reads them from the form of THAT dialog, which is named after the editor
+     (seqEditorAnnotationDialogFormName). Before, the values lived in ONE global form, hideDialog forgot the dialog's editor BEFORE the form
+     was destroyed, and in that gap every editor took the values as its preview selection and its row view scrolled to the annotation's
+     range (a genome behind the front plasmid jumped to bp 4153 on renaming a pDC044 feature). Now hideDialog clears the slot of the editor
+     first, so after it no editor previews, and the dialogs of two editors never feed each other's preview. */
+  const dialogOfThisEditor = dialogHolder.byEditor[editorName];
   [
     ["AddOrEditFeatureDialog", "filteredFeatures", "features"],
     ["AddOrEditPrimerDialog", "filteredPrimers", "primers"],
     ["AddOrEditPartDialog", "filteredParts", "parts"]
   ].forEach(([n2, type2, annotationTypePlural]) => {
-    const vals = getFormValues(n2)(state2);
+    if (!dialogOfThisEditor || dialogOfThisEditor.dialogType !== n2) return;
+    const formName = seqEditorAnnotationDialogFormName(n2, editorName);
+    const vals = getFormValues(formName)(state2);
     if (vals) {
       annotationToAdd = getAnnToAdd(
         vals,
-        n2,
+        formName,
         type2,
         annotationTypePlural,
         sequenceLength
       );
-      /* SEQEDITOR PATCH (issue #210, background maps jumped): the dialog's form values are global, and hideDialog forgets the dialog's
-         editor BEFORE the form is destroyed. In that gap every editor took the values as its preview selection and its row view
-         scrolled to the annotation's range (a genome behind the front plasmid jumped to bp 4153 on renaming a pDC044 feature). With no
-         dialog editor named, no editor previews. */
-      annotationToAdd = dialogHolder.editorName && dialogHolder.editorName === editorName ? annotationToAdd : void 0;
     }
   });
   const toReturn = __spreadProps(__spreadValues({}, editorState), {
@@ -139222,6 +139272,9 @@ const AddOrEditAnnotationDialog$1 = /* @__PURE__ */ __name(({ formName, getProps
     }, dialogProps)),
     withEditorProps,
     withProps(getProps),
+    // SEQEDITOR PATCH (2026-12-07, issue #233): the form is named after the editor the dialog belongs to (a prop beats the config of
+    // reduxForm), so the dialogs of two construct windows open together keep their own values, errors and range checks.
+    withProps(({ editorName }) => ({ form: seqEditorAnnotationDialogFormName(formName, editorName) })),
     reduxForm({
       form: formName,
       // "AddOrEditAnnotationDialog",
@@ -140043,30 +140096,36 @@ const Dialogs = {
 function GlobalDialog(props) {
   const { dialogOverrides = {}, editorName } = props;
   const [uniqKey, setUniqKeyToForceRerender] = useState();
+  const slotKey = editorName || noEditorSlot;
   useEffect(() => {
     return () => {
-      hideDialog();
+      // SEQEDITOR PATCH (2026-12-07, issue #233): the window that goes takes ITS dialog with it, not the dialog of every window
+      hideDialog(slotKey);
+      if (editorName) delete dialogHolder.byEditor[editorName];
     };
   }, []);
   useEffect(() => {
     dialogHolder.setUniqKeyToForceRerender = setUniqKeyToForceRerender;
     if (editorName) {
-      const slot = dialogHolder[editorName] = dialogHolder[editorName] || {};
+      const slot = dialogHolder.byEditor[editorName] || (dialogHolder.byEditor[editorName] = {});
       slot.setUniqKeyToForceRerender = setUniqKeyToForceRerender;
     }
   }, [editorName]);
-  if (dialogHolder.editorName && editorName && dialogHolder.editorName !== editorName) {
-    return null;
-  }
-  const Comp = dialogHolder.CustomModalComponent || dialogOverrides[dialogHolder.overrideName] || Dialogs[dialogHolder.dialogType];
+  // SEQEDITOR PATCH (2026-12-07, issue #233): an editor shows the dialog of its own slot; a dialog that belongs to no editor is shown by every
+  // editor, as it was (the dialog of ANOTHER editor is never shown here)
+  const ownSlot = editorName ? dialogHolder.byEditor[editorName] : void 0;
+  const ownComp = ownSlot && (ownSlot.CustomModalComponent || dialogOverrides[ownSlot.overrideName] || Dialogs[ownSlot.dialogType]);
+  const shownSlot = ownComp ? ownSlot : dialogHolder.byEditor[noEditorSlot];
+  const Comp = ownComp || shownSlot && (shownSlot.CustomModalComponent || dialogOverrides[shownSlot.overrideName] || Dialogs[shownSlot.dialogType]);
   if (!Comp) return null;
+  const hideThis = seqEditorHideDialogOf(ownComp ? editorName : noEditorSlot);
   return /* @__PURE__ */ React__default.createElement(
     Comp,
     __spreadValues(__spreadValues({
       key: uniqKey,
-      hideDialog,
-      hideModal: hideDialog
-    }, props), dialogHolder.props)
+      hideDialog: hideThis,
+      hideModal: hideThis
+    }, props), shownSlot.props)
   );
 }
 __name(GlobalDialog, "GlobalDialog");

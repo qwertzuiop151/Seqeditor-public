@@ -67,6 +67,10 @@ export interface IssueContext {
   diagnostics?: { summary: string; log: string }
   /** Uncaught errors the app recorded (src/io/errorLog.ts), when there are any. */
   errors?: { summary: string; log: string }
+  /** The machine as it was when the report was opened (feedback/environmentSnapshot.ts), issue #234. */
+  machine?: { summary: string; log: string }
+  /** The selection drags of the last days with what the pointer and the page did (map/dragWatch.ts), issue #234. */
+  drags?: { summary: string; log: string }
 }
 
 // PURE: enrich the user's text with app/environment context for triage.
@@ -111,12 +115,19 @@ export function buildIssueBody(userText: string, ctx: IssueContext = {}): string
       '</details>',
     )
   }
+  if (ctx.machine) lines.push(...foldedBlock('Machine', ctx.machine.summary, ctx.machine.log))
+  if (ctx.drags) lines.push(...foldedBlock('Selection drags', ctx.drags.summary, ctx.drags.log))
   lines.push('', '---')
   if (ctx.reporter?.trim()) lines.push(`Reported by: ${ctx.reporter.trim()}`)
   lines.push(`SeqEditor ${ctx.version ?? appVersion()}`)
   if (ctx.construct) lines.push(`Open construct: ${ctx.construct}`)
   if (ctx.ua) lines.push(`Environment: ${ctx.ua}`)
   return lines.join('\n')
+}
+
+// PURE: a titled block of an automatic account, its sentence outside the fold and its numbers inside.
+function foldedBlock(title: string, summary: string, log: string): string[] {
+  return ['', '---', `**${title}** (automatic)`, '', summary, '', '<details><summary>Details</summary>', '', '```', log, '```', '', '</details>']
 }
 
 // PURE: a pre-filled "New Issue" URL — the no-token browser fallback.

@@ -22,7 +22,7 @@ import {
   colorForIndex,
   widthForLength,
   resizeLengthByPixels,
-  dropIndexForRects,
+  dropIndexForRows,
   insertionToReorderIndex,
   designTypeOptions,
   committableName,
@@ -45,6 +45,18 @@ import { ANNOTATE_BLOCKS_KEY, createNewDesign } from './rememberedAnnotateBlocks
 import { annotateStateOf } from '../ui/annotateState'
 import ResizeGrip from '../ui/ResizeGrip'
 import { readSequenceViewWish, sequenceViewHeight, writeSequenceViewWish } from './designerSequenceViewSize'
+import { pressIsOnScrollbar } from '../ui/pressIsOnScrollbar'
+import DesignOverviewBar from './DesignOverviewBar'
+import {
+  OVERVIEW_BAR_TOOLTIP,
+  WRAP_BLOCKS_TOOLTIP,
+  overviewBarWords,
+  readOverviewBar,
+  readWrapBlocks,
+  wrapBlocksWords,
+  writeOverviewBar,
+  writeWrapBlocks,
+} from './designerViewSettings'
 import { cancelWaiting, getWaitingBlock, registerDesignTarget, subscribeDesignTargets, waitForSequence } from './designBlockTargets'
 import { SEND_TOOLTIP, handoverBlocker, handoverRefusal, partsInAssembly, sendDesignToAssembly } from './designToAssembly'
 import { useConfirm } from '../workspace/confirmService'
@@ -130,7 +142,18 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
   // Live reorder-drag view (for drop feedback); null when not dragging.
   const [drag, setDrag] = useState<{ id: string; insertion: number } | null>(null)
   const [pxPerUnit] = useState(DEFAULT_PX_PER_UNIT) // fixed in v1; a zoom knob later
-
+  // How the blocks are laid out (07.12.2026): wrapped into rows or in one row that scrolls sideways, and the overview bar of all blocks above them. Settings of the view, remembered for every window.
+  const [wrap, setWrapState] = useState(readWrapBlocks)
+  const [overview, setOverviewState] = useState(readOverviewBar)
+  const setWrap = (on: boolean) => {
+    setWrapState(on)
+    writeWrapBlocks(on)
+  }
+  const setOverview = (on: boolean) => {
+    setOverviewState(on)
+    writeOverviewBar(on)
+  }
+  const trackRef = useRef<HTMLDivElement>(null)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
   const onUndoApiRef = useRef(onUndoApi)
@@ -246,14 +269,15 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
     let dragging = false
     let insertion = index
     startDrag(e, {
-      onMove: (dx, _dy, ev) => {
-        if (!dragging && Math.abs(dx) < DRAG_THRESHOLD) return
+      onMove: (dx, dy, ev) => {
+        if (!dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
         dragging = true
         const boxes = histRef.current!.present.boxes
         // The drop target is the gap under the pointer among the blocks where they really are (the
         // insert handles between them included), so the live rects and the event x are compared.
         const rects = boxes.map((b) => boxRefs.current.get(b.id)?.getBoundingClientRect()).filter((r): r is DOMRect => !!r)
-        insertion = dropIndexForRects(rects, ev.clientX)
+        // the strip may stand in several rows (Wrap blocks): the pointer's row is found first
+        insertion = dropIndexForRows(rects, ev.clientX, ev.clientY)
         setDrag({ id: box.id, insertion })
       },
       onEnd: () => {
@@ -479,6 +503,29 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
         {/* FB-20: per-design Export lives HERE (not the global bar). FB-21: undo/redo
             moved OUT to the global top bar (they apply to every window). Ctrl+Z/Y still
             work inside this window via onKeyDown. */}
+        {/* How the blocks are laid out (his choice of 07.12.2026): two switches of the view, normal buttons that say their state in words and stand pressed while on (#54); never blue, they are no required step. */}
+        <button
+          type="button"
+          className={`bp3-button bp3-small${wrap ? ' bp3-active' : ''}`}
+          data-wrap-blocks={wrap ? 'on' : 'off'}
+          aria-pressed={wrap}
+          title={WRAP_BLOCKS_TOOLTIP}
+          style={{ whiteSpace: 'nowrap', minWidth: '9.5em' }}
+          onClick={() => setWrap(!wrap)}
+        >
+          {wrapBlocksWords(wrap)}
+        </button>
+        <button
+          type="button"
+          className={`bp3-button bp3-small${overview ? ' bp3-active' : ''}`}
+          data-overview-bar={overview ? 'on' : 'off'}
+          aria-pressed={overview}
+          title={OVERVIEW_BAR_TOOLTIP}
+          style={{ whiteSpace: 'nowrap', minWidth: '7.5em' }}
+          onClick={() => setOverview(!overview)}
+        >
+          {overviewBarWords(overview)}
+        </button>
         {/* One button for the name annotation of every block, beside the hand-over (his wish of 29.11.2026); the switch of a single block in its edit row is the exception. With no block that holds a sequence it shows the setting the next one follows. */}
         <AnnotateAllButton thing="blocks" state={annotateStateOf(unmarkedFlagsOfBlocks(design), design.annotateBlocks !== false)} onSet={(on) => edit(setAnnotateAllBlocks(design, on))} />
         {/* Issue #219: the design as the parts of Custom cloning. Not greyed out while blocks miss a sequence: the press says which. */}
@@ -516,10 +563,21 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
         </span>
       </div>
 
+      {/* The overview bar: all blocks to scale, the frame marks those in view, a click goes to a block. A switch of the view, on by default. */}
+      {overview && design.boxes.length > 0 && (
+        <DesignOverviewBar boxes={design.boxes} selectedId={selectedId} wrap={wrap} pxPerUnit={pxPerUnit} trackRef={trackRef} boxRefs={boxRefs} />
+      )}
       {/* The scrolling track. N7 (UI prototype 28.11.2026): while a block is selected the track takes only its own height, so the
           block's edit row stands directly under the blocks instead of at the bottom edge of the window (~950 px away). */}
-      <div style={selected ? { ...trackScrollStyle, flex: '0 1 auto' } : trackScrollStyle} onMouseDown={() => setSelectedId(null)}>
-        <div style={trackRowStyle} onMouseDown={(e) => e.stopPropagation()}>
+      {/* A press on the strip's own scrollbar is no click on the background: it must not deselect, because the strip then grows to the whole window and takes its scrollbar with it (ui/pressIsOnScrollbar.ts) */}
+      <div
+        ref={trackRef}
+        style={selected ? { ...trackScrollStyle, flex: '0 1 auto' } : trackScrollStyle}
+        onMouseDown={(e) => {
+          if (!pressIsOnScrollbar(e, e.currentTarget)) setSelectedId(null)
+        }}
+      >
+        <div style={wrap ? { ...trackRowStyle, ...trackRowWrappedStyle } : trackRowStyle} onMouseDown={(e) => e.stopPropagation()}>
           {design.boxes.length > 0 && <InsertHandle onClick={() => doInsert(0)} title="Insert block at the start" active={dropActive(0)} />}
           {design.boxes.map((box, i) => (
             <div key={box.id} style={{ display: 'flex', alignItems: 'center' }}>
@@ -988,6 +1046,8 @@ const titleInputStyle: CSSProperties = {
 }
 const trackScrollStyle: CSSProperties = { flex: 1, minHeight: 0, overflowX: 'auto', overflowY: 'auto', padding: TRACK_PAD }
 const trackRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', minHeight: BOX_HEIGHT, width: 'max-content' }
+/** Wrap blocks: the row takes the width of the strip and breaks into rows instead of scrolling sideways. */
+const trackRowWrappedStyle: CSSProperties = { width: '100%', flexWrap: 'wrap', rowGap: 12 }
 const inspectorStyle: CSSProperties = {
   display: 'flex',
   flexWrap: 'wrap',

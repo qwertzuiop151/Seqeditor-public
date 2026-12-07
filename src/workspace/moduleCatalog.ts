@@ -149,6 +149,11 @@ export const MODULE_INFO: Record<string, ModuleInfo> = {
     tile: true,
     what: 'Plots the folding free energy of a sliding window along the construct, aligned with its features.',
   },
+  'tool:rna-folding': {
+    group: 'view',
+    tile: true,
+    what: 'Predicts the secondary structure of a selected region and the probability of each base pair.',
+  },
   enzymes: {
     group: 'view',
     tile: true,

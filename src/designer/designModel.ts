@@ -191,6 +191,36 @@ export function dropIndexForRects(rects: { left: number; right: number }[], x: n
   return rects.length
 }
 
+/**
+ * The INSERTION index (0..n) under a pointer at (x, y) where the blocks may stand in SEVERAL ROWS (the strip wrapped, 07.12.2026): the row is the one the pointer is in (the nearest one above or below
+ * it where it is between two), and in it the rule of `dropIndexForRects`, the end of the row counting as the gap after its last block. A row is a run of blocks whose tops differ by less than half a
+ * block height. With one row it answers exactly as `dropIndexForRects` does, whatever y is.
+ */
+export function dropIndexForRows(rects: { left: number; right: number; top: number; bottom: number }[], x: number, y: number): number {
+  if (!rects.length) return 0
+  const rows: number[][] = []
+  rects.forEach((r, i) => {
+    const row = rows[rows.length - 1]
+    if (row && Math.abs(r.top - rects[row[0]].top) < (r.bottom - r.top) / 2) row.push(i)
+    else rows.push([i])
+  })
+  // the row whose band holds y, else the nearest band
+  let best = 0
+  let bestDistance = Infinity
+  rows.forEach((row, n) => {
+    const top = Math.min(...row.map((i) => rects[i].top))
+    const bottom = Math.max(...row.map((i) => rects[i].bottom))
+    const distance = y < top ? top - y : y > bottom ? y - bottom : 0
+    if (distance < bestDistance) {
+      bestDistance = distance
+      best = n
+    }
+  })
+  const row = rows[best]
+  for (const i of row) if (x < (rects[i].left + rects[i].right) / 2) return i
+  return row[row.length - 1] + 1
+}
+
 // --- immutable box operations (each returns a new Design) ---
 
 function mapBox(design: Design, id: string, fn: (b: DesignBox) => DesignBox): Design {

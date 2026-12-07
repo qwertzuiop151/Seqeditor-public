@@ -12,6 +12,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { listFolder, readFileBytes } = require('./quickOpenFs.cjs')
 const { writeFileAtomic } = require('./atomicFileWrite.cjs')
+const { collectEnvironment } = require('./environmentSnapshot.cjs')
 
 const DEV_URL = process.env.ELECTRON_START_URL
 
@@ -362,6 +363,11 @@ if (!gotTheLock) {
   // lock: a second copy bowing out above must not overwrite the running one's trace.
   const quitWitness = require('./quitWitness.cjs').installQuitWitness(app)
   ipcMain.handle('diag:previousRunFindings', () => quitWitness.takeFindings())
+  // issue #234: the machine, for the environment block of an issue report (electron/environmentSnapshot.cjs); asked for when a report is written
+  ipcMain.handle('diag:environment', () => {
+    const { screen, powerMonitor } = require('electron')
+    return collectEnvironment({ app, screen, powerMonitor, os: require('node:os'), env: process.env, proc: process })
+  })
 
   app.on('second-instance', (_event, argv) => {
     focusMainWindow()

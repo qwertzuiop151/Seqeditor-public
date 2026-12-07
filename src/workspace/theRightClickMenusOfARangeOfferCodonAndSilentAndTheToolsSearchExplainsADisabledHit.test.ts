@@ -12,10 +12,11 @@ const read = (rel: string) => readFileSync(join(__dirname, rel), 'utf8').replace
 const pane = read('DocPane.tsx')
 
 describe('the right-click entries that start a module of the coding sequence on a range', () => {
-  it('are Codon optimization and Silent mutations, opening a window (an ellipsis), each naming a tool that exists', () => {
-    expect(RANGE_TOOL_MENU_ITEMS.map((m) => m.text)).toEqual(['Codon optimization…', 'Silent mutations…'])
+  it('are Codon optimization, Silent mutations and RNA folding (a module that folds the range, 07.12.2026), opening a window (an ellipsis), each naming a tool that exists', () => {
+    expect(RANGE_TOOL_MENU_ITEMS.map((m) => m.text)).toEqual(['Codon optimization…', 'Silent mutations…', 'RNA folding…'])
     expect(read('../tools/codon/codonTool.tsx')).toContain(`id: '${RANGE_TOOL_MENU_ITEMS[0].toolId}'`)
     expect(read('../tools/silent/silentTool.tsx')).toContain(`id: '${RANGE_TOOL_MENU_ITEMS[1].toolId}'`)
+    expect(read('../tools/rnafold/rnaFoldTool.tsx')).toContain(`id: '${RANGE_TOOL_MENU_ITEMS[2].toolId}'`)
   })
 
   it('stand in the menu of a selection, a feature and a part, and not in the menu of a primer', () => {

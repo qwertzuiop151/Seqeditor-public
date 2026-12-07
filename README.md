@@ -76,4 +76,4 @@ The Feedback button files GitHub issues. A token for it can be built in: as `SEQ
 
 ## License
 
-MIT (`LICENSE`). Third-party components and their notices: `THIRD-PARTY-NOTICES.md`.
+MIT (`LICENSE`), except the port of NAVIEW (`src/tools/rnafold/naviewLayout.ts`), which may be copied for non-commercial purposes only. Third-party components and their notices: `THIRD-PARTY-NOTICES.md`.

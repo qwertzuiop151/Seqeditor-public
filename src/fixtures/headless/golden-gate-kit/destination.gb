@@ -1,0 +1,31 @@
+LOCUS       destination             1322 bp    DNA     circular SYN 01-JAN-2000
+DEFINITION  Synthetic destination vector
+ACCESSION   unassigned
+FEATURES             Location/Qualifiers
+     misc_feature    512..811
+                     /label="discarded cassette"
+ORIGIN
+        1 cttatccagc ttagagcgac gactagatca caacggtgca aggactgagc cactgttcaa
+       61 gccgcaactc gtcacccgag gagatttttt ggagagtttc tgagggacat caactccagc
+      121 accttaggac tgctcccaga agctttgctg aatcgggtaa catcgtacgt caggcagact
+      181 accatctcct ccctaattat gtaggcctca atagattgtt ctgactgtcg tccaccccac
+      241 cgaacatcag actgcgaggc tcgtatgggg ggtacagcat tttcgcggaa atttgacgtt
+      301 taatgattgg tcacagaaat acatggaagg attggccggt tgcgaggacg ggacgtttcg
+      361 gcgtgattgt ctcccagtgg atataattct aaatagcgtt ccctcaggtc gcaatttgtc
+      421 ttgaggtgtc tcaatcactg ttggtccttg gacaaacgct acgcccgtgg gtttatgtca
+      481 ggcgctatcg cggactccaa aatgtgagac ctacaagcgg tagctgtgca cgaggggcgt
+      541 ttccagacct caagcaggag cgccgcgaca ctcgagatgt acgctcccgt gtaacttctt
+      601 ggcttagcta cgtttgttga ctgtgcctcg ccggtcttgt cggtgttttg acgcctggat
+      661 gcctttaagc taaggtccat atcccaaaga gcaacgctcg cggcgggtca tggaacaggt
+      721 ggtgtcgagt tcacagacta cggtctgggt ctagccccca cctatctgca cgtcgctaat
+      781 cgaaattaac gtaggacgtc aattttaaac gggtctcttg acgttgaact agcagttaca
+      841 ctgtcccagc cttcccggtt agagtgatag taaacgagat accatactgt tagagatact
+      901 cacagccatt gcgagtaaga agttcgtcct tactgaagtc cccaggccct cagcaccatt
+      961 atgcggattt ccttcatgca acttagcact gatttcgcaa tgaacttgat accccgcatt
+     1021 accccgccca gatggcaatc ttaataagtc actattttgg gtcatagtgc caagactgtt
+     1081 agttgttatc gaatcatcct gtatcgggag gagcaccggt agagcctacg gggcctacgt
+     1141 ttcagcaacc ccgcatgacg gatatgcctg tcttattggt tattacgact agacagttta
+     1201 aggcccaagc aggcggcacc tgtagcagac cctcgcaaat acgactttga acgatgcggt
+     1261 ggcaagaagg ggctttcctt caaatagtta ataaggctgg tgcgcacgcc gcaggctgcg
+     1321 ac
+//

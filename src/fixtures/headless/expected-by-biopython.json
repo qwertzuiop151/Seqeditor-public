@@ -1,0 +1,465 @@
+{
+ "biopython": "1.88",
+ "digest": {
+  "synthetic-plasmid-a.gb": {
+   "length": 3200,
+   "line": {
+    "BamHI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ]
+     },
+     "fragments": [
+      1250,
+      1950
+     ]
+    },
+    "BamHI+HindIII+PstI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ],
+      "HindIII": [
+       2000
+      ],
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      596,
+      604,
+      750,
+      1250
+     ]
+    },
+    "EcoRI": {
+     "cutsBehindBase": {
+      "EcoRI": [
+       420,
+       2900
+      ]
+     },
+     "fragments": [
+      300,
+      420,
+      2480
+     ]
+    },
+    "EcoRI+BamHI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ],
+      "EcoRI": [
+       420,
+       2900
+      ]
+     },
+     "fragments": [
+      300,
+      420,
+      830,
+      1650
+     ]
+    },
+    "EcoRI+HindIII+PstI": {
+     "cutsBehindBase": {
+      "EcoRI": [
+       420,
+       2900
+      ],
+      "HindIII": [
+       2000
+      ],
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      296,
+      300,
+      420,
+      604,
+      1580
+     ]
+    },
+    "HindIII": {
+     "cutsBehindBase": {
+      "HindIII": [
+       2000
+      ]
+     },
+     "fragments": [
+      1200,
+      2000
+     ]
+    },
+    "PstI": {
+     "cutsBehindBase": {
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      596,
+      2604
+     ]
+    }
+   },
+   "ring": {
+    "BamHI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ]
+     },
+     "fragments": [
+      3200
+     ]
+    },
+    "BamHI+HindIII+PstI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ],
+      "HindIII": [
+       2000
+      ],
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      604,
+      750,
+      1846
+     ]
+    },
+    "EcoRI": {
+     "cutsBehindBase": {
+      "EcoRI": [
+       420,
+       2900
+      ]
+     },
+     "fragments": [
+      720,
+      2480
+     ]
+    },
+    "EcoRI+BamHI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ],
+      "EcoRI": [
+       420,
+       2900
+      ]
+     },
+     "fragments": [
+      720,
+      830,
+      1650
+     ]
+    },
+    "EcoRI+HindIII+PstI": {
+     "cutsBehindBase": {
+      "EcoRI": [
+       420,
+       2900
+      ],
+      "HindIII": [
+       2000
+      ],
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      296,
+      604,
+      720,
+      1580
+     ]
+    },
+    "HindIII": {
+     "cutsBehindBase": {
+      "HindIII": [
+       2000
+      ]
+     },
+     "fragments": [
+      3200
+     ]
+    },
+    "PstI": {
+     "cutsBehindBase": {
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      3200
+     ]
+    }
+   }
+  },
+  "synthetic-plasmid-b.gb": {
+   "length": 3400,
+   "ring": {
+    "BamHI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ]
+     },
+     "fragments": [
+      3400
+     ]
+    },
+    "BamHI+HindIII+PstI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ],
+      "HindIII": [
+       2200
+      ],
+      "PstI": [
+       2804
+      ]
+     },
+     "fragments": [
+      604,
+      950,
+      1846
+     ]
+    },
+    "EcoRI": {
+     "cutsBehindBase": {
+      "EcoRI": [
+       420,
+       3100
+      ]
+     },
+     "fragments": [
+      720,
+      2680
+     ]
+    },
+    "EcoRI+BamHI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ],
+      "EcoRI": [
+       420,
+       3100
+      ]
+     },
+     "fragments": [
+      720,
+      830,
+      1850
+     ]
+    },
+    "EcoRI+HindIII+PstI": {
+     "cutsBehindBase": {
+      "EcoRI": [
+       420,
+       3100
+      ],
+      "HindIII": [
+       2200
+      ],
+      "PstI": [
+       2804
+      ]
+     },
+     "fragments": [
+      296,
+      604,
+      720,
+      1780
+     ]
+    },
+    "HindIII": {
+     "cutsBehindBase": {
+      "HindIII": [
+       2200
+      ]
+     },
+     "fragments": [
+      3400
+     ]
+    },
+    "PstI": {
+     "cutsBehindBase": {
+      "PstI": [
+       2804
+      ]
+     },
+     "fragments": [
+      3400
+     ]
+    }
+   }
+  },
+  "synthetic-plasmid-c.gb": {
+   "length": 3200,
+   "ring": {
+    "BamHI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ]
+     },
+     "fragments": [
+      3200
+     ]
+    },
+    "BamHI+HindIII+PstI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ],
+      "HindIII": [],
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      1354,
+      1846
+     ]
+    },
+    "EcoRI": {
+     "cutsBehindBase": {
+      "EcoRI": [
+       420,
+       2900
+      ]
+     },
+     "fragments": [
+      720,
+      2480
+     ]
+    },
+    "EcoRI+BamHI": {
+     "cutsBehindBase": {
+      "BamHI": [
+       1250
+      ],
+      "EcoRI": [
+       420,
+       2900
+      ]
+     },
+     "fragments": [
+      720,
+      830,
+      1650
+     ]
+    },
+    "EcoRI+HindIII+PstI": {
+     "cutsBehindBase": {
+      "EcoRI": [
+       420,
+       2900
+      ],
+      "HindIII": [],
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      296,
+      720,
+      2184
+     ]
+    },
+    "HindIII": {
+     "cutsBehindBase": {
+      "HindIII": []
+     },
+     "fragments": []
+    },
+    "PstI": {
+     "cutsBehindBase": {
+      "PstI": [
+       2604
+      ]
+     },
+     "fragments": [
+      3200
+     ]
+    }
+   }
+  }
+ },
+ "gc": {
+  "overall": 0.503125,
+  "window25Highest": 0.88,
+  "window25Lowest": 0.24
+ },
+ "generatedBy": "dev/headless/headless-expected-from-biopython.py",
+ "gg": {
+  "enzyme": "BsaI",
+  "plasmids": 4,
+  "ringLength": 1646
+ },
+ "pcr": {
+  "forwardStart": 301,
+  "primerNowhereSites": 0,
+  "productLength": 1222,
+  "reverseSiteStart": 1501
+ },
+ "plan": {
+  "targetLength": 1800
+ },
+ "proteins": {
+  "marker CDS": "MKSECYAELFVLVHLKFQGMAQPHHQGQSVHRPARAMRRACEWNQLSLEKPRVNGSSGLLELPMRWLKTTVCARSLKCPVSRLNDHHFFDRSPSDPRTAKHPRSIECERPQYVVRGFDGGCYSSNSRSSEVRLQTTICVSSRIKYADTI*",
+  "reporter CDS": "MILTIPIPALCMANHKQRAKADTITYLANLLCSRVLDVTTANSVSIGKFEICLIPIVNPMAGVSYLKHGTYVRNVYRRHLSSCQLLRLRQVCNHFVRQTISFTTNLDYAEASQKVRLIYTLAILCHNRCSACMLRMGPGGAQHVARGEQHGLALAGRIFAGSIKELFTLRYLRVGIIKETNVPGRGRASLFHGNSNLSY*"
+ },
+ "reads": {
+  "forward": {
+   "mismatchPosition": 900,
+   "read": "C",
+   "reference": "A",
+   "strand": "forward"
+  },
+  "reverse": {
+   "deletedBase": "A",
+   "deletionPosition": 2000,
+   "strand": "reverse"
+  }
+ },
+ "search": {
+  "inserted stretch": [
+   "synthetic-plasmid-b.gb"
+  ],
+  "marker CDS": [
+   "synthetic-plasmid-a.gb",
+   "synthetic-plasmid-b.gb",
+   "synthetic-plasmid-c.gb"
+  ],
+  "reporter CDS": [
+   "synthetic-plasmid-a.gb",
+   "synthetic-plasmid-b.gb",
+   "synthetic-plasmid-c.gb"
+  ]
+ },
+ "tm": {
+  "oligo-24": {
+   "sequence": "ACGTTGCAAGGCATTCGATCAGGC",
+   "tm": 62.43070485278804
+  },
+  "oligo-30": {
+   "sequence": "GCTAGCTAGGATCCAAGCTTGGTACCAAGT",
+   "tm": 62.8580418319097
+  }
+ }
+}

@@ -14,7 +14,7 @@ const workspace = readFileSync(resolve(root, 'src/workspace/Workspace.tsx'), 'ut
 
 describe('an OVE dialog opens in the front window (issues #160/#161)', () => {
   it('the bundle falls back to the app\'s front window when no editor has the focus', () => {
-    expect(bundle).toMatch(/if \(!dialogHolder\.editorName && typeof window !== "undefined" && typeof window\.__seqEditorFrontEditorName === "function"\)/)
+    expect(bundle).toMatch(/function seqEditorEditorOfNextDialog\(props\) \{[\s\S]*?if \(!editorName && typeof window !== "undefined" && typeof window\.__seqEditorFrontEditorName === "function"\)/)
   })
   it('the OVE fork source carries it', () => {
     expect(patch).toMatch(/window\.__seqEditorFrontEditorName\(\)/)

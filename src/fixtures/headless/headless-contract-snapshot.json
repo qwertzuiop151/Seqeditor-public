@@ -1,0 +1,1572 @@
+{
+ "apiVersion": 1,
+ "operations": {
+  "info": {
+   "stable": true,
+   "request": {},
+   "response": {
+    "apiVersion": "integer",
+    "appVersion": "string",
+    "nodeVersion": "string",
+    "operations": [
+     {
+      "name": "string",
+      "summary": "string",
+      "stable": "boolean",
+      "request": "any",
+      "response": "any",
+      "example": "any",
+      "notes": [
+       "string"
+      ]
+     }
+    ],
+    "exitCodes": {
+     "*": "string"
+    },
+    "conventions": [
+     "string"
+    ]
+   }
+  },
+  "selftest": {
+   "stable": true,
+   "request": {},
+   "response": {
+    "apiVersion": "integer",
+    "appVersion": "string",
+    "nodeVersion": "string",
+    "passed": "integer",
+    "failed": "integer",
+    "skipped": "integer",
+    "checks": [
+     {
+      "name": "string",
+      "status": "enum:pass,fail,skipped",
+      "detail?": "string"
+     }
+    ]
+   }
+  },
+  "read": {
+   "stable": true,
+   "request": {
+    "file?": "string",
+    "text?": "string",
+    "fileName?": "string",
+    "circular?": "boolean",
+    "withSequence?": "boolean"
+   },
+   "response": {
+    "source": {
+     "kind": "enum:file,text",
+     "file?": "string",
+     "format": "string",
+     "circularBy": "enum:open rule,file,request"
+    },
+    "construct": {
+     "name": "string",
+     "circular": "boolean",
+     "length": "integer",
+     "description?": "string",
+     "accession?": "string",
+     "features": [
+      {
+       "name": "string",
+       "type": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers": [
+      {
+       "name": "string",
+       "type": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "sequence?": "string"
+    },
+    "warnings": [
+     "string"
+    ]
+   }
+  },
+  "write-genbank": {
+   "stable": true,
+   "request": {
+    "construct": {
+     "file?": "string",
+     "text?": "string",
+     "fileName?": "string",
+     "sequence?": "string",
+     "name?": "string",
+     "circular?": "boolean",
+     "features?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ]
+    },
+    "name?": "string"
+   },
+   "response": {
+    "name": "string",
+    "text": "string",
+    "characters": "integer",
+    "keptSourceText": "boolean"
+   }
+  },
+  "enzymes": {
+   "stable": true,
+   "request": {
+    "names?": [
+     "string"
+    ],
+    "scope?": "enum:all,kit",
+    "typeIIS?": "boolean"
+   },
+   "response": {
+    "scope": "enum:all,kit",
+    "count": "integer",
+    "enzymes": [
+     {
+      "name": "string",
+      "site": "string",
+      "topCut": "integer",
+      "bottomCut": "integer",
+      "overhang": {
+       "kind": "enum:5',3',blunt",
+       "length": "integer"
+      },
+      "typeIIS": "boolean",
+      "aliases": [
+       "string"
+      ],
+      "kit?": {
+       "number": "integer",
+       "name": "string"
+      },
+      "methylation?": {
+       "kind": "string",
+       "badge": "string",
+       "detail": "string"
+      }
+     }
+    ],
+    "unknown": [
+     "string"
+    ]
+   }
+  },
+  "digest": {
+   "stable": true,
+   "request": {
+    "constructs": [
+     {
+      "file?": "string",
+      "text?": "string",
+      "fileName?": "string",
+      "sequence?": "string",
+      "name?": "string",
+      "circular?": "boolean",
+      "features?": [
+       {
+        "name": "string",
+        "type?": "string",
+        "start": "integer",
+        "end": "integer",
+        "strand?": "integer",
+        "locations?": [
+         {
+          "start": "integer",
+          "end": "integer"
+         }
+        ],
+        "qualifiers?": {
+         "*": [
+          "string"
+         ]
+        }
+       }
+      ],
+      "primers?": [
+       {
+        "name": "string",
+        "type?": "string",
+        "start": "integer",
+        "end": "integer",
+        "strand?": "integer",
+        "locations?": [
+         {
+          "start": "integer",
+          "end": "integer"
+         }
+        ],
+        "qualifiers?": {
+         "*": [
+          "string"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "enzymes": [
+     "string"
+    ],
+    "scope?": "enum:all,kit"
+   },
+   "response": {
+    "scope": "enum:all,kit",
+    "unknownEnzymes": [
+     "string"
+    ],
+    "results": [
+     {
+      "name": "string",
+      "length": "integer",
+      "circular": "boolean",
+      "fragments": [
+       "integer"
+      ],
+      "cuts": [
+       {
+        "enzyme": "string",
+        "positions": [
+         "integer"
+        ]
+       }
+      ],
+      "nonCutters": [
+       "string"
+      ],
+      "invisible": [
+       "integer"
+      ],
+      "comigrating": [
+       [
+        "integer"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  "compare-digests": {
+   "stable": true,
+   "request": {
+    "constructs": [
+     {
+      "file?": "string",
+      "text?": "string",
+      "fileName?": "string",
+      "sequence?": "string",
+      "name?": "string",
+      "circular?": "boolean",
+      "features?": [
+       {
+        "name": "string",
+        "type?": "string",
+        "start": "integer",
+        "end": "integer",
+        "strand?": "integer",
+        "locations?": [
+         {
+          "start": "integer",
+          "end": "integer"
+         }
+        ],
+        "qualifiers?": {
+         "*": [
+          "string"
+         ]
+        }
+       }
+      ],
+      "primers?": [
+       {
+        "name": "string",
+        "type?": "string",
+        "start": "integer",
+        "end": "integer",
+        "strand?": "integer",
+        "locations?": [
+         {
+          "start": "integer",
+          "end": "integer"
+         }
+        ],
+        "qualifiers?": {
+         "*": [
+          "string"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "scope?": "enum:all,kit",
+    "options?": {
+     "minFrag?": "number",
+     "maxFrag?": "number",
+     "minFrags?": "integer",
+     "maxFrags?": "integer",
+     "minDiff?": "number",
+     "comboSize?": [
+      "integer"
+     ],
+     "topN?": "integer",
+     "preferShort?": "boolean"
+    },
+    "withMatrix?": "boolean"
+   },
+   "response": {
+    "scope": "enum:all,kit",
+    "constructs": [
+     "string"
+    ],
+    "discriminating": [
+     "string"
+    ],
+    "rejected": "integer",
+    "indistinguishable": "integer",
+    "relaxed": "boolean",
+    "options": {
+     "minFrag": "number",
+     "maxFrag": "number",
+     "minFrags": "integer",
+     "maxFrags": "integer",
+     "minDiff": "number",
+     "comboSize": [
+      "integer"
+     ],
+     "topN": "integer",
+     "preferShort": "boolean"
+    },
+    "combos": [
+     {
+      "enzymes": [
+       "string"
+      ],
+      "fragments": [
+       [
+        "integer"
+       ]
+      ],
+      "diff": {
+       "worstCount": "integer",
+       "worstClearest": "number",
+       "totalCount": "integer",
+       "hasBlindPair": "boolean"
+      },
+      "compromise": [
+       {
+        "comigrating": [
+         [
+          "integer"
+         ]
+        ],
+        "invisible": [
+         "integer"
+        ]
+       }
+      ]
+     }
+    ],
+    "matrix?": [
+     {
+      "enzyme": "string",
+      "reason": "enum:absent,count,size,same",
+      "perConstruct": [
+       {
+        "cuts": "integer",
+        "fragments": [
+         "integer"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "gel": {
+   "stable": true,
+   "request": {
+    "lanes?": [
+     {
+      "label": "string",
+      "fragments": [
+       "integer"
+      ]
+     }
+    ],
+    "constructs?": [
+     {
+      "file?": "string",
+      "text?": "string",
+      "fileName?": "string",
+      "sequence?": "string",
+      "name?": "string",
+      "circular?": "boolean",
+      "features?": [
+       {
+        "name": "string",
+        "type?": "string",
+        "start": "integer",
+        "end": "integer",
+        "strand?": "integer",
+        "locations?": [
+         {
+          "start": "integer",
+          "end": "integer"
+         }
+        ],
+        "qualifiers?": {
+         "*": [
+          "string"
+         ]
+        }
+       }
+      ],
+      "primers?": [
+       {
+        "name": "string",
+        "type?": "string",
+        "start": "integer",
+        "end": "integer",
+        "strand?": "integer",
+        "locations?": [
+         {
+          "start": "integer",
+          "end": "integer"
+         }
+        ],
+        "qualifiers?": {
+         "*": [
+          "string"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "enzymes?": [
+     "string"
+    ],
+    "seqLength?": "integer",
+    "title?": "string",
+    "outFile?": "string"
+   },
+   "response": {
+    "title": "string",
+    "laneCount": "integer",
+    "laneLabels": [
+     "string"
+    ],
+    "width": "integer",
+    "html": "string",
+    "file?": "string"
+   }
+  },
+  "pcr": {
+   "stable": true,
+   "request": {
+    "template": {
+     "file?": "string",
+     "text?": "string",
+     "fileName?": "string",
+     "sequence?": "string",
+     "name?": "string",
+     "circular?": "boolean",
+     "features?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ]
+    },
+    "primers?": [
+     {
+      "name": "string",
+      "sequence": "string"
+     }
+    ],
+    "primersText?": "string",
+    "primersFile?": "string",
+    "annotatedPrimers?": "boolean",
+    "k?": "integer",
+    "maxMismatches?": "integer"
+   },
+   "response": {
+    "template": {
+     "name": "string",
+     "length": "integer",
+     "circular": "boolean"
+    },
+    "k": "integer",
+    "primers": [
+     "string"
+    ],
+    "sites": [
+     {
+      "primer": "string",
+      "position3Prime": "integer",
+      "strand": "integer",
+      "primerLength": "integer",
+      "mismatches?": [
+       {
+        "fromEnd": "integer",
+        "primerBase": "string",
+        "templateBase": "string"
+       }
+      ]
+     }
+    ],
+    "siteCountByPrimer": {
+     "*": "integer"
+    },
+    "multiSitePrimers": [
+     "string"
+    ],
+    "amplicons": [
+     {
+      "forwardPrimer": "string",
+      "reversePrimer": "string",
+      "forwardSite": {
+       "primer": "string",
+       "position3Prime": "integer",
+       "strand": "integer",
+       "primerLength": "integer",
+       "mismatches?": [
+        {
+         "fromEnd": "integer",
+         "primerBase": "string",
+         "templateBase": "string"
+        }
+       ]
+      },
+      "reverseSite": {
+       "primer": "string",
+       "position3Prime": "integer",
+       "strand": "integer",
+       "primerLength": "integer",
+       "mismatches?": [
+        {
+         "fromEnd": "integer",
+         "primerBase": "string",
+         "templateBase": "string"
+        }
+       ]
+      },
+      "length": "integer",
+      "crossed": "boolean"
+     }
+    ],
+    "degeneratePrimers": [
+     "string"
+    ],
+    "shortPrimers": [
+     "string"
+    ],
+    "maxMismatches": "integer",
+    "mismatchSites": [
+     {
+      "primer": "string",
+      "position3Prime": "integer",
+      "strand": "integer",
+      "primerLength": "integer",
+      "mismatches?": [
+       {
+        "fromEnd": "integer",
+        "primerBase": "string",
+        "templateBase": "string"
+       }
+      ]
+     }
+    ],
+    "mismatchAmplicons": [
+     {
+      "forwardPrimer": "string",
+      "reversePrimer": "string",
+      "forwardSite": {
+       "primer": "string",
+       "position3Prime": "integer",
+       "strand": "integer",
+       "primerLength": "integer",
+       "mismatches?": [
+        {
+         "fromEnd": "integer",
+         "primerBase": "string",
+         "templateBase": "string"
+        }
+       ]
+      },
+      "reverseSite": {
+       "primer": "string",
+       "position3Prime": "integer",
+       "strand": "integer",
+       "primerLength": "integer",
+       "mismatches?": [
+        {
+         "fromEnd": "integer",
+         "primerBase": "string",
+         "templateBase": "string"
+        }
+       ]
+      },
+      "length": "integer",
+      "crossed": "boolean"
+     }
+    ],
+    "mismatchSitesNotListed": [
+     {
+      "primer": "string",
+      "sites": "integer"
+     }
+    ],
+    "mismatchPairsNotListed": "integer"
+   }
+  },
+  "tm": {
+   "stable": true,
+   "request": {
+    "sequences": [
+     {
+      "name?": "string",
+      "sequence": "string"
+     }
+    ],
+    "sodium?": "number",
+    "primer?": "number"
+   },
+   "response": {
+    "sodiumMolar": "number",
+    "primerMolar": "number",
+    "results": [
+     {
+      "name": "string",
+      "length": "integer",
+      "tm": "number|null"
+     }
+    ]
+   }
+  },
+  "gc-profile": {
+   "stable": true,
+   "request": {
+    "construct": {
+     "file?": "string",
+     "text?": "string",
+     "fileName?": "string",
+     "sequence?": "string",
+     "name?": "string",
+     "circular?": "boolean",
+     "features?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ]
+    },
+    "window?": "integer",
+    "columns?": "integer"
+   },
+   "response": {
+    "name": "string",
+    "length": "integer",
+    "circular": "boolean",
+    "window": "integer",
+    "overall": "number|null",
+    "evaluated": "integer",
+    "lowest": {
+     "position": "integer",
+     "gc": "number"
+    },
+    "highest": {
+     "position": "integer",
+     "gc": "number"
+    },
+    "bands": [
+     {
+      "position": "integer",
+      "min": "number",
+      "mean": "number",
+      "max": "number"
+     }
+    ]
+   }
+  },
+  "plan-cloning": {
+   "stable": true,
+   "request": {
+    "chemistry": "enum:typeIIS,gibson,hybrid",
+    "parts": [
+     {
+      "name": "string",
+      "map?": "string",
+      "construct?": {
+       "file?": "string",
+       "text?": "string",
+       "fileName?": "string",
+       "sequence?": "string",
+       "name?": "string",
+       "circular?": "boolean",
+       "features?": [
+        {
+         "name": "string",
+         "type?": "string",
+         "start": "integer",
+         "end": "integer",
+         "strand?": "integer",
+         "locations?": [
+          {
+           "start": "integer",
+           "end": "integer"
+          }
+         ],
+         "qualifiers?": {
+          "*": [
+           "string"
+          ]
+         }
+        }
+       ],
+       "primers?": [
+        {
+         "name": "string",
+         "type?": "string",
+         "start": "integer",
+         "end": "integer",
+         "strand?": "integer",
+         "locations?": [
+          {
+           "start": "integer",
+           "end": "integer"
+          }
+         ],
+         "qualifiers?": {
+          "*": [
+           "string"
+          ]
+         }
+        }
+       ]
+      },
+      "feature?": "string",
+      "type?": "string",
+      "range?": [
+       "integer"
+      ],
+      "reversed?": "boolean",
+      "template?": "enum:map,self",
+      "madeBy?": "enum:annealed,overlap"
+     }
+    ],
+    "stages?": "enum:auto,single,two-step,one-pot",
+    "enzymes?": [
+     "string"
+    ],
+    "overhangs?": [
+     {
+      "after": "string",
+      "sequence": "string"
+     }
+    ],
+    "junctionEnzymes?": [
+     {
+      "after": "string",
+      "enzyme": "string"
+     }
+    ],
+    "existingOligos?": "string",
+    "existingOligosText?": "string",
+    "rules?": {
+     "*": "number|boolean"
+    },
+    "withSequence?": "boolean"
+   },
+   "response": {
+    "status": "enum:clean,plan-with-problems",
+    "chemistry": "enum:typeIIS,gibson,hybrid",
+    "targetLength": "integer",
+    "parts": [
+     {
+      "index": "integer",
+      "name": "string",
+      "start": "integer",
+      "length": "integer",
+      "source": "string"
+     }
+    ],
+    "junctions": [
+     {
+      "index": "integer",
+      "afterPart?": "integer",
+      "leftPart": "string",
+      "rightPart": "string",
+      "kind": "enum:overhang,overlap",
+      "sequence": "string",
+      "enzyme?": "string",
+      "stage": "integer",
+      "start": "integer",
+      "gc": "number",
+      "where": "string",
+      "alternatives?": [
+       "string"
+      ]
+     }
+    ],
+    "primers": [
+     {
+      "name": "string",
+      "sequence": "string",
+      "length": "integer",
+      "direction": "enum:forward,reverse",
+      "tail": "string",
+      "annealing": "string",
+      "runsOn": "string",
+      "stage": "integer",
+      "purpose": "string",
+      "enzyme?": "string",
+      "annealingGc": "integer",
+      "clampGc": "integer",
+      "tm": "number|null",
+      "warning?": "string",
+      "existing": "boolean",
+      "carried?": "integer",
+      "presents?": "integer",
+      "madeFor?": "enum:annealed,overlap",
+      "annealingSitesOnConstruct": [
+       {
+        "start": "integer",
+        "end": "integer",
+        "strand": "enum:+,-"
+       }
+      ]
+     }
+    ],
+    "pcrs": [
+     {
+      "name": "string",
+      "tube": "string",
+      "stage": "integer",
+      "primers": [
+       "string"
+      ],
+      "runsOn": "string",
+      "productLength": "integer",
+      "enzyme?": "string",
+      "made?": "enum:annealed"
+     }
+    ],
+    "stages": [
+     {
+      "stage": "integer",
+      "reactions": [
+       {
+        "name": "string",
+        "text": "string"
+       }
+      ]
+     }
+    ],
+    "enzymes": [
+     {
+      "enzyme": "string",
+      "sitesPerPart": [
+       "integer"
+      ],
+      "sitesInConstruct": "integer",
+      "cleanEverywhere": "boolean"
+     }
+    ],
+    "made": [
+     {
+      "id": "string",
+      "name": "string",
+      "mode": "enum:annealed,overlap",
+      "oligos": [
+       "integer"
+      ]
+     }
+    ],
+    "verification": {
+     "circleEqualsTarget": "boolean",
+     "productLength": "integer|null",
+     "problems": [
+      "string"
+     ],
+     "sitesInProduct": {
+      "*": "integer"
+     }
+    },
+    "warnings": [
+     "string"
+    ],
+    "rulesUsed": {
+     "*": "number|boolean"
+    },
+    "existingOligos": "string|null",
+    "notChecked": [
+     "string"
+    ],
+    "elapsedMs": "integer",
+    "targetSequence?": "string"
+   }
+  },
+  "align-reads": {
+   "stable": true,
+   "request": {
+    "construct": {
+     "file?": "string",
+     "text?": "string",
+     "fileName?": "string",
+     "sequence?": "string",
+     "name?": "string",
+     "circular?": "boolean",
+     "features?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ]
+    },
+    "reads": [
+     {
+      "file?": "string",
+      "sequence?": "string",
+      "name?": "string"
+     }
+    ],
+    "maxVariants?": "integer"
+   },
+   "response": {
+    "construct": {
+     "name": "string",
+     "length": "integer",
+     "circular": "boolean"
+    },
+    "reads": [
+     {
+      "name": "string",
+      "strand": "enum:forward,reverse",
+      "rawLength": "integer",
+      "keptAfterQualityTrim": {
+       "from": "integer",
+       "to": "integer",
+       "length": "integer",
+       "method": "string"
+      },
+      "identity": "number",
+      "mismatches": "integer",
+      "gapColumns": "integer",
+      "crossesOrigin": "boolean",
+      "agreement": {
+       "worstWindowPercent": "number",
+       "longestMatchRun": "integer",
+       "gapsPerKb": "number",
+       "worstRegionOnConstruct?": {
+        "from": "integer",
+        "to": "integer"
+       }
+      },
+      "variantCount": "integer",
+      "variants": [
+       {
+        "type": "enum:mismatch,insertion,deletion",
+        "position": "integer",
+        "endPosition": "integer",
+        "referenceBases": "string",
+        "readBases": "string",
+        "phred?": "integer",
+        "trace?": {
+         "calledBase": "string",
+         "calledHeight": "number",
+         "strongestOtherBase": "string",
+         "strongestOtherHeight": "number",
+         "otherToCalled": "number"
+        }
+       }
+      ],
+      "variantsTruncated": "boolean"
+     }
+    ],
+    "notReached": [
+     {
+      "from": "integer",
+      "to": "integer",
+      "length": "integer"
+     }
+    ],
+    "failedReads": [
+     "string"
+    ],
+    "elapsedMs": "integer"
+   }
+  },
+  "codon": {
+   "stable": true,
+   "request": {
+    "sequence?": "string",
+    "construct?": {
+     "file?": "string",
+     "text?": "string",
+     "fileName?": "string",
+     "sequence?": "string",
+     "name?": "string",
+     "circular?": "boolean",
+     "features?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ]
+    },
+    "feature?": "string",
+    "range?": [
+     "integer"
+    ],
+    "isProtein?": "boolean",
+    "context?": "enum:chloroplast,plant_mitochondrion",
+    "usageTable?": {
+     "translationTable": "integer",
+     "counts": {
+      "*": "number"
+     },
+     "provenance?": {
+      "*": "any"
+     }
+    },
+    "strategy?": "enum:max_cai,frequency_matched,top_cai",
+    "seed?": "integer",
+    "topCai?": {
+     "wMin?": "number",
+     "topN?": "integer|null",
+     "uniform?": "boolean"
+    },
+    "avoid?": [
+     "string"
+    ],
+    "ignoreSizeLimit?": "boolean"
+   },
+   "response": {
+    "source": "string",
+    "context": "string",
+    "strategy": "enum:max_cai,frequency_matched,top_cai",
+    "optimizedDna": "string",
+    "inputProtein": "string",
+    "outputProtein": "string",
+    "proteinUnchanged": "boolean",
+    "seed": "integer|null",
+    "caiBefore": "number|null",
+    "caiAfter": "number|null",
+    "gcBefore": {
+     "gc": "number",
+     "gc1": "number",
+     "gc2": "number",
+     "gc3": "number"
+    },
+    "gcAfter": {
+     "gc": "number",
+     "gc1": "number",
+     "gc2": "number",
+     "gc3": "number"
+    },
+    "codonsChanged": "integer",
+    "codonsCompared": "integer",
+    "repeatsAfter": {
+     "longest": "integer",
+     "repeatedUnits": "integer"
+    },
+    "meanChoices": "number",
+    "unresolved": [
+     {
+      "kind": "string",
+      "start": "integer",
+      "end": "integer",
+      "detail": "string"
+     }
+    ],
+    "repairEvaluations": "integer",
+    "warnings": [
+     "string"
+    ]
+   }
+  },
+  "silent-mutations": {
+   "stable": true,
+   "request": {
+    "sequence?": "string",
+    "construct?": {
+     "file?": "string",
+     "text?": "string",
+     "fileName?": "string",
+     "sequence?": "string",
+     "name?": "string",
+     "circular?": "boolean",
+     "features?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ]
+    },
+    "feature?": "string",
+    "range?": [
+     "integer"
+    ],
+    "goal": "enum:remove,introduce,gc",
+    "motif?": "string",
+    "target?": "number",
+    "alsoAvoid?": [
+     "string"
+    ],
+    "window?": [
+     "integer"
+    ],
+    "limit?": "integer"
+   },
+   "response": {
+    "source": "string",
+    "goal": "enum:remove,introduce,gc",
+    "motif": "string|null",
+    "codingLength": "integer",
+    "codons": "integer",
+    "proposals": [
+     {
+      "changedBases": "integer",
+      "strand": "enum:+,-",
+      "siteStart": "integer",
+      "siteEnd": "integer",
+      "edits": [
+       {
+        "position": "integer",
+        "from": "string",
+        "to": "string"
+       }
+      ],
+      "codonChanges": [
+       {
+        "codon": "integer",
+        "from": "string",
+        "to": "string",
+        "aminoAcid": "string"
+       }
+      ],
+      "proteinUnchanged": "boolean"
+     }
+    ],
+    "blockedSites": [
+     {
+      "siteStart": "integer",
+      "siteEnd": "integer",
+      "strand": "enum:+,-"
+     }
+    ],
+    "gc?": {
+     "before": "number",
+     "after": "number",
+     "target": "number",
+     "short": "boolean",
+     "resultingSequence": "string"
+    }
+   }
+  },
+  "search-library": {
+   "stable": true,
+   "request": {
+    "folders": [
+     "string"
+    ],
+    "query": {
+     "mode": "enum:feature,sequence,protein",
+     "text": "string",
+     "featureType?": "string",
+     "minLength?": "integer",
+     "maxLength?": "integer"
+    },
+    "limit?": "integer"
+   },
+   "response": {
+    "filesRead": "integer",
+    "unreadable": [
+     {
+      "file": "string",
+      "reason": "string"
+     }
+    ],
+    "truncated": "boolean",
+    "hitCount": "integer",
+    "hits": [
+     {
+      "file": "string",
+      "construct": "string",
+      "length": "integer",
+      "circular": "boolean",
+      "start": "integer",
+      "end": "integer",
+      "forward": "boolean",
+      "label": "string",
+      "detail?": "string",
+      "rank?": "integer"
+     }
+    ]
+   }
+  },
+  "golden-gate": {
+   "stable": true,
+   "request": {
+    "enzyme": "string",
+    "parts": [
+     {
+      "file?": "string",
+      "text?": "string",
+      "fileName?": "string",
+      "sequence?": "string",
+      "name?": "string",
+      "circular?": "boolean",
+      "features?": [
+       {
+        "name": "string",
+        "type?": "string",
+        "start": "integer",
+        "end": "integer",
+        "strand?": "integer",
+        "locations?": [
+         {
+          "start": "integer",
+          "end": "integer"
+         }
+        ],
+        "qualifiers?": {
+         "*": [
+          "string"
+         ]
+        }
+       }
+      ],
+      "primers?": [
+       {
+        "name": "string",
+        "type?": "string",
+        "start": "integer",
+        "end": "integer",
+        "strand?": "integer",
+        "locations?": [
+         {
+          "start": "integer",
+          "end": "integer"
+         }
+        ],
+        "qualifiers?": {
+         "*": [
+          "string"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "productName?": "string",
+    "withGenbank?": "boolean"
+   },
+   "response": {
+    "enzyme": {
+     "name": "string",
+     "site": "string"
+    },
+    "parts": [
+     {
+      "name": "string",
+      "length": "integer",
+      "sites": "integer",
+      "fragments": [
+       {
+        "left": "string",
+        "right": "string",
+        "length": "integer"
+       }
+      ]
+     }
+    ],
+    "notes": [
+     "string"
+    ],
+    "ring": {
+     "length": "integer",
+     "sites": "integer",
+     "reversed": "integer",
+     "placements": [
+      {
+       "part": "string",
+       "flipped": "boolean",
+       "left": "string",
+       "right": "string",
+       "length": "integer"
+      }
+     ]
+    },
+    "otherRings": "integer",
+    "truncated": "boolean",
+    "product": {
+     "name": "string",
+     "length": "integer",
+     "circular": "boolean",
+     "sequence": "string",
+     "features": [
+      {
+       "name": "string",
+       "type": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "genbank?": "string"
+    }
+   }
+  }
+ }
+}
