@@ -81,15 +81,20 @@ function ambiguousAtEdge(tpl: Tpl, direction: 'forward' | 'reverse', minAnnealLe
   return edge === null ? [] : degenerateBasesIn(edge)
 }
 
-/** One primer at the region's edge: the strict pass, then the pass that takes the candidate missing the G/C rules least. A string is the reason no length passes. */
+/**
+ * One primer at the region's edge: the strict pass, then the pass that takes the candidate missing the G/C rules least, then, where no candidate has a unique 3' end (the selection lies in a repeat of the
+ * construct), the best candidate with the number of sites its 3' end matches (issues #243 and #240). A string is the reason no length passes.
+ */
 function designOneEnd(tpl: Tpl, direction: 'forward' | 'reverse', rules: CloningRules): DesignedRegionPrimer | string {
   const anneal = (r: CloningRules) => (direction === 'forward' ? forwardAnnealing(tpl, 0, 0, r) : reverseAnnealing(tpl, tpl.length, 0, r))
   const strict = anneal(rules)
   if (strict.ok) return asDesigned(direction, strict.choice)
   const loose = anneal({ ...rules, allowRuleMisses: true })
   if (loose.ok) return asDesigned(direction, loose.choice)
+  const shared = anneal({ ...rules, allowRuleMisses: true, allowSharedEnds: true })
+  if (shared.ok) return asDesigned(direction, shared.choice)
   const ambiguous = ambiguousAtEdge(tpl, direction, rules.minAnnealLen)
-  return ambiguous.length ? `an ambiguous base (${ambiguous.join(', ')}) lies in the ${direction === 'forward' ? 'first' : 'last'} ${rules.minAnnealLen} nt of the selection` : loose.reason
+  return ambiguous.length ? `an ambiguous base (${ambiguous.join(', ')}) lies in the ${direction === 'forward' ? 'first' : 'last'} ${rules.minAnnealLen} nt of the selection` : shared.reason
 }
 
 /**

@@ -24,6 +24,7 @@ import { removeAnnotationsFromBuckets } from '../editor/annotationEdits'
 import { useConfirm } from './confirmService'
 import { stepButton } from '../ui/nextStep'
 import { segmentButtonClass } from '../ui/segmentButton'
+import TourScope from '../tour/TourScope'
 
 export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const editorName = useEditorName()
@@ -142,6 +143,7 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
     inSelection: !!scope,
   })
   return (
+    <TourScope toolId="annotate-primers">
     <Overlay onDismiss={onClose} variant="top">
       <div className="confirm-dialog bp3-dark" role="dialog" aria-label="Annotate primers" style={{ width: 560, maxWidth: '92vw' }}>
         <h3 className="confirm-dialog__title">Annotate primers</h3>
@@ -157,7 +159,7 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
             (one base) used to leave an empty list and a grey button (17.11.2026). Same control
             as the method choice of Custom cloning. */}
         {!!construct && !!selection && (
-          <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Range" style={{ margin: '-2px 0 10px' }}>
+          <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Range" data-tour="annotate-range" style={{ margin: '-2px 0 10px' }}>
             <button type="button" role="radio" aria-checked={!wholeSequence} className={segmentButtonClass(!wholeSequence)} onClick={() => setWholeSequence(false)}>
               {selectionScopeLabel(selection, construct.length)}
             </button>
@@ -173,13 +175,15 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
           <div className="confirm-dialog__message" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {/* The oligo lists behind one button, the same in every window that uses them (20.11.2026); its menu is the shared OligoTablePicker. While no list is loaded the
                 button would be the only door and looks like a status: the dialog shows the way in directly, the blue Add oligo table… being the next required step. */}
-            {tables.length === 0 ? (
-              <OligoListsStart api={oligos} what="Searches the oligo tables for oligos that bind the sequence and annotates them as primers." />
-            ) : (
-              <div>
-                <OligoListsButton api={oligos} />
-              </div>
-            )}
+            <div data-tour="annotate-tables">
+              {tables.length === 0 ? (
+                <OligoListsStart api={oligos} what="Searches the oligo tables for oligos that bind the sequence and annotates them as primers." />
+              ) : (
+                <div>
+                  <OligoListsButton api={oligos} />
+                </div>
+              )}
+            </div>
             {/* A list whose file cannot be read: said in the dialog, with the reason, not only in the tooltip of the grey button and the error log. */}
             <OligoListsNotice api={oligos} />
 
@@ -193,7 +197,7 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
                 first — everything the first finds, plus the oligos with a tail. */}
             {/* The match mode is a setting of the search: it appears with the first list, so the empty dialog shows one thing to do. */}
             {tables.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 14px', fontSize: 13 }}>
+              <div data-tour="annotate-match" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 14px', fontSize: 13 }}>
                 <span style={{ opacity: 0.75 }}>Match:</span>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
                   <input type="radio" name="oligo-mode" checked={mode === 'full'} onChange={() => setMode('full')} />
@@ -242,7 +246,7 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
               </div>
             )}
             {hits.length > 0 && (
-              <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 4 }}>
+              <div data-tour="annotate-hits" style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 4 }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead>
                     <tr style={{ position: 'sticky', top: 0, background: '#232a33' }}>
@@ -290,6 +294,7 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
           <button
             type="button"
             className={stepButton(button.reason === undefined, false)}
+            data-tour="annotate-run"
             disabled={button.reason !== undefined}
             onClick={doAnnotate}
             title={button.reason}
@@ -302,6 +307,7 @@ export default function AnnotatePrimersDialog({ open, onClose }: { open: boolean
         </div>
       </div>
     </Overlay>
+    </TourScope>
   )
 }
 

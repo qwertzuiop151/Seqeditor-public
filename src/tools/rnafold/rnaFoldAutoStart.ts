@@ -50,8 +50,8 @@ export interface ProgressWords {
   estimateS: number | null
 }
 
-export function progressOf(fraction: number, startedAt: number, now: number, length: number): ProgressWords {
-  const estimate = estimateFoldSeconds(length)
+export function progressOf(fraction: number, startedAt: number, now: number, length: number, noLonelyPairs: boolean): ProgressWords {
+  const estimate = estimateFoldSeconds(length, noLonelyPairs)
   return {
     pct: Math.max(0, Math.min(100, Math.round((Number.isFinite(fraction) ? fraction : 0) * 100))),
     step: fraction < 0.3 ? 'minimum free energy' : 'partition function',

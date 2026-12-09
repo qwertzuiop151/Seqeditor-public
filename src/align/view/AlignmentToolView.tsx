@@ -359,7 +359,7 @@ export default function AlignmentToolView({ payload, api }: { payload: AlignPayl
       onDrop={onDrop}
     >
       <div style={{ ...toolHeader, gap: 12, flexWrap: 'wrap' }}>
-        <span>
+        <span data-tour="align-reference">
           Reference: <strong>{payload.docTitle}</strong>{' '}
           <span style={toolMuted}>{formatNumber(payload.reference.length)} bp</span>
         </span>
@@ -367,7 +367,7 @@ export default function AlignmentToolView({ payload, api }: { payload: AlignPayl
             reads are chosen, Export FASTA in the panel once the result is current. They were inline-styled lookalikes; a disabled Align
             looked the same as an enabled one, so pressing it with no reads seemed to do nothing (N5). */}
         {/* G1: the user's reads come in here: the data-link button, blue while adding reads is the next step (#61 wins), else gold. */}
-        <DataLinkButton what="reads" next={next === 'add'} linked={reads.length > 0} onClick={addReads} disabled={busy} title="Add sequencing reads (.ab1, FASTA, FASTQ, GenBank)" />
+        <DataLinkButton what="reads" next={next === 'add'} linked={reads.length > 0} onClick={addReads} disabled={busy} title="Add sequencing reads (.ab1, FASTA, FASTQ, GenBank)" dataTour="align-add" />
         {/* The web build's route. In Electron the dialog comes from the main process instead — see
             addReads. Never the only route, and never a message in place of one. */}
         <input
@@ -390,6 +390,7 @@ export default function AlignmentToolView({ payload, api }: { payload: AlignPayl
             type="button"
             onClick={startAlign}
             className={`bp3-button bp3-icon-play${next === 'align' ? ' bp3-intent-primary' : ''}`}
+            data-tour="align-run"
             disabled={alignReason !== null}
             title={alignReason ?? 'Align the selected reads to the construct'}
           >

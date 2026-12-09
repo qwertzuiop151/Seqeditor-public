@@ -115,7 +115,7 @@ describe('where the buttons stand (source guard: the views reach the stylesheet 
   // the Save button of the window stands between them since 01.12.2026 (his order: Open product, Save assembly, Annotate parts)
   it('in Custom cloning it stands after Open product and the Save button, before Open assembly map, and is no blue button', () => {
     const src = read('PlanResult.tsx')
-    expect(src).toMatch(/Open product\n\s+<\/button>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<SaveWindowButton what="assembly" blockedReason=\{saveBlockedReason\} \/>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<AnnotateAllButton thing="parts" state=\{annotateStateOf\(parts\.map\(\(p\) => !!p\.unmarked\), true\)\} onSet=\{setAnnotateParts\} \/>\n\s+<button type="button" className=\{opensAMap\('bp3-button bp3-small'\)\} onClick=\{openAssemblyMap\}/)
+    expect(src).toMatch(/Open product\n\s+<\/button>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<SaveWindowButton what="assembly" blockedReason=\{saveBlockedReason\} \/>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<AnnotateAllButton thing="parts" state=\{annotateStateOf\(parts\.map\(\(p\) => !!p\.unmarked\), true\)\} onSet=\{\(on\) => list\.setAnnotateAll\(on\)\} \/>\n\s+<button type="button" className=\{opensAMap\('bp3-button bp3-small'\)\} onClick=\{openAssemblyMap\}/)
   })
 
   // revised 29.11.2026 (his decision: the setting is independent of Clear): the clearing of the assembly used to bring the setting back to on

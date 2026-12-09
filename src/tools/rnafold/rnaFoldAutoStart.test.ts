@@ -49,16 +49,19 @@ describe('autoFoldPlan', () => {
 
 describe('progressOf', () => {
   it('names the step by the share done and states the percent and the seconds', () => {
-    expect(progressOf(0.1, 1000, 4000, 1800)).toMatchObject({ pct: 10, step: 'minimum free energy', elapsedS: 3 })
-    expect(progressOf(0.62, 1000, 8000, 1800)).toMatchObject({ pct: 62, step: 'partition function', elapsedS: 7 })
+    expect(progressOf(0.1, 1000, 4000, 1800, true)).toMatchObject({ pct: 10, step: 'minimum free energy', elapsedS: 3 })
+    expect(progressOf(0.62, 1000, 8000, 1800, true)).toMatchObject({ pct: 62, step: 'partition function', elapsedS: 7 })
   })
   it('gives an estimate for a long calculation and none for a short one', () => {
-    expect(progressOf(0.5, 0, 0, 1800).estimateS).toBeGreaterThan(8)
-    expect(progressOf(0.5, 0, 0, 100).estimateS).toBeNull()
+    expect(progressOf(0.5, 0, 0, 1800, true).estimateS).toBeGreaterThan(8)
+    expect(progressOf(0.5, 0, 0, 100, true).estimateS).toBeNull()
+  })
+  it('states a longer estimate for a fold with isolated base pairs allowed than for one with them excluded', () => {
+    expect(progressOf(0.5, 0, 0, 1800, false).estimateS!).toBeGreaterThan(progressOf(0.5, 0, 0, 1800, true).estimateS!)
   })
   it('keeps the percent within 0 and 100 and treats a value that is not a number as 0', () => {
-    expect(progressOf(1.4, 0, 0, 100).pct).toBe(100)
-    expect(progressOf(-1, 0, 0, 100).pct).toBe(0)
-    expect(progressOf(NaN, 0, 0, 100).pct).toBe(0)
+    expect(progressOf(1.4, 0, 0, 100, true).pct).toBe(100)
+    expect(progressOf(-1, 0, 0, 100, true).pct).toBe(0)
+    expect(progressOf(NaN, 0, 0, 100, true).pct).toBe(0)
   })
 })

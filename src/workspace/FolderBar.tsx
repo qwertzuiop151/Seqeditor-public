@@ -25,7 +25,10 @@ export function FolderChips({
   onAdd,
   children,
   style,
+  dataTour,
 }: {
+  /** The `data-tour` value of the bar when a tour step points at it (src/tour/tourDefs.ts). */
+  dataTour?: string
   folders: QuickOpenFolder[]
   onRemove: (idx: number) => void
   onAdd: () => void
@@ -36,7 +39,7 @@ export function FolderChips({
   style?: CSSProperties
 }) {
   return (
-    <div style={style ? { ...folderBarStyle, ...style } : folderBarStyle}>
+    <div style={style ? { ...folderBarStyle, ...style } : folderBarStyle} data-tour={dataTour}>
       {folders.map((f, i) => (
         <span key={folderChipKey(f, i)} style={chipStyle} title={f.name}>
           <span style={chipNameStyle}>{f.name}</span>

@@ -11,7 +11,7 @@
 // path. Callers get Files either way — tagged with `__srcPath` from the native route, which is also
 // what lets a plain Save write back (issue #33) and what tells two windows apart (issue #99).
 import { taggedSourcePath } from './quickOpen'
-import { watchDialog, type DialogPurpose } from './dialogWatch'
+import { isDialogOnItsWay, watchDialog, type DialogPurpose } from './dialogWatch'
 
 export interface PickFilesOptions {
   /** Which button is asking — recorded by the watchdog, so a report names the right one. */
@@ -63,6 +63,9 @@ export async function pickFilesNatively(opts: PickFilesOptions): Promise<File[] 
     if (isElectron()) watchDialog(opts.purpose, 'native').bridgeMissing('window.seqEditorNative.pickFiles is not a function')
     return null
   }
+  // The dialog of this button is already on its way (a slow Windows dialog): a second click asks for nothing, and
+  // the empty pick is what a caller does nothing with (issue #221).
+  if (isDialogOnItsWay(opts.purpose)) return []
   const filters = opts.extensions?.length
     ? [{ name: opts.filterName || 'Files', extensions: opts.extensions.map((e) => e.replace(/^\./, '').toLowerCase()) }, { name: 'All files', extensions: ['*'] }]
     : undefined

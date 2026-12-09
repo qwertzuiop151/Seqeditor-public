@@ -56,6 +56,8 @@ import type { Design } from '../designer/designTypes'
 // Shared top-bar controls (SeqBuilder-style): ONE bar acting on the FOCUSED window,
 // NOT per-window menus. Each is wrapped in the focused doc's EditorNameContext below.
 import EnzymePanel from '../enzymes/EnzymePanel'
+import TourHost from '../tour/TourHost'
+import TourScope from '../tour/TourScope'
 import AnnotatePrimersDialog from './AnnotatePrimersDialog'
 import TopBar from './TopBar'
 import { toolByResultKind, TOOL_REGISTRY } from '../tools/registry'
@@ -80,7 +82,7 @@ import { isRemovedHotkey } from '../editor/removedHotkeys'
 import { OPEN_HELP_EVENT, OPEN_TOOLS_MENU_EVENT, PCR_PRIMERS_FOR_REGION_EVENT, PCR_WITH_PRIMER_EVENT, RUN_TOOL_ON_RANGE_EVENT, SAVE_ACTIVE_WINDOW_EVENT } from './topBarEvents'
 import { OPEN_ENZYMES_EVENT } from '../enzymes/enzymeEvents'
 import { constructForModules } from './constructForModules'
-import { OPEN_CUSTOM_CLONING_EVENT } from '../tools/cloning/assemblyParts'
+import { OPEN_CUSTOM_CLONING_EVENT, windowListOf, type AssemblyList } from '../tools/cloning/assemblyParts'
 import FitToContent from './FitToContent'
 // Modular tools (Digest, Codon, …) — the Workspace only knows the registry, never a single tool.
 import type { ToolContext, ToolDef, ToolResultApi } from '../tools/toolTypes'
@@ -89,8 +91,7 @@ import { identityOfPath, openIdentityOf, sourcePathOf } from '../io/openIdentity
 import { parseAlignSession, ALIGN_SESSION_EXT } from '../align/alignSession'
 import { onAlignSessionRegistered } from '../align/alignSessionRegistry'
 import { isToolDocumentKind, onToolDocumentRegistered, subscribeToolDocumentChanges, toolDocumentFileOfKind, toolDocumentFileOfName, toolDocumentOf } from './toolDocuments'
-import { getAnnotateParts, getAssemblyName, getAssemblyParts, restoreAssemblyParts } from '../tools/cloning/assemblyParts'
-import { parseCloningDocument, partSignature } from '../tools/cloning/cloningDocument'
+import { parseCloningDocument } from '../tools/cloning/cloningDocument'
 import { parseGoldenGateDocument } from '../tools/goldengate/goldenGateDocument'
 import { alignSelectionOf, subscribeAlignSelection } from '../align/alignSelectionRegistry'
 import { blastQueryAtNcbi, blastSelectionAtNcbi } from '../io/blastAtNcbi'
@@ -565,6 +566,13 @@ export default function Workspace() {
   // --- Modular tools (Phase 0 spine) ----------------------------------------------------------
   // A tool result opens as its own window (kind === tool.resultKind) carrying an opaque payload the
   // tool's own renderer reads; mirrors openDesignWindow. The Workspace stays decoupled from tools.
+  // Several windows of a kind can be open at once (a Custom cloning or a Modular cloning window, issue #242): one opened empty is titled "Custom cloning", the next "Custom cloning (2)", and so on, so
+  // that the pills tell them apart. A window opened from a file carries the name of its file.
+  const freshTitleOf = (kind: string, base: string): string => {
+    const taken = new Set(docsRef.current.filter((d) => d.kind === kind).map((d) => d.title))
+    if (!taken.has(base)) return base
+    for (let n = 2; ; n++) if (!taken.has(`${base} (${n})`)) return `${base} (${n})`
+  }
   const openToolWindow = (kind: string, payload: unknown, title: string): string => {
     const id = nextDocId()
     toolPayloads.current[id] = payload
@@ -717,7 +725,7 @@ export default function Workspace() {
     }
     if (tool.needsDoc === false) {
       const res = await tool.run({ editorName: '', sequence: '', circular: false, selection: null, docTitle: '', openSequences: [] })
-      if (res) openToolWindow(tool.resultKind, res.payload, res.title)
+      if (res) openToolWindow(tool.resultKind, res.payload, tool.singleton ? res.title : freshTitleOf(tool.resultKind, res.title))
       return
     }
     if (!id || runDoc?.kind !== 'sequence') return
@@ -748,6 +756,9 @@ export default function Workspace() {
   // reads runTool through a ref: it is subscribed once, and runTool closes over this render's state.
   const runToolRef = useRef(runTool)
   runToolRef.current = runTool
+  // the window operations, for the listeners that are subscribed once
+  const windowOpsRef = useRef({ patch, focus })
+  windowOpsRef.current = { patch, focus }
   useEffect(() => {
     const onPcr = (e: Event) => {
       const d = (e as CustomEvent<{ editorName: string; primer: { name: string; sequence: string } }>).detail
@@ -781,17 +792,31 @@ export default function Workspace() {
     return () => window.removeEventListener(RUN_TOOL_ON_RANGE_EVENT, onRunTool)
   }, [])
 
-  // "Add to Custom cloning" shows the custom assembly window on EVERY add: it is opened when there is none, and an open one is raised (the tool is a singleton, runTool raises and un-minimizes it). UI prototype
-  // P4b: a part added from a second construct left the window behind its pill, and the first-time user could not see what the add had done. Before, an open window was NOT raised (it would
-  // cover the map the next part is taken from); that is the price, and the commit can be dropped for a user who adds many parts from one map. The tool is run through `runToolRef`, which sees the windows of the latest render.
+  // "Add to Custom cloning" shows the custom assembly window on EVERY add: the window that holds the list the part went to is raised and un-minimized, and where no window holds it (the list that is remembered
+  // between sessions, with no window open) a window is opened, which takes that list. UI prototype P4b: a part added from a second construct left the window behind its pill, and the
+  // first-time user could not see what the add had done. Before, an open window was NOT raised (it would cover the map the next part is taken from); that is the price, and the commit can be dropped for a user
+  // who adds many parts from one map. With several windows open (issue #242) a part goes to the window the user used last. The windows are read through `docsRef`, which holds those of the latest render.
   useEffect(() => {
-    const onOpenCloning = () => {
+    const onOpenCloning = (e: Event) => {
+      const list = (e as CustomEvent<{ list?: AssemblyList } | undefined>).detail?.list
+      const held = docsRef.current.find((d) => d.kind === 'custom-cloning' && !!list && windowListOf(toolPayloads.current[d.id]) === list)
+      if (held) {
+        if (held.minimized) windowOpsRef.current.patch(held.id, { minimized: false })
+        windowOpsRef.current.focus(held.id)
+        return
+      }
       const tool = TOOL_REGISTRY.find((t) => t.id === 'custom-cloning')
       if (tool) void runToolRef.current(tool)
     }
     window.addEventListener(OPEN_CUSTOM_CLONING_EVENT, onOpenCloning)
     return () => window.removeEventListener(OPEN_CUSTOM_CLONING_EVENT, onOpenCloning)
   }, [])
+
+  // The Custom cloning window that comes to the front (its pill, its title bar, a click in it) is the one a map's "Add to Custom cloning" adds to from now on (issue #242): its list is told at every change of the
+  // focused window, so that raising a window counts as using it, and the windows of other kinds in between (the map the part is taken from) leave the choice as it was.
+  useEffect(() => {
+    if (focusedId) windowListOf(toolPayloads.current[focusedId])?.touch()
+  }, [focusedId])
 
   // UI prototype F2: a sequence window's "Choose enzymes…" opens the one Enzymes dialog, which acts on the focused window
   // (the click into the window focused it on mousedown, before this click arrived).
@@ -819,69 +844,15 @@ export default function Workspace() {
   }
 
   /**
-   * A saved Custom cloning window (.seqcloning) or Golden Gate window (.seqgoldengate) opens as the window it was saved from, in the state it was saved in (tools/cloning/cloningDocument.ts,
-   * tools/goldengate/goldenGateDocument.ts): both are single windows, so an open one is REPLACED, after a question where something would be lost: the list of parts of Custom cloning that
-   * the file replaces (the list outlives its window), a window with unsaved changes. Nothing is written into the oligo tables, the folders or the settings of this PC: the file holds what it needs.
+   * A saved Custom cloning window (.seqcloning) or Modular cloning window (.seqgoldengate) opens as a window of its own, in the state it was saved in (tools/cloning/cloningDocument.ts,
+   * tools/goldengate/goldenGateDocument.ts). Windows of these kinds can be open several times at once (issue #242, a project rule), so nothing is replaced and nothing is asked. Nothing is written into the oligo
+   * tables, the folders or the settings of this PC: the file holds what it needs. One window per FILE: openFileAtRange raises the window a file already has.
    */
   const openSavedWindowFile = async (file: File, key: string, kind: string) => {
     try {
       const text = await file.text()
       const base = file.name.replace(/\.[^.]+$/, '')
-      const existing = docsRef.current.find((d) => d.kind === kind)
-      const unsaved = !!existing && isDirty(existing.id)
-      let ok = true
-      if (kind === 'custom-cloning') {
-        const doc = parseCloningDocument(text)
-        // the list is not asked about where it is the file's own (a file opened again after its window was closed on the same PC): nothing would be lost
-        const listed = getAssemblyParts()
-        const sameList =
-          listed.length === doc.parts.length &&
-          listed.every((p, i) => p.id === doc.parts[i].id && partSignature(p) === partSignature(doc.parts[i])) &&
-          getAssemblyName() === doc.list.name &&
-          getAnnotateParts() === doc.list.annotateParts
-        if ((listed.length > 0 && !sameList) || unsaved) {
-          ok = await confirm({
-            title: 'Replace parts',
-            // where the list holds parts the sentence counts them; a window that holds none but has unsaved changes says that only
-            message:
-              listed.length > 0 ? (
-                <>
-                  Custom cloning holds {listed.length} part{listed.length === 1 ? '' : 's'}
-                  {unsaved ? ' and has unsaved changes' : ''}. Replace {listed.length === 1 ? 'it' : 'them'} with the {doc.parts.length} part{doc.parts.length === 1 ? '' : 's'} of <strong>{base}</strong>?
-                </>
-              ) : (
-                <>
-                  Custom cloning has unsaved changes. Replace it with the {doc.parts.length} part{doc.parts.length === 1 ? '' : 's'} of <strong>{base}</strong>?
-                </>
-              ),
-            confirmLabel: 'Replace',
-            danger: true,
-          })
-        }
-        if (!ok) return
-        if (existing) forceClose(existing.id)
-        restoreAssemblyParts(doc.parts, doc.list)
-        const id = openToolWindow(kind, { document: doc }, base)
-        docOpenKey.current[id] = key
-        const src = sourcePathOf(file)
-        if (src) toolDocSaveTarget.current[id] = src
-        return
-      }
-      const doc = parseGoldenGateDocument(text)
-      if (unsaved) {
-        ok = await confirm({
-          title: 'Replace window',
-          message: (
-            <>
-              <strong>{existing!.title}</strong> has unsaved changes. Replace it with <strong>{base}</strong>?
-            </>
-          ),
-          confirmLabel: 'Replace',
-          danger: true,
-        })
-      }
-      if (!ok) return
-      if (existing) forceClose(existing.id)
+      const doc = kind === 'custom-cloning' ? parseCloningDocument(text) : parseGoldenGateDocument(text)
       const id = openToolWindow(kind, { document: doc }, base)
       docOpenKey.current[id] = key
       const src = sourcePathOf(file)
@@ -1723,6 +1694,9 @@ export default function Workspace() {
         </EditorNameContext.Provider>
       )}
 
+      {/* The tour layer and the welcome tour: mounted once, whatever is open (the welcome tour starts on the empty start screen). */}
+      <TourHost />
+
       <div ref={canvasRef} style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', background: '#0e1116' }}>
         {docs.length === 0 && (
           <WorkspaceEmptyState
@@ -1758,6 +1732,7 @@ export default function Workspace() {
             <EmbeddedViewHostContext.Provider value={d.id}>
             <ErrorBoundary what={d.title || 'This window'}>
             {d.kind === 'design' ? (
+              <TourScope toolId="designer">
               <DesignEditor
                 initialDesign={designs.current[d.id]}
                 onChange={(design) => {
@@ -1772,6 +1747,7 @@ export default function Workspace() {
                   else delete designSaveApi.current[d.id]
                 }}
               />
+              </TourScope>
             ) : d.kind === 'sequence' ? (
               <EditorNameContext.Provider value={d.id}>
                 <DocPane focused={focusedId === d.id} minimized={d.minimized} maximized={d.maximized} title={d.title} onSaved={() => markClean(d.id)} onSave={doSave} onSaveAs={doSaveAs} sourcePath={docSourcePath.current[d.id]} />
@@ -1783,9 +1759,15 @@ export default function Workspace() {
               // A TOOL result window — dispatched to its tool's renderer via the registry, wrapped
               // so the window grows to fit its content on open (FitToContent).
               <FitToContent onFit={(dw, dh) => fitToolWindow(d.id, dw, dh)}>
-                {toolByResultKind(d.kind)?.renderResult(toolPayloads.current[d.id], toolResultApi) ?? (
-                  <div style={{ padding: 16, color: '#e8ecf2' }}>Unknown tool window.</div>
-                )}
+                {(() => {
+                  const tool = toolByResultKind(d.kind)
+                  // TourScope: a module that has a tour shows it by itself at its first opening (src/tour/); the wrapper has no box of its own
+                  return tool ? (
+                    <TourScope toolId={tool.id}>{tool.renderResult(toolPayloads.current[d.id], toolResultApi)}</TourScope>
+                  ) : (
+                    <div style={{ padding: 16, color: '#e8ecf2' }}>Unknown tool window.</div>
+                  )
+                })()}
               </FitToContent>
             )}
             </ErrorBoundary>

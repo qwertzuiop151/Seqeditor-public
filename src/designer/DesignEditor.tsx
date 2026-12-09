@@ -535,6 +535,7 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
           disabled={design.boxes.length === 0}
           title={sendBlocker ?? SEND_TOOLTIP}
           className={`bp3-button bp3-small bp3-icon-send-to${allFilled ? ' bp3-intent-primary' : ''}`}
+          data-tour="designer-send"
           style={{ whiteSpace: 'nowrap' }}
         >
           Send to Custom cloning
@@ -551,6 +552,7 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
             disabled={exportReason !== null}
             title={exportReason ?? EXPORT_TOOLTIP}
             className={`bp3-button bp3-small bp3-icon-export${exportReason === null && !fresh && !allFilled ? ' bp3-intent-primary' : ''}`}
+            data-tour="designer-export"
             style={{ whiteSpace: 'nowrap' }}
           >
             Export GenBank
@@ -577,7 +579,7 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
           if (!pressIsOnScrollbar(e, e.currentTarget)) setSelectedId(null)
         }}
       >
-        <div style={wrap ? { ...trackRowStyle, ...trackRowWrappedStyle } : trackRowStyle} onMouseDown={(e) => e.stopPropagation()}>
+        <div data-tour="designer-blocks" data-tour-fit="children" style={wrap ? { ...trackRowStyle, ...trackRowWrappedStyle } : trackRowStyle} onMouseDown={(e) => e.stopPropagation()}>
           {design.boxes.length > 0 && <InsertHandle onClick={() => doInsert(0)} title="Insert block at the start" active={dropActive(0)} />}
           {design.boxes.map((box, i) => (
             <div key={box.id} style={{ display: 'flex', alignItems: 'center' }}>
@@ -614,6 +616,7 @@ export default function DesignEditor({ initialDesign, onChange, onExportGenbank,
           <button
             type="button"
             className={`bp3-button bp3-icon-add${fresh ? ' bp3-intent-primary' : ''}`}
+            data-tour="designer-add"
             onClick={() => doInsert(design.boxes.length)}
             style={{ marginLeft: design.boxes.length > 0 ? 6 : 0, flex: '0 0 auto' }}
           >

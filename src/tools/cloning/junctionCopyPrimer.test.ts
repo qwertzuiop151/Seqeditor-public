@@ -1,6 +1,6 @@
-// Ctrl+C on a primer of a junction line copies the WHOLE oligo. A line draws only the 5' part of each oligo (the tail and the first bases of the
-// annealing part), so the editor's own copy of the clicked stretch would hand over a truncated oligo, 25 of 37 nt measured in the packaged build, and
-// whoever pastes it into an order or the oligo list would order a primer that is too short. A selection that is exactly a primer's drawing is found
+// Ctrl+C on a primer of a junction line copies the oligo as it is ordered. A line draws each oligo over its whole length since 09.12.2026 (issue #237; before, only its 5' part, the tail and the first bases of the
+// annealing part, so that the editor's own copy of the clicked stretch handed over 25 of 37 nt, measured in the packaged build), but it draws a reverse oligo as its reverse complement, on the top strand, so the
+// editor's own copy of a clicked reverse primer is still not the oligo to paste into an order or the oligo list. A selection that is exactly a primer's drawing is found
 // by `primerAtRange`, which hands back the oligo the bar was drawn from; anything else is left to the editor. What the junction lines hand over for a bar is run on the mounted lines in
 // aPrimerBarOfAJunctionLineIsCopiedAndRenamedAsTheOligoItWasDrawnFromWhateverOtherOligosCarryItsName.test.tsx and what the view does with a copy event on the mounted view; the clipboard itself is measured in the packaged build.
 import { describe, expect, it } from 'vitest'
@@ -30,12 +30,12 @@ describe('which oligo a selection on a junction line is', () => {
         strands.add(f.strand)
         const oligo = primerAtRange(r.line, { start: f.start, end: f.end })
         expect(oligo?.name).toBe(f.name)
-        // it is the oligo of the bar: its direction is the strand of the bar, and the bases drawn are its 5' part (a reverse oligo is drawn as its reverse complement)
+        // it is the oligo of the bar: its direction is the strand of the bar, and the bases drawn are the oligo whole (a reverse oligo is drawn as its reverse complement)
         expect(oligo!.direction).toBe(f.strand === 1 ? 'forward' : 'reverse')
         const drawn = r.line.sequence.slice(f.start, f.end + 1)
-        expect(oligo!.sequence.toUpperCase().startsWith(f.strand === 1 ? drawn : revComp(drawn))).toBe(true)
-        // the oligo of the plan is longer than what is drawn: that is the point of copying it whole
-        expect(oligo!.sequence.length).toBeGreaterThan(f.end - f.start + 1)
+        expect(oligo!.sequence.toUpperCase()).toBe(f.strand === 1 ? drawn : revComp(drawn))
+        // the bar is as long as the oligo; what is copied is the oligo as ordered, 5' to 3', which for a reverse oligo is not what the top strand under its bar reads
+        expect(oligo!.sequence.length).toBe(f.end - f.start + 1)
         expect(primerAtRange(r.line, { start: f.start + 1, end: f.end })).toBeNull()
         checked++
       }

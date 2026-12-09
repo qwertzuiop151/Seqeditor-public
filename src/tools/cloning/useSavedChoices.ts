@@ -73,7 +73,7 @@ export function useSavedChoices(
  */
 export function useRestoredPlan(
   saved: CloningDocument | undefined,
-  now: { parts: readonly AssemblyPart[]; method: Chemistry; steps: CloningSteps; enzymeChoice: EnzymeChoiceValue; pins: Record<string, string>; enzymePins: Record<string, string>; rules: RuleOverrides },
+  now: { parts: readonly AssemblyPart[]; method: Chemistry; steps: CloningSteps; enzymeChoice: EnzymeChoiceValue; pins: Record<string, string>; enzymePins: Record<string, string>; overlapPins?: Record<string, string>; rules: RuleOverrides },
 ): RestoredPlan<AssemblyPart[]> | undefined {
   const plan = useMemo(() => (saved ? restoredPlanOf(saved) : null), [saved])
   // The settings of the limits and rules on THIS PC are like its oligo tables: the plan of a file stands under the settings it was made with, whatever this PC has set when the file is opened. Only a change of
@@ -81,7 +81,7 @@ export function useRestoredPlan(
   const rulesNow = overridesKey(now.rules)
   const openedWith = useRef(rulesNow)
   const rulesAsked = useMemo(() => (saved && rulesNow === openedWith.current ? overridesOfOptions(saved.plan?.options) : now.rules), [saved, rulesNow, now.rules])
-  const asked = useMemo(() => askedKey(now.parts, now.method, now.steps, now.enzymeChoice, now.pins, now.enzymePins, rulesAsked), [now.parts, now.method, now.steps, now.enzymeChoice, now.pins, now.enzymePins, rulesAsked])
+  const asked = useMemo(() => askedKey(now.parts, now.method, now.steps, now.enzymeChoice, now.pins, now.enzymePins, rulesAsked, now.overlapPins), [now.parts, now.method, now.steps, now.enzymeChoice, now.pins, now.enzymePins, rulesAsked, now.overlapPins])
   const savedAsked = useMemo(() => (saved ? savedAskedKey(saved) : ''), [saved])
   return plan ? { planned: plan, answers: asked === savedAsked } : undefined
 }

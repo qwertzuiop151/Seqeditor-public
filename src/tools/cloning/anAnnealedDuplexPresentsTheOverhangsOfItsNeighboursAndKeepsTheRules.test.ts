@@ -332,15 +332,20 @@ describe('a duplex whose clamp cannot be kept by any pair of windows', () => {
   })
 })
 
-describe('a duplex needs no primer, so a failure never names it', () => {
-  it('names the part that no primer can be designed for and not the duplex whose ends could not be primed either', () => {
+describe('a duplex needs no primer, so nothing of the plan names it', () => {
+  // The repeat Z (a tandem repeat of 152 bp, no 3' end of it is unique) used to be refused, and the failure named it and never the duplex. Since 08.12.2026 (issues #243 and #240) its ends take primers
+  // whose labels say how many sites their 3' ends match, so the plan exists; the duplex still has no primer, no label and no problem of its own.
+  it('plans the repeat with labelled primers, and the duplex whose ends could not be primed either has none and no problem named after it', () => {
     const duplex: CloningPart = { id: 'X', name: 'X', sequence: 'CAGT'.repeat(25), madeBy: 'annealed' }
     const repeat: CloningPart = { id: 'Z', name: 'Z', sequence: 'TTGA'.repeat(38) }
-    const p = planOf([part('A', 600, 1), duplex, part('B', 600, 3), repeat, part('C', 600, 4)])
-    expect(isFailure(p as never)).toBe(true)
-    const reason = (p as { reason: string }).reason
-    expect(reason).toContain('Z (152 bp)')
-    expect(reason).not.toContain('X (')
+    const p = must(planOf([part('A', 600, 1), duplex, part('B', 600, 3), repeat, part('C', 600, 4)]))
+    const ofRepeat = p.primers.filter((q) => q.template === 'Z')
+    expect(ofRepeat).toHaveLength(2)
+    expect(ofRepeat.every((q) => /its 3′ end matches (at least )?\d+ sites of the template/.test(q.warning ?? ''))).toBe(true)
+    const ofDuplex = p.primers.filter((q) => q.madeFor === 'annealed')
+    expect(ofDuplex).toHaveLength(2)
+    expect(ofDuplex.every((q) => !(q.warning ?? '').includes('sites of the template'))).toBe(true)
+    expect(p.verification.problems.some((s) => s.startsWith('X:'))).toBe(false)
   })
 })
 

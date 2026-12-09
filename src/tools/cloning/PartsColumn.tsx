@@ -9,7 +9,8 @@ import { formatNumber } from '../../util/formatNumber'
 import { CHROME_MUTED, CHROME_TEXT } from '../../ui/chromeColors'
 import { toolMuted, toolStickyBar } from '../toolWindowStyles'
 import { AnnotateSwitch, ANNOTATE_PART_TOOLTIP_CUSTOM_CLONING } from '../../ui/AnnotateSwitch'
-import { clearAssemblyParts, moveAssemblyPart, moveAssemblyPartTo, removeAssemblyPart, renameAssemblyPart, reverseAssemblyPart, setAssemblyPartMadeBy, setAssemblyPartUnmarked, type AssemblyPart } from './assemblyParts'
+import type { AssemblyPart } from './assemblyParts'
+import { useAssemblyList } from './useAssemblyList'
 import { carriedHosts, junctionsByPart } from './cloningViewModel'
 import type { CloningPlan, CloningRules, Junction } from './cloningTypes'
 import { opensAMap } from '../../ui/opensAMap'
@@ -17,6 +18,10 @@ import MadeByChoice from './MadeByChoice'
 import { partsRingOf } from './partsRingModel'
 import PartsRing, { RING_LABEL_ROOM, partKey, seamKey } from './PartsRing'
 import { revealJunction, setShownJunction } from './shownJunction'
+import OverlapSideSwitch from './OverlapSideSwitch'
+import PartLabelButton from './PartLabelButton'
+import { labelledPartsOf, labelledWhere, partLabel, type LabelledPart } from './partLabels'
+import { usePickRequest } from './pickRequest'
 import type { Chemistry } from './planCloning'
 import { NoPartsYet } from './PartsEmptyState'
 
@@ -46,12 +51,19 @@ export interface PartsColumnProps {
   rules?: CloningRules
   /** "Open in source construct" of a part that was taken from a construct: the window of the source, with the part selected. Left out: the card has no such button. */
   onOpenSource?: (part: AssemblyPart) => void
+  /** Gibson: the amplicon the user chose to carry the overlap of a junction ('left' or 'right'), by the id of the part the junction follows, and how to choose or release one. */
+  overlapPins?: Record<string, string>
+  onOverlapSide?: (partId: string, side: 'left' | 'right' | null) => void
+  /** Whether the side of an overlap can be chosen at all (a Gibson plan only). */
+  overlapChoosable?: boolean
 }
 
-export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosable, chemistry = 'typeIIS', onePot, rules, onOpenSource }: PartsColumnProps) {
+export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosable, chemistry = 'typeIIS', onePot, rules, onOpenSource, overlapPins, onOverlapSide, overlapChoosable }: PartsColumnProps) {
   const confirm = useConfirm()
+  const list = useAssemblyList()
   const junctions = junctionsByPart(plan)
   const carried = carriedHosts(plan)
+  const labelled = labelledPartsOf(parts, new Set(carried.keys()))
   const [pickedKey, setPickedKey] = useState<string | null>(null)
   const [hoverKey, setHoverKey] = useState<string | null>(null)
   const [previewKey, setPreviewKey] = useState<string | null>(null)
@@ -75,11 +87,11 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
 
   const removePart = async (p: AssemblyPart) => {
     const ok = await confirm({ title: 'Remove part', message: `Remove ${p.name} from the parts?`, confirmLabel: 'Remove', danger: true })
-    if (ok) removeAssemblyPart(p.id)
+    if (ok) list.remove(p.id)
   }
   const clearAll = async () => {
     const ok = await confirm({ title: 'Clear parts', message: `Remove all ${parts.length} parts?`, confirmLabel: 'Clear', danger: true })
-    if (ok) clearAssemblyParts()
+    if (ok) list.clear()
   }
 
   const model = partsRingOf(
@@ -88,6 +100,7 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
     new Set(carried.keys()),
     (i) => pins[parts[i].id],
     (i) => onePot?.pins[parts[i].id],
+    (i) => overlapPins?.[parts[i].id],
   )
   // what a key stands for now: a part of the list, or a seam that still has a junction or a choice; the first part where the picked one is gone
   const exists = (key: string | null): key is string => !!key && (model.arcs.some((a) => partKey(a.id) === key) || model.seams.some((s) => s.kind !== 'none' && seamKey(s.afterId) === key))
@@ -99,6 +112,15 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
     setShownJunction(shownSeam >= 0 ? shownSeam : null)
   }, [shownSeam])
   useEffect(() => () => setShownJunction(null), [])
+  // a click on the label of a part anywhere in the window (PCR 2 in the title of a junction row, in the section Steps) picks that part here: its card, the detail window, holds the full name. A request from before this
+  // window opened is not answered, and one for a part of another window is left to that window.
+  const request = usePickRequest()
+  const seenRequest = useRef(request?.seq ?? 0)
+  useEffect(() => {
+    if (!request || request.seq === seenRequest.current) return
+    seenRequest.current = request.seq
+    if (parts.some((p) => p.id === request.partId)) setPickedKey(partKey(request.partId))
+  }, [request, parts])
   // a pick (not a mere pointing) of a seam also brings the row of its junction into view in the plan
   const pick = (key: string) => {
     setPickedKey(key)
@@ -109,7 +131,7 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
   }
 
   return (
-    <div data-parts-column="" style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0, overflow: 'auto' }}>
+    <div data-parts-column="" data-tour="custom-parts" style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0, overflow: 'auto' }}>
       {/* the heading with the total and "Clear" stays in view while the column scrolls under it (30.11.2026) */}
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, ...toolStickyBar() }}>
         <span style={{ fontWeight: 600 }}>Parts</span>
@@ -133,8 +155,8 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
             hoverKey={hoverKey}
             onHover={setHoverKey}
             onSelect={pick}
-            onMoveTo={moveAssemblyPartTo}
-            onMoveBy={moveAssemblyPart}
+            onMoveTo={(id, to) => list.moveTo(id, to)}
+            onMoveBy={(id, delta) => list.move(id, delta)}
             onDelete={(id) => {
               const p = parts.find((x) => x.id === id)
               if (p) void removePart(p)
@@ -166,10 +188,15 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
                     junction={junctions.get(i)}
                     left={parts[i].name}
                     right={parts[(i + 1) % parts.length].name}
+                    leftLabel={partLabel(i, { madeBy: parts[i].madeBy, carried: carried.has(parts[i].id) })}
+                    rightLabel={partLabel((i + 1) % parts.length, { madeBy: parts[(i + 1) % parts.length].madeBy, carried: carried.has(parts[(i + 1) % parts.length].id) })}
+                    onPickPart={(side) => pick(partKey(parts[side === 'left' ? i : (i + 1) % parts.length].id))}
+                    names={labelled}
                     pin={pins[parts[i].id]}
                     choosable={overhangsChoosable}
                     onPin={(seq) => onPin(parts[i].id, seq)}
                     onePot={onePot ? { enzymes: onePot.enzymes, pin: onePot.pins[parts[i].id], onPin: (name) => onePot.onPin(parts[i].id, name) } : undefined}
+                    overlap={overlapChoosable && onOverlapSide ? { chosen: overlapPins?.[parts[i].id] === 'left' || overlapPins?.[parts[i].id] === 'right' ? (overlapPins[parts[i].id] as 'left' | 'right') : undefined, onChoose: (side) => onOverlapSide(parts[i].id, side) } : undefined}
                   />
                 )
               })()}
@@ -197,10 +224,11 @@ const cardStyle = (selected: boolean): CSSProperties => ({
 
 /** The card of a part: what the row of the list carried. `selected` is false while the card only shows the part under the pointer. */
 export function PartCard({ part, index, count, host, chemistry, rules, selected = true, onRemove, onOpenSource }: { part: AssemblyPart; index: number; count: number; host: string[] | undefined; chemistry: Chemistry; rules?: CloningRules; selected?: boolean; onRemove: () => void; onOpenSource?: () => void }) {
+  const list = useAssemblyList()
   return (
     <div role="group" aria-label={`Part ${index + 1}: ${part.name}`} style={cardStyle(selected)}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ ...toolMuted, minWidth: 14, textAlign: 'right' }}>{index + 1}</span>
+        <span style={{ ...toolMuted, minWidth: 14, textAlign: 'right', whiteSpace: 'nowrap' }}>{partLabel(index, { madeBy: part.madeBy, carried: !!host })}</span>
         <input
           key={part.name}
           className="bp3-input bp3-small field-bare"
@@ -210,7 +238,7 @@ export function PartCard({ part, index, count, host, chemistry, rules, selected 
           defaultValue={part.name}
           onBlur={(e) => {
             const v = e.target.value.trim()
-            if (v && v !== part.name) renameAssemblyPart(part.id, v)
+            if (v && v !== part.name) list.rename(part.id, v)
             else e.target.value = part.name
           }}
           onKeyDown={(e) => {
@@ -237,21 +265,21 @@ export function PartCard({ part, index, count, host, chemistry, rules, selected 
           aria-label={`Reverse complement ${part.name}`}
           title={part.reversed ? 'Reverse strand of the source (click to turn back)' : 'Forward strand of the source (click to reverse complement)'}
           style={{ fontWeight: 700, color: part.reversed ? CHOSEN : undefined }}
-          onClick={() => reverseAssemblyPart(part.id)}
+          onClick={() => list.reverse(part.id)}
         >
           {part.reversed ? '←' : '→'}
         </button>
         {/* the same switch as the block of a design and the part of Golden Gate: whether the finished construct gets a feature named after this part (issue #219); a part that came from a block that was switched off shows it off */}
         <label title={ANNOTATE_PART_TOOLTIP_CUSTOM_CLONING} style={{ ...toolMuted, fontSize: 12 }}>
-          <AnnotateSwitch thing="part" checked={!part.unmarked} onChange={(on) => setAssemblyPartUnmarked(part.id, !on)} />
+          <AnnotateSwitch thing="part" checked={!part.unmarked} onChange={(on) => list.setUnmarked(part.id, !on)} />
         </label>
       </div>
-      <MadeByChoice partName={part.name} length={part.sequence.length} chemistry={chemistry} current={part.madeBy} onChoose={(way) => setAssemblyPartMadeBy(part.id, way)} rules={rules} style={{ padding: '2px 0' }} />
+      <MadeByChoice partName={part.name} length={part.sequence.length} chemistry={chemistry} current={part.madeBy} onChoose={(way) => list.setMadeBy(part.id, way)} rules={rules} style={{ padding: '2px 0' }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 'auto' }}>
-        <button type="button" className="bp3-button bp3-small" aria-label={`Move ${part.name} earlier`} disabled={index === 0} onClick={() => moveAssemblyPart(part.id, -1)}>
+        <button type="button" className="bp3-button bp3-small" aria-label={`Move ${part.name} earlier`} disabled={index === 0} onClick={() => list.move(part.id, -1)}>
           ◀ Earlier
         </button>
-        <button type="button" className="bp3-button bp3-small" aria-label={`Move ${part.name} later`} disabled={index === count - 1} onClick={() => moveAssemblyPart(part.id, 1)}>
+        <button type="button" className="bp3-button bp3-small" aria-label={`Move ${part.name} later`} disabled={index === count - 1} onClick={() => list.move(part.id, 1)}>
           Later ▶
         </button>
         <span style={{ flex: 1 }} />
@@ -263,15 +291,20 @@ export function PartCard({ part, index, count, host, chemistry, rules, selected 
   )
 }
 
-/** The card of the junction after a part: the parts it joins and the controls of the junction. */
-export function JunctionCard({ junction, left, right, pin, choosable, onPin, onePot }: { junction: Junction | undefined; left: string; right: string; pin: string | undefined; choosable: boolean; onPin: (overhang: string | null) => void; onePot?: { enzymes: string[]; pin: string | undefined; onPin: (enzyme: string | null) => void } }) {
+/**
+ * The card of the junction after a part: the two parts it joins, told by their labels (PCR 1 | PCR 2; a click picks that part, its card holds the full name) and the controls of the junction. The group keeps the
+ * names in its accessible name.
+ */
+export function JunctionCard({ junction, left, right, leftLabel = left, rightLabel = right, onPickPart = () => undefined, names = [], pin, choosable, onPin, onePot, overlap }: { junction: Junction | undefined; left: string; right: string; leftLabel?: string; rightLabel?: string; onPickPart?: (side: 'left' | 'right') => void; names?: readonly LabelledPart[]; pin: string | undefined; choosable: boolean; onPin: (overhang: string | null) => void; onePot?: { enzymes: string[]; pin: string | undefined; onPin: (enzyme: string | null) => void }; overlap?: { chosen: 'left' | 'right' | undefined; onChoose: (side: 'left' | 'right' | null) => void } }) {
   return (
     <div role="group" aria-label={`Junction: ${left} | ${right}`} style={cardStyle(true)}>
-      <strong style={{ overflowWrap: 'anywhere' }}>
-        {left} | {right}
+      <strong style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <PartLabelButton label={leftLabel} name={left} onPick={() => onPickPart('left')} />
+        <span style={{ opacity: 0.6 }}>|</span>
+        <PartLabelButton label={rightLabel} name={right} onPick={() => onPickPart('right')} />
       </strong>
-      {junction?.where && <div style={{ ...toolMuted, fontSize: 12 }}>{junction.where}</div>}
-      <JunctionControls junction={junction} pin={pin} choosable={choosable} onPin={onPin} onePot={onePot} />
+      {junction?.where && <div style={{ ...toolMuted, fontSize: 12 }}>{labelledWhere(junction, names)}</div>}
+      <JunctionControls junction={junction} pin={pin} choosable={choosable} onPin={onPin} onePot={onePot} overlap={overlap ? { ...overlap, leftLabel, rightLabel } : undefined} />
     </div>
   )
 }
@@ -280,7 +313,7 @@ export function JunctionCard({ junction, left, right, pin, choosable, onPin, one
  * The controls of a junction: the overhang the plan chose, which can be replaced by any other overhang a window at this junction can read (a list of what is possible, never free text), or the overlap the plan made.
  * A chosen overhang is marked and can be released; in one pot the enzyme is the same kind of choice.
  */
-export function JunctionControls({ junction, pin, choosable, onPin, onePot }: { junction: Junction | undefined; pin: string | undefined; choosable: boolean; onPin: (overhang: string | null) => void; onePot?: { enzymes: string[]; pin: string | undefined; onPin: (enzyme: string | null) => void } }) {
+export function JunctionControls({ junction, pin, choosable, onPin, onePot, overlap }: { junction: Junction | undefined; pin: string | undefined; choosable: boolean; onPin: (overhang: string | null) => void; onePot?: { enzymes: string[]; pin: string | undefined; onPin: (enzyme: string | null) => void }; overlap?: { chosen: 'left' | 'right' | undefined; onChoose: (side: 'left' | 'right' | null) => void; leftLabel: string; rightLabel: string } }) {
   const shown = pin ?? junction?.sequence ?? ''
   const options = junction?.kind === 'overhang' ? (junction.alternatives ?? []) : []
   return (
@@ -314,6 +347,8 @@ export function JunctionControls({ junction, pin, choosable, onPin, onePot }: { 
       ) : (
         junction && <span>{junction.kind === 'overhang' ? enzymeNameWithKitNumber(junction.enzyme ?? '') : `overlap, ${junction.gc} G/C`}</span>
       )}
+      {overlap && junction?.kind === 'overlap' && <OverlapSideSwitch junction={junction} leftLabel={overlap.leftLabel} rightLabel={overlap.rightLabel} chosen={overlap.chosen} onChoose={overlap.onChoose} />}
+      {overlap && !junction && overlap.chosen && <OverlapSideSwitch junction={{ overlapOn: overlap.chosen, canBeOn: [overlap.chosen] }} leftLabel={overlap.leftLabel} rightLabel={overlap.rightLabel} chosen={overlap.chosen} onChoose={overlap.onChoose} />}
       {onePot?.pin && (
         <button type="button" className={iconButton} aria-label="Release the chosen enzyme" title="Let the plan choose this enzyme again" onClick={() => onePot.onPin(null)}>
           ×

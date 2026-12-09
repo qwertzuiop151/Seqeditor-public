@@ -8,7 +8,7 @@
 import { SUPPORTED_EXTS } from './fileTypes'
 import { createIdbStore } from '../util/idbStore'
 import { errorTextOf } from './fileErrorText'
-import { watchDialog } from './dialogWatch'
+import { isDialogOnItsWay, watchDialog } from './dialogWatch'
 import { quickOpenFolderListKey } from './quickOpenFileCache'
 
 // Extensions Quick-open will surface. Derived from the app's supported-formats source (B8)
@@ -243,6 +243,8 @@ const idbSet = (key: string, value: unknown) => store.set(key, value)
 export async function pickPlasmidFolder(storeKey: string = FOLDERS_KEY): Promise<QuickOpenFolder | null> {
   const nb = nativeBridge()
   if (nb) {
+    // Already on its way (a slow Windows dialog): a second click asks for nothing (issue #221).
+    if (isDialogOnItsWay('folder')) return null
     // Watched like every file dialog (issue #218: the folder dialog appeared late on institute PCs,
     // and this one was the only dialog that left no record of it).
     const watch = watchDialog('folder', 'native')

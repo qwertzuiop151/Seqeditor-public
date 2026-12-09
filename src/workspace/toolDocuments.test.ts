@@ -148,15 +148,22 @@ describe('the change lines of the question on close name what changed', () => {
     expect(describeChanges(base, { ...base, parts: [base.parts[0]] })).toEqual(['Parts removed: CDS'])
     expect(describeChanges(base, { ...base, parts: [base.parts[0], part('p2', 'CDS', 'other')] })).toEqual(['Parts edited: CDS'])
     expect(describeChanges(base, { ...base, parts: [...base.parts].reverse() })).toEqual(['Parts reordered'])
-    expect(describeChanges(base, { ...base, method: 'gibson', steps: 'single', enzymes: '["BsaI"]', overhangs: '[1]', junctionEnzymes: '[2]', list: listOf('x'), oligoNames: '1' })).toEqual([
+    expect(describeChanges(base, { ...base, method: 'gibson', steps: 'single', enzymes: '["BsaI"]', overhangs: '[1]', junctionEnzymes: '[2]', overlapSides: '[3]', list: listOf('x'), oligoNames: '1' })).toEqual([
       'Method changed',
       'Steps changed',
       'Enzymes changed',
       'Overhang choices changed',
       'Enzyme choices changed',
+      'Overlap side choices changed',
       'Product name changed',
       'Oligo names changed',
     ])
+  })
+
+  it('Custom cloning: the side of a Gibson overlap is a choice of its own, and a snapshot without it reads as no choice', () => {
+    expect(describeChanges(base, { ...base, overlapSides: '[["p1|p2","right"]]' })).toEqual(['Overlap side choices changed'])
+    expect(describeChanges({ ...base, overlapSides: '[["p1|p2","right"]]' }, base)).toEqual(['Overlap side choices changed'])
+    expect(describeChanges(base, { ...base, overlapSides: '[]' })).toEqual([])
   })
 
   it('Golden Gate: plasmids added, removed, edited and reordered, the system and the product name', () => {
@@ -190,16 +197,15 @@ describe('the Workspace saves, opens and guards the kinds through these function
     expect(src).toContain("const isSliceless = (kind: string) => kind === 'design' || isToolDocumentKind(kind)")
   })
 
-  it('opens a saved window of these kinds from a file, a drop and Quick-open, one window per file, and asks before it replaces parts or a window with unsaved changes', () => {
+  it('opens a saved window of these kinds from a file, a drop and Quick-open, one window per FILE, as a window of its own that replaces nothing and asks nothing (issue #242)', () => {
     expect(src).toContain('const savedWindow = toolDocumentFileOfName(file.name)')
     expect(src).toContain('const openSavedWindowFile = async (file: File, key: string, kind: string)')
-    expect(src).toMatch(/title: 'Replace parts'[\s\S]{0,1400}confirmLabel: 'Replace'[\s\S]{0,40}danger: true/)
-    // the list-level values of the file go back with the parts (the name of the list and the setting "Annotate parts"), and a list that has them already is not asked about
-    expect(src).toContain('restoreAssemblyParts(doc.parts, doc.list)')
-    expect(src).toContain('getAssemblyName() === doc.list.name')
-    expect(src).toContain('getAnnotateParts() === doc.list.annotateParts')
-    // a window that holds no part but has unsaved changes says only that (not "holds 0 parts")
-    expect(src).toContain('Custom cloning has unsaved changes. Replace it with the')
-    expect(src).toMatch(/title: 'Replace window'[\s\S]{0,400}confirmLabel: 'Replace'[\s\S]{0,40}danger: true/)
+    // the list-level values of the file (the name of the list and the setting "Annotate parts") travel with the parts into the list of the NEW window (cloningDocument.listSeedOfPayload), not into a shared list
+    const opener = src.slice(src.indexOf('const openSavedWindowFile = async'), src.indexOf('const openDesignFile = async'))
+    expect(opener).toContain("const doc = kind === 'custom-cloning' ? parseCloningDocument(text) : parseGoldenGateDocument(text)")
+    expect(opener).toContain('openToolWindow(kind, { document: doc }, base)')
+    // it replaced the list or a window after a question (title 'Replace parts' / 'Replace window'); several windows can be open at once, so nothing is replaced and nothing is asked
+    expect(opener).not.toMatch(/Replace parts|Replace window|forceClose|restoreAssemblyParts|confirm\(/)
+    expect(src).toMatch(/const open = Object\.keys\(docOpenKey\.current\)\.find\(\(id\) => docOpenKey\.current\[id\] === key\)\s*if \(open\) \{\s*focus\(open\)[\s\S]{0,160}else void openSavedWindowFile\(file, key, savedWindow\.kind\)/)
   })
 })

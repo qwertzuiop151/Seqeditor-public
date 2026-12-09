@@ -27,6 +27,8 @@ export interface DataLinkButtonProps {
   style?: CSSProperties
   /** For a control that must not take the focus from a field on press (a Quick-open dropdown): act on mousedown instead of click. */
   onMouseDownInstead?: boolean
+  /** The `data-tour` value of a button a tour step points at (src/tour/tourDefs.ts). */
+  dataTour?: string
 }
 
 /** The label of a data-link button: always "Add <what>…". */
@@ -38,11 +40,12 @@ export function dataLinkClassName(next = false, size: DataLinkButtonProps['size'
   return `bp3-button bp3-icon-folder-new${sz}${next ? ' bp3-intent-primary' : linked ? ' app-data-link--linked' : ' app-data-link'}`
 }
 
-export default function DataLinkButton({ what, onClick, next = false, linked = false, disabled, title, size = 'normal', style, onMouseDownInstead }: DataLinkButtonProps) {
+export default function DataLinkButton({ what, onClick, next = false, linked = false, disabled, title, size = 'normal', style, onMouseDownInstead, dataTour }: DataLinkButtonProps) {
   return (
     <button
       type="button"
       className={dataLinkClassName(next, size, linked)}
+      data-tour={dataTour}
       disabled={disabled}
       title={title}
       style={style}

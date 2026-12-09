@@ -48,6 +48,7 @@ export default function CloningSettings() {
       <button
         type="button"
         className="bp3-button bp3-small bp3-icon-cog"
+        data-tour="custom-settings"
         aria-haspopup="dialog"
         aria-expanded={open}
         title="Limits and rules of the planner: primers, overlaps, overhangs and short parts"

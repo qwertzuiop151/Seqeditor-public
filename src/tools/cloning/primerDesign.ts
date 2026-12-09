@@ -10,7 +10,9 @@
 // `relaxedOffTargetRun`) and says so (`relaxedTo`): the primer is labelled, not refused. The G/C rules are of the same kind (they
 // choose between candidates, they do not condemn a primer, and a primer that fails them is not thereby predicted to fail at the
 // bench): with `allowRuleMisses` a part for which no length passes them takes the candidate that misses them least and says which
-// rule it misses (`notes`).
+// rule it misses (`notes`). So is the uniqueness itself: with `allowSharedEnds` (the last attempt of planCloning), where the part lies in a
+// repeat of its template (a part of a mitogenome) and no length has a unique 3' end at all, the best candidate by the G/C rules is taken and
+// says how many sites its 3' end matches (`notes`; issues #243 and #240, a project rule). A unique 3' end is always taken where one exists.
 import { primerTm } from '../../seqview/primerTm'
 import { revComp } from '../../util/dna'
 import { siteCount } from './pcrSim'
@@ -88,6 +90,20 @@ export interface AnnealingChoice {
 
 type AnnealingResult = { ok: true; choice: AnnealingChoice } | { ok: false; reason: string }
 
+/** The most sites counted for the label of a 3' end that is not unique: a repeat family holds hundreds of copies, and counting them all took seconds per primer (pcrSim.siteCount). */
+export const SHARED_SITES_COUNTED = 50
+
+/** The G/C rules an annealing part misses, in words (empty where it meets them). */
+function ruleMissNotes(gc: number, clamp: number, rules: CloningRules): string[] {
+  const notes: string[] = []
+  if (gc < rules.minAnnealGc) notes.push(`the annealing part carries ${gc} G/C (minimum ${rules.minAnnealGc})`)
+  if (clamp < rules.clampGc) notes.push(`the last five nt carry ${clamp} G/C (minimum ${rules.clampGc})`)
+  return notes
+}
+
+/** The label of a primer whose 3' end is not unique: how many sites of the template (both strands, the intended one included) the last `k` nt match. */
+const sharedEndNote = (sites: number, k: number): string => `its 3′ end matches ${sites >= SHARED_SITES_COUNTED ? 'at least ' : ''}${sites} sites of the template (last ${k} nt, both strands)`
+
 /**
  * `read(n)` returns the candidate annealing part of length n as the primer carries it (5' to 3'), or null when the template
  * has no more bases in that direction. `tailLen` is the length of everything in front of it.
@@ -110,6 +126,8 @@ export function chooseAnnealing(
   let relaxedChoice: AnnealingChoice | null = null
   // lengths that miss a G/C rule, kept for the pass that accepts a miss
   const misses: { ann: string; gc: number; clamp: number; deficit: number }[] = []
+  // lengths that pass the G/C rules and whose 3' end is not unique, kept for the last resort of the pass that accepts a miss
+  const shared: { ann: string; gc: number; clamp: number; deficit: number }[] = []
   for (let n = rules.minAnnealLen; tailLen + n <= rules.maxPrimerLen; n++) {
     const ann = read(n)
     if (ann === null) break
@@ -124,6 +142,7 @@ export function chooseAnnealing(
     }
     if (siteCount(template.seq, template.circular, ann, rules.maxOffTargetRun + 1, 2) !== 1) {
       reasons.unique = true
+      if (rules.allowSharedEnds) shared.push({ ann, gc, clamp, deficit: 0 })
       if (relaxed && !relaxedChoice && siteCount(template.seq, template.circular, ann, relaxed + 1, 2) === 1) {
         relaxedChoice = { annealing: ann, annealingGc: gc, clampGc: clamp, tm: primerTm(ann), relaxedTo: relaxed }
       }
@@ -141,10 +160,19 @@ export function chooseAnnealing(
         reasons.unique = true
         continue
       }
-      const notes: string[] = []
-      if (m.gc < rules.minAnnealGc) notes.push(`the annealing part carries ${m.gc} G/C (minimum ${rules.minAnnealGc})`)
-      if (m.clamp < rules.clampGc) notes.push(`the last five nt carry ${m.clamp} G/C (minimum ${rules.clampGc})`)
-      return { ok: true, choice: { annealing: m.ann, annealingGc: m.gc, clampGc: m.clamp, tm: primerTm(m.ann), notes } }
+      return { ok: true, choice: { annealing: m.ann, annealingGc: m.gc, clampGc: m.clamp, tm: primerTm(m.ann), notes: ruleMissNotes(m.gc, m.clamp, rules) } }
+    }
+  }
+  if (rules.allowSharedEnds) {
+    // No candidate has a unique 3' end: the part lies in a repeat of its template, and every primer at its ends binds at every copy (a part of a mitogenome, issues #243 and #240). The uniqueness is a rule of
+    // the lab like the G/C rules, so in the last attempt of the planner it is a label too: the candidate that misses the G/C rules least is taken (a candidate that meets them first, the shortest
+    // on a tie; one that misses them only where `allowRuleMisses` is on), and the primer says how many sites its 3' end matches. A candidate with an ambiguity code has no site at all and is no candidate
+    // (the reason of the refusal then stays "not unique", and the caller names the base).
+    const k = rules.maxOffTargetRun + 1
+    for (const c of [...shared, ...misses]) {
+      const sites = siteCount(template.seq, template.circular, c.ann, k, SHARED_SITES_COUNTED)
+      if (sites < 2) continue
+      return { ok: true, choice: { annealing: c.ann, annealingGc: c.gc, clampGc: c.clamp, tm: primerTm(c.ann), notes: [...ruleMissNotes(c.gc, c.clamp, rules), sharedEndNote(sites, k)] } }
     }
   }
   if (sawAny) {

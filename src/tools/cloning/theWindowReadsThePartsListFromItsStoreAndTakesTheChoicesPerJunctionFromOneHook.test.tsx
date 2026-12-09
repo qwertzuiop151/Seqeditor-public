@@ -147,9 +147,11 @@ describe('the window itself', () => {
   const window_ = readFileSync(new URL('./CloningView.tsx', import.meta.url), 'utf8')
 
   it('holds no copy of the parts list: it reads it through the subscription to its store', () => {
-    expect(window_).toMatch(/useSyncExternalStore\(subscribeAssemblyParts, getAssemblyParts\)/)
+    // the list is the window's own (assemblyList.ts, issue #242); the one effect of the window says that it shows that list, it copies nothing
+    expect(window_).toMatch(/useSyncExternalStore\(list\.subscribe, list\.getParts\)/)
     expect(window_).not.toMatch(/ASSEMBLY_PARTS_CHANGED_EVENT/)
-    expect(window_).not.toMatch(/useEffect/)
+    expect(window_.match(/useEffect\(/g)).toHaveLength(1)
+    expect(window_).toContain('useEffect(() => registerAssemblyWindow(list), [list])')
   })
 
   it('holds no copy of the names of the oligos: it reads them through the subscription the Design part of the PCR window uses, and a rename writes the store', () => {

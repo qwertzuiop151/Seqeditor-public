@@ -27,6 +27,7 @@ import { useUniverseCutsitesReady } from './universeCutsites'
 import CutsitesPending from './CutsitesPending'
 import { getCustomEnzymes, mergeCustomEnzymes } from './enzymeStorage'
 import NewEnzymeDialog, { type NewEnzymeSpec } from './NewEnzymeDialog'
+import TourScope from '../tour/TourScope'
 import {
   readFilter,
   applyFilter,
@@ -184,6 +185,7 @@ export default function EnzymePanel({ open, onClose, title }: { open: boolean; o
 
   if (!open) return null
   return (
+    <TourScope toolId="enzymes">
     <Overlay onDismiss={onClose} variant="top">
       <div className="enzyme-panel bp3-dark" role="dialog" aria-label="Enzyme setup">
         <div className="enzyme-panel__header">
@@ -200,7 +202,7 @@ export default function EnzymePanel({ open, onClose, title }: { open: boolean; o
           <section>
             {/* Quick presets for the cut-count groups — one tick shows every
                 enzyme that cuts N times (or all Type IIS). */}
-            <div className="enzyme-panel__groups">
+            <div className="enzyme-panel__groups" data-tour="enzymes-groups">
               {SPECIAL_ORDER.map((key) => (
                 <label key={key} className="enzyme-panel__group-chip">
                   <input
@@ -216,7 +218,7 @@ export default function EnzymePanel({ open, onClose, title }: { open: boolean; o
             </div>
 
             <div className="enzyme-panel__toolbar">
-              <div className="bp3-input-group enzyme-panel__search">
+              <div className="bp3-input-group enzyme-panel__search" data-tour="enzymes-search">
                 <span className="bp3-icon bp3-icon-search" />
                 <input
                   className="bp3-input"
@@ -254,12 +256,12 @@ export default function EnzymePanel({ open, onClose, title }: { open: boolean; o
                 Clear all
               </button>
             </div>
-            <label className="enzyme-panel__only-cutters">
+            <label className="enzyme-panel__only-cutters" data-tour="enzymes-cutters">
               <input type="checkbox" checked={onlyCutters} onChange={(e) => setOnlyCutters(e.target.checked)} />
               only enzymes that cut this construct
             </label>
 
-            <div className="enzyme-panel__list" role="listbox" aria-label="All enzymes">
+            <div className="enzyme-panel__list" role="listbox" aria-label="All enzymes" data-tour="enzymes-list">
               {counting && <CutsitesPending />}
               {!counting && listed.length === 0 && query.trim() && (
                 <div className="enzyme-panel__empty">No enzymes match “{query}”.</div>
@@ -289,7 +291,7 @@ export default function EnzymePanel({ open, onClose, title }: { open: boolean; o
             <h4>Custom enzymes</h4>
             {/* UI prototype F14 (28.11.2026): the normal button look (#54). It was green, the most saturated thing in the dialog,
                 for the action a first-time user needs least. */}
-            <button type="button" className="bp3-button bp3-icon-add" onClick={() => setNewEnzymeOpen(true)}>
+            <button type="button" className="bp3-button bp3-icon-add" data-tour="enzymes-custom" onClick={() => setNewEnzymeOpen(true)}>
               New enzyme
             </button>
           </section>
@@ -310,5 +312,6 @@ export default function EnzymePanel({ open, onClose, title }: { open: boolean; o
         </div>
       </div>
     </Overlay>
+    </TourScope>
   )
 }

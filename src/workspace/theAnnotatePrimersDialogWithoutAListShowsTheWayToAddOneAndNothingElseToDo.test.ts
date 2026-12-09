@@ -14,7 +14,7 @@ describe('the Annotate primers dialog while no oligo list is loaded', () => {
   })
 
   it('the settings of the search (match mode) wait for the first list, so the empty dialog shows one thing to do', () => {
-    expect(dialog).toMatch(/\{tables\.length > 0 && \(\s*<div style=\{\{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 14px', fontSize: 13 \}\}>\s*<span style=\{\{ opacity: 0\.75 \}\}>Match:<\/span>/)
+    expect(dialog).toMatch(/\{tables\.length > 0 && \(\s*<div( data-tour="[a-z-]+")? style=\{\{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 14px', fontSize: 13 \}\}>\s*<span style=\{\{ opacity: 0\.75 \}\}>Match:<\/span>/)
   })
 
   it('the empty state is the shared component whose blue button is the existing add button, not a button of the dialog', () => {
@@ -28,7 +28,7 @@ describe('the Annotate primers dialog while no oligo list is loaded', () => {
 // button is the ordinary look while it cannot act (it was blue and grey-blue at once), and the removal of truncated annotations and Cancel are never blue.
 describe('the blue of the Annotate primers dialog', () => {
   it('the Annotate button is blue only while it can act', () => {
-    expect(dialog).toMatch(/className=\{stepButton\(button\.reason === undefined, false\)\}\s+disabled=\{button\.reason !== undefined\}/)
+    expect(dialog).toMatch(/className=\{stepButton\(button\.reason === undefined, false\)\}(\s+data-tour="[a-z-]+")?\s+disabled=\{button\.reason !== undefined\}/)
     expect(dialog).not.toMatch(/className="bp3-button bp3-intent-primary"/)
   })
 

@@ -51,6 +51,8 @@ export interface WindowProfileChartProps {
   /** A dashed horizontal line, e.g. the whole-construct value. */
   reference?: number | null
   className?: string
+  /** The `data-tour` value of the plot when a tour step points at it (src/tour/tourDefs.ts). */
+  dataTour?: string
   /** The column under the mouse, or null. */
   readout: ProfileBand | null
   onHover: (position: number | null) => void
@@ -103,6 +105,7 @@ export default function WindowProfileChart(props: WindowProfileChartProps) {
     <>
       <svg
         className={props.className}
+        data-tour={props.dataTour}
         width={width}
         height={svgH}
         style={{ display: 'block', cursor: 'crosshair' }}

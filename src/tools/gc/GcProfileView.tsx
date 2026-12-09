@@ -82,30 +82,34 @@ function GcProfileBody({ payload, api }: { payload: GcPayload; api: ToolResultAp
         <span style={mutedStyle}>
           {formatNumber(len)} bp{circular ? ' · circular' : ' · linear'}
         </span>
-        <span style={{ marginLeft: 'auto' }}>Window (nt)</span>
-        {GC_WINDOW_SIZES.map((w) => (
-          <button
-            key={w}
-            type="button"
-            className={segmentButtonClass(window_ === w)}
-            title={`${w} nt window`}
-            onClick={() => setWindow(w)}
-          >
-            {w}
-          </button>
-        ))}
+        <span data-tour="gc-window" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <span>Window (nt)</span>
+          {GC_WINDOW_SIZES.map((w) => (
+            <button
+              key={w}
+              type="button"
+              className={segmentButtonClass(window_ === w)}
+              title={`${w} nt window`}
+              onClick={() => setWindow(w)}
+            >
+              {w}
+            </button>
+          ))}
+        </span>
       </div>
 
       <div style={statsStyle}>
-        <span>
-          Whole construct <strong style={{ color: ACCENT }}>{pct(profile.overall)}</strong>
+        <span data-tour="gc-stats" style={{ display: 'inline-flex', alignItems: 'center', gap: 14 }}>
+          <span>
+            Whole construct <strong style={{ color: ACCENT }}>{pct(profile.overall)}</strong>
+          </span>
+          <button type="button" style={linkStyle} disabled={!profile.min} onClick={() => profile.min && jumpTo(profile.min.position)}>
+            Min. {pct(profile.min?.gc)} at {profile.min ? formatNumber(profile.min.position) : '-'}
+          </button>
+          <button type="button" style={linkStyle} disabled={!profile.max} onClick={() => profile.max && jumpTo(profile.max.position)}>
+            Max. {pct(profile.max?.gc)} at {profile.max ? formatNumber(profile.max.position) : '-'}
+          </button>
         </span>
-        <button type="button" style={linkStyle} disabled={!profile.min} onClick={() => profile.min && jumpTo(profile.min.position)}>
-          Min. {pct(profile.min?.gc)} at {profile.min ? formatNumber(profile.min.position) : '-'}
-        </button>
-        <button type="button" style={linkStyle} disabled={!profile.max} onClick={() => profile.max && jumpTo(profile.max.position)}>
-          Max. {pct(profile.max?.gc)} at {profile.max ? formatNumber(profile.max.position) : '-'}
-        </button>
         <span style={{ marginLeft: 'auto', ...mutedStyle }}>
           {readout
             ? `${formatNumber(readout.position)} bp · ${pct(readout.mean)}${readout.max - readout.min > 0.001 ? ` (${pct(readout.min)}-${pct(readout.max)})` : ''}`
@@ -116,6 +120,7 @@ function GcProfileBody({ payload, api }: { payload: GcPayload; api: ToolResultAp
 
       <WindowProfileChart
         className="gc-profile-chart"
+        dataTour="gc-plot"
         editorName={editorName}
         len={len}
         width={width}

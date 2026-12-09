@@ -154,7 +154,7 @@ export default function PcrManualPanel({
   return (
     <div style={columns}>
       {/* LEFT: which primers are in the reaction. */}
-      <div style={left}>
+      <div style={left} data-tour="pcr-primers">
         <div style={{ position: 'relative' }}>
           <div className={`bp3-input-group ${nextFieldClass(searchIsNext)}`}>
             <span className="bp3-icon bp3-icon-search app-next-field__glyph" style={{ color: CHROME_MUTED }} />

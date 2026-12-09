@@ -120,7 +120,7 @@ export default function TopBar(props: TopBarProps) {
         <QuickOpen variant="bar" nextStep={!props.constructId && !!props.focusedId} />
       </div>
 
-      <div className="app-chrome__pinned">
+      <div className="app-chrome__pinned" data-tour="welcome-modules" data-tour-fit="children">
         {pinnedItems.map((item) => (
           <span
             key={item.id}
@@ -186,6 +186,7 @@ export default function TopBar(props: TopBarProps) {
         <button
           type="button"
           className="bp3-button bp3-minimal bp3-icon-help"
+          data-tour="welcome-help"
           title="Keyboard shortcuts and modules (F1)"
           onClick={() => setHelpOpen(true)}
         >

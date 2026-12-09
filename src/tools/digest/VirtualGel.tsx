@@ -83,7 +83,7 @@ export function wrapLabel(text: string): string[] {
   return kept
 }
 
-export default function VirtualGel({ lanes, seqLen }: { lanes: GelLane[]; seqLen: number }) {
+export default function VirtualGel({ lanes, seqLen, dataTour }: { lanes: GelLane[]; seqLen: number; /** The `data-tour` value of the drawing when a tour step points at it (src/tour/tourDefs.ts). */ dataTour?: string }) {
   const ladder = LADDER
   const bpMax = Math.max(seqLen * 1.5, LADDER[0])
   const bpMin = 100
@@ -119,7 +119,7 @@ export default function VirtualGel({ lanes, seqLen }: { lanes: GelLane[]; seqLen
 
   return (
     <div style={wrap}>
-      <svg width={width} height={height} style={{ display: 'block' }}>
+      <svg width={width} height={height} style={{ display: 'block' }} data-tour={dataTour}>
         <text x={gutter - 8} y={top - 8} fill="#9fb2c8" fontSize={11} textAnchor="end">bp</text>
         {ladder.map((bp) => {
           const y = yFor(bp)

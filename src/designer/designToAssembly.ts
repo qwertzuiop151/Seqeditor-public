@@ -2,7 +2,7 @@
 // the strand of its part (a block with the orientation `reverse` hands over its reverse complement, with its template and annotations turned with it);
 // the methods and overhangs are chosen in Custom cloning as always. There is NO partial hand-over: a block without a sequence refuses the whole of it, and the
 // message names the blocks that miss one.
-import { OPEN_CUSTOM_CLONING_EVENT, getAssemblyParts, replaceAssemblyParts, type AssemblyPartInput } from '../tools/cloning/assemblyParts'
+import { OPEN_CUSTOM_CLONING_EVENT, getAssemblyParts, targetAssemblyList, type AssemblyPartInput } from '../tools/cloning/assemblyParts'
 import { blockPartInDesign } from './blockPart'
 import { productFileName } from '../tools/goldengate/assemble'
 import { UNTITLED_DESIGN, blockName } from './designModel'
@@ -42,7 +42,7 @@ export function assemblyPartsOfDesign(design: Design): AssemblyPartInput[] {
   })
 }
 
-/** How many parts the list of Custom cloning holds now (the hand-over replaces them, so a window asks before it). */
+/** How many parts the list of Custom cloning holds now, in the window used last (the hand-over replaces them, so the Designer asks before it). */
 export const partsInAssembly = (): number => getAssemblyParts().length
 
 /**
@@ -54,12 +54,13 @@ export function productNameOfDesign(design: Design): string {
   return !title || title === UNTITLED_DESIGN ? '' : productFileName(title, '')
 }
 
-/** Replace the list of Custom cloning by the blocks of the design, named after it, and show that window; the number of parts handed over, 0 where the hand-over is refused. */
+/** Replace the list of the Custom cloning window used last (several can be open, issue #242) by the blocks of the design, named after it, and show that window; the number of parts handed over, 0 where the hand-over is refused. */
 export function sendDesignToAssembly(design: Design): number {
   const parts = assemblyPartsOfDesign(design)
   if (!parts.length) return 0
-  replaceAssemblyParts(parts, productNameOfDesign(design), design.annotateBlocks !== false)
+  const target = targetAssemblyList()
+  target.replace(parts, productNameOfDesign(design), design.annotateBlocks !== false)
   window.toastr?.success(`${parts.length} block${parts.length === 1 ? '' : 's'} of "${design.title.trim() || UNTITLED_DESIGN}" sent to Custom cloning as its parts.`, 'Custom cloning')
-  window.dispatchEvent(new Event(OPEN_CUSTOM_CLONING_EVENT))
+  window.dispatchEvent(new CustomEvent(OPEN_CUSTOM_CLONING_EVENT, { detail: { list: target } }))
   return parts.length
 }

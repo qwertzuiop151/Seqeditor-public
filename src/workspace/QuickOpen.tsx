@@ -446,7 +446,7 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef, next
     : ready ? (hero ? 'Construct name, e.g. pUC19' : 'Open a construct by name…') : hero ? 'Choose the plasmid folder…' : 'Choose folder…'
 
   return (
-    <div ref={rootRef} className={hero ? 'app-quickopen app-quickopen--hero' : 'app-quickopen'} style={{ position: 'relative', display: hero ? 'block' : 'inline-block' }}>
+    <div ref={rootRef} className={hero ? 'app-quickopen app-quickopen--hero' : 'app-quickopen'} data-tour={hero ? undefined : 'welcome-open'} style={{ position: 'relative', display: hero ? 'block' : 'inline-block' }}>
       {/* No separate "add folder" button in the top bar (user 2026-07-23): clicking the field
           already opens the picker on first use, and the dropdown carries the "+ Folder" control —
           a third entry point only cost top-bar space. */}

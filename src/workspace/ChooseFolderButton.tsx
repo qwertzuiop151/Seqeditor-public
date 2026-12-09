@@ -11,6 +11,6 @@ import DataLinkButton from '../ui/DataLinkButton'
 
 const DEFAULT_TITLE = 'Select the folder that contains the constructs; subfolders are included'
 
-export default function ChooseFolderButton({ onChoose, large = false, title = DEFAULT_TITLE, what = 'plasmid folder' }: { onChoose: () => void; large?: boolean; title?: string; what?: string }) {
-  return <DataLinkButton what={what} next size={large ? 'large' : 'normal'} onClick={onChoose} title={title} />
+export default function ChooseFolderButton({ onChoose, large = false, title = DEFAULT_TITLE, what = 'plasmid folder', dataTour }: { onChoose: () => void; large?: boolean; title?: string; what?: string; dataTour?: string }) {
+  return <DataLinkButton what={what} next size={large ? 'large' : 'normal'} onClick={onChoose} title={title} dataTour={dataTour} />
 }

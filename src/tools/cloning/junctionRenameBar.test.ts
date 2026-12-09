@@ -32,10 +32,10 @@ describe('which oligo a double-clicked bar of a junction line stands for', () =>
         if (f.type === 'PCR_primer') {
           primers++
           expect(oligo?.name).toBe(f.name)
-          // it is the oligo of the bar: the direction of the bar, and the bases drawn are its 5' part
+          // it is the oligo of the bar: the direction of the bar, and the bases drawn are the oligo whole
           expect(oligo!.direction).toBe(f.strand === 1 ? 'forward' : 'reverse')
           const drawn = r.line.sequence.slice(f.start, f.end + 1)
-          expect(oligo!.sequence.toUpperCase().startsWith(f.strand === 1 ? drawn : revComp(drawn))).toBe(true)
+          expect(oligo!.sequence.toUpperCase()).toBe(f.strand === 1 ? drawn : revComp(drawn))
         } else {
           others++
           expect(oligo).toBeNull()
@@ -89,7 +89,8 @@ describe('the double-click is wired to the junction lines only', () => {
   // which oligo the lines rename for a bar is run in aPrimerBarOfAJunctionLineIsCopiedAndRenamedAsTheOligoItWasDrawnFromWhateverOtherOligosCarryItsName.test.tsx
   it("the plan result hands the junction lines the oligo list's own way to rename, and the dialog never asks", () => {
     // (the parts are handed over too, since 30.11.2026: the row of a part made by overlap extension carries the annotations of its source, as the assembly map does)
-    expect(result).toMatch(/<JunctionLines plan=\{plan\} binding=\{binding\} listNames=\{listNames\} onRenamePrimer=\{onRenamePrimer\} parts=\{parts\} \/>/)
+    // the props that follow (the side of an overlap, issue #241) are free: the pin is the four that make the rename of an oligo work
+    expect(result).toMatch(/<JunctionLines plan=\{plan\} binding=\{binding\} listNames=\{listNames\} onRenamePrimer=\{onRenamePrimer\} parts=\{parts\}/)
     expect(selection).not.toMatch(/renameFeature/)
   })
 })

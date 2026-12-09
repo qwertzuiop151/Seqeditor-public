@@ -37,7 +37,10 @@ export default function AvoidSitesPicker({
   inline = false,
   trailing,
   isNext,
+  dataTour,
 }: {
+  /** The `data-tour` value of the picker when a tour step points at it (src/tour/tourDefs.ts). */
+  dataTour?: string
   value: AvoidMotif[]
   onChange: (next: AvoidMotif[]) => void
   label?: string
@@ -120,7 +123,7 @@ export default function AvoidSitesPicker({
   const remove = (motif: string) => onChange(value.filter((m) => m.motif !== motif))
 
   return (
-    <div style={inline ? wrapInline : wrap}>
+    <div style={inline ? wrapInline : wrap} data-tour={dataTour}>
       <span style={isNext ? lblNext : lbl} title={inline ? hint : undefined}>
         {label}
       </span>

@@ -30,10 +30,24 @@ describe('foldLengthVerdict', () => {
 })
 
 describe('estimateFoldSeconds', () => {
-  it('grows with the length and stays within about 30 seconds at the limit (2,000 nt: about 13 s)', () => {
-    expect(estimateFoldSeconds(500)).toBeLessThan(estimateFoldSeconds(1000))
-    expect(estimateFoldSeconds(MAX_FOLD_LENGTH)).toBeGreaterThan(8)
-    expect(estimateFoldSeconds(MAX_FOLD_LENGTH)).toBeLessThan(35)
+  it('grows with the length and stays within about 30 seconds at the limit (2,000 nt: about 13 s with isolated base pairs excluded, about 20 s with them allowed)', () => {
+    for (const noLonelyPairs of [true, false]) {
+      expect(estimateFoldSeconds(500, noLonelyPairs)).toBeLessThan(estimateFoldSeconds(1000, noLonelyPairs))
+      expect(estimateFoldSeconds(MAX_FOLD_LENGTH, noLonelyPairs)).toBeGreaterThan(8)
+      expect(estimateFoldSeconds(MAX_FOLD_LENGTH, noLonelyPairs)).toBeLessThan(35)
+    }
+  })
+
+  it('says that a fold with isolated base pairs allowed (the start of the window) takes longer: measured 1.5 to 1.7 times as long, 08.12.2026', () => {
+    for (const n of [1000, 1500, MAX_FOLD_LENGTH]) {
+      const ratio = estimateFoldSeconds(n, false) / estimateFoldSeconds(n, true)
+      expect(ratio, String(n)).toBeGreaterThan(1.35)
+      expect(ratio, String(n)).toBeLessThan(1.8)
+    }
+    // the measured full folds of that day (seconds): 3.6 at 1,000 bases, 9.7 at 1,500, 20.7 at 2,000; the estimate is within 6 % of each
+    expect(estimateFoldSeconds(1000, false)).toBeCloseTo(3.6, 0)
+    expect(Math.abs(estimateFoldSeconds(1500, false) / 9.66 - 1)).toBeLessThan(0.06)
+    expect(Math.abs(estimateFoldSeconds(2000, false) / 20.67 - 1)).toBeLessThan(0.06)
   })
 })
 

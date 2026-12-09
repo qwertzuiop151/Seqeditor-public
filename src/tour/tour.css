@@ -1,0 +1,105 @@
+/* The tour layer (variant A of 08.12.2026: spotlight, one step at a time). The page behind is dimmed by the shadow of the hole, which lies over the element
+   the step points at; the card carries the words, the dots and the two buttons (the normal button look and the one blue button, project rules). */
+.app-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 100010; /* above every modal (100000) and the MDI windows, whose z-index climbs unbounded */
+  overflow: hidden;
+}
+
+/* The dimming layer: the whole window, clipped to a path that leaves a rounded hole over the element (set from the code, TourOverlay). */
+.app-tour__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 10, 16, 0.68);
+  pointer-events: none;
+  transition: clip-path 0.16s ease;
+}
+
+/* The frame of the hole: a 2 px shadow ring, not an outline (an outline of a box that reaches over the top edge of the window left a stray line of itself on the
+   last pixel row of the window, measured 08.12.2026 on the welcome tour's step at the top bar). */
+.app-tour__hole {
+  position: absolute;
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px #137cbd;
+  pointer-events: none;
+  transition: left 0.16s ease, top 0.16s ease, width 0.16s ease, height 0.16s ease;
+}
+
+.app-tour__card {
+  position: absolute;
+  width: 380px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  background: #212a34;
+  color: #eaf0f6;
+  border: 1px solid #41505f;
+  border-radius: 8px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.app-tour__arrow {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: #212a34;
+  transform: rotate(45deg);
+}
+.app-tour__arrow--below {
+  top: -8px;
+  border-left: 1px solid #41505f;
+  border-top: 1px solid #41505f;
+}
+.app-tour__arrow--above {
+  bottom: -8px;
+  border-right: 1px solid #41505f;
+  border-bottom: 1px solid #41505f;
+}
+
+.app-tour__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.app-tour__head strong {
+  font-size: 16px;
+}
+.app-tour__count {
+  color: #a3b3c3;
+  font-size: 12px;
+}
+
+.app-tour__text {
+  margin: 0 0 14px;
+  color: #a3b3c3;
+}
+
+.app-tour__foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.app-tour__dots {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.app-tour__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: #4a5a6b;
+}
+.app-tour__dot--now {
+  width: 18px;
+  background: #137cbd;
+}
+
+.app-tour__buttons {
+  display: inline-flex;
+  gap: 8px;
+}

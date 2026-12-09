@@ -77,27 +77,33 @@ function StructureProfileBody({ payload, api }: { payload: StructurePayload; api
         <span style={mutedStyle}>
           {formatNumber(len)} bp{circular ? ' · circular' : ' · linear'}
         </span>
-        <span style={{ marginLeft: 'auto' }}>Molecule</span>
-        {MOLECULES.map((m) => (
-          <button key={m.id} type="button" className={segmentButtonClass(molecule === m.id)} title={`${m.label}, ${m.params} parameters`} onClick={() => setMolecule(m.id)}>
-            {m.label}
-          </button>
-        ))}
-        <span style={{ marginLeft: 12 }}>Window (nt)</span>
-        {STRUCTURE_WINDOW_SIZES.map((w) => (
-          <button key={w} type="button" className={segmentButtonClass(window_ === w)} title={`${w} nt window`} onClick={() => setWindow(w)}>
-            {w}
-          </button>
-        ))}
+        <span data-tour="structure-molecule" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <span>Molecule</span>
+          {MOLECULES.map((m) => (
+            <button key={m.id} type="button" className={segmentButtonClass(molecule === m.id)} title={`${m.label}, ${m.params} parameters`} onClick={() => setMolecule(m.id)}>
+              {m.label}
+            </button>
+          ))}
+        </span>
+        <span data-tour="structure-window" style={{ marginLeft: 12, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <span>Window (nt)</span>
+          {STRUCTURE_WINDOW_SIZES.map((w) => (
+            <button key={w} type="button" className={segmentButtonClass(window_ === w)} title={`${w} nt window`} onClick={() => setWindow(w)}>
+              {w}
+            </button>
+          ))}
+        </span>
       </div>
 
       <div style={statsStyle}>
-        <span>
-          Mean <strong style={{ color: PROFILE_ACCENT }}>{kcal(profile?.mean)}</strong>
+        <span data-tour="structure-stats" style={{ display: 'inline-flex', alignItems: 'center', gap: 14 }}>
+          <span>
+            Mean <strong style={{ color: PROFILE_ACCENT }}>{kcal(profile?.mean)}</strong>
+          </span>
+          <button type="button" style={linkStyle} disabled={!profile?.lowest} onClick={() => profile?.lowest && jumpTo(profile.lowest.position)}>
+            Lowest {kcal(profile?.lowest?.value)} at {profile?.lowest ? formatNumber(profile.lowest.position) : '-'}
+          </button>
         </span>
-        <button type="button" style={linkStyle} disabled={!profile?.lowest} onClick={() => profile?.lowest && jumpTo(profile.lowest.position)}>
-          Lowest {kcal(profile?.lowest?.value)} at {profile?.lowest ? formatNumber(profile.lowest.position) : '-'}
-        </button>
         <span style={{ marginLeft: 'auto', ...mutedStyle }}>
           {!profile
             ? `Folding windows: ${Math.round(progress * 100)} %`
@@ -111,6 +117,7 @@ function StructureProfileBody({ payload, api }: { payload: StructurePayload; api
       <div style={{ opacity: profile ? 1 : 0.35 }}>
         <WindowProfileChart
           className="structure-profile-chart"
+          dataTour="structure-plot"
           editorName={editorName}
           len={len}
           width={width}

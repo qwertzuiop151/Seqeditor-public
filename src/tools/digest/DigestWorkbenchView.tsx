@@ -76,7 +76,7 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
 
   const sourceChoice = (
     <OptionsField label="Enzymes">
-      <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Enzymes">
+      <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Enzymes" data-tour="digest-mode">
         <button
           type="button"
           role="radio"
@@ -116,7 +116,7 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
         {!editing && (
           // N3 (UI prototype 28.11.2026): with one plasmid the button names what it leads to, the comparison of plasmids
           // (Discriminating combinations), which "Add or change plasmids" hid.
-          <button type="button" className="bp3-button bp3-minimal bp3-small bp3-icon-add" style={{ flex: 'none' }} onClick={() => setEditing(true)}>
+          <button type="button" className="bp3-button bp3-minimal bp3-small bp3-icon-add" data-tour="digest-plasmids" style={{ flex: 'none' }} onClick={() => setEditing(true)}>
             {plasmidsButtonLabel(plasmids.length)}
           </button>
         )}
@@ -147,7 +147,7 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
         </PlasmidPicker>
       )}
 
-      <DigestOptionsControls value={opts} onChange={setOpts} showFields={source === 'suggested'} trailing={kind === 'resolution' ? summary : undefined} />
+      <DigestOptionsControls value={opts} onChange={setOpts} showFields={source === 'suggested'} trailing={kind === 'resolution' ? summary : undefined} dataTour="digest-limits" />
 
       {plasmids.length === 0 ? (
         <div style={{ ...toolBody, opacity: 0.6 }}>No plasmid selected.</div>

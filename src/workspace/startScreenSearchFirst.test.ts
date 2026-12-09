@@ -27,6 +27,7 @@ describe('start screen, search first', () => {
     expect(start).toContain("className={quick.hasFolder ? 'bp3-button bp3-small bp3-icon-document' : 'bp3-button bp3-icon-document'}")
     // revised with UI prototype e: without a folder the new user's screen is folder first (one blue card), the single file a small button below it
     expect(start).toContain('{quick.supported && !quick.hasFolder ? (')
-    expect(start).toContain('<ChooseFolderButton large onChoose={() => void quick.addFolder()} />')
+    // the button carries the mark the welcome tour points at (dataTour, src/tour/tourDefs.ts); it is still the large blue folder button
+    expect(start).toContain('<ChooseFolderButton large onChoose={() => void quick.addFolder()} dataTour="welcome-folder" />')
   })
 })

@@ -76,6 +76,8 @@ export interface CloningSnapshot {
   enzymes: string
   overhangs: string
   junctionEnzymes: string
+  /** Gibson: the amplicon chosen to carry the overlap of a junction, by junction (absent in a snapshot of an earlier build: no choice). */
+  overlapSides?: string
   /** The list-level values (the block `list` of the file, toolDocumentListBlock.ts), each with the line the close question shows when it changes. */
   list: ListSnapshot
   oligoNames: string
@@ -255,6 +257,7 @@ export function describeChanges(before: DocSnapshot, after: DocSnapshot): string
     if (before.enzymes !== after.enzymes) lines.push('Enzymes changed')
     if (before.overhangs !== after.overhangs) lines.push('Overhang choices changed')
     if (before.junctionEnzymes !== after.junctionEnzymes) lines.push('Enzyme choices changed')
+    if ((before.overlapSides ?? '[]') !== (after.overlapSides ?? '[]')) lines.push('Overlap side choices changed')
     lines.push(...listBlockLines(before.list, after.list))
     if (before.oligoNames !== after.oligoNames) lines.push('Oligo names changed')
     return lines

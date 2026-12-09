@@ -15,13 +15,13 @@
 //
 // Pure: no React, no store.
 import { hash53 } from '../../util/hash53'
-import { partsOfStoredForm, storedFormOf, type AssemblyPart, type StoredSources } from './assemblyParts'
+import { partsOfStoredForm, storedFormOf, type AssemblyListState, type AssemblyPart, type StoredSources } from './assemblyParts'
 import type { CloningPlanJob, PlanOutcome } from './cloningPlanJob'
 import { NO_RULE_OVERRIDES, overridesKey, overridesOfOptions, type RuleOverrides } from './cloningRuleSettings'
 import { isFailure, type CloningPart } from './cloningTypes'
 import type { Chemistry, PlanOptions } from './planCloning'
 import { applyPrimerNames, defaultPrimerNames, displayedPrimerNames, type PrimerNames } from './primerNames'
-import { choicesByPart, pinsByIndex, templateOfPlannerPart } from './cloningViewModel'
+import { choicesByPart, overlapPinsByIndex, pinsByIndex, templateOfPlannerPart } from './cloningViewModel'
 import type { PartSnapshot, CloningSnapshot } from '../../workspace/describeChanges'
 import { listBlockOf, listBlockSnapshot, readListBlock, type ListMembers } from '../../workspace/toolDocumentListBlock'
 
@@ -71,6 +71,8 @@ export interface CloningDocument {
   overhangs: Record<string, string>
   /** One pot: the enzyme chosen for a junction, by the junction. */
   junctionEnzymes: Record<string, string>
+  /** Gibson: the amplicon chosen to carry the overlap of a junction ('left' or 'right'), by the junction; empty where the plan chose. A file of an earlier build has none. */
+  overlapSides?: Record<string, string>
   /** The list-level values: the block `list` of the file. */
   list: CloningListBlock
   /** The names the window showed for the new oligos of the plan that have a name of their own, by the bases of the oligo (`oligoNamesOfPlan`: what the chosen list, the remembered names or the user gave). */
@@ -149,8 +151,19 @@ export function planInputsKey(input: {
   junctionEnzymes: Record<number, string> | undefined
   /** The settings of the limits and rules the planners were asked with (`overridesKey`); absent where there are none, so that the key of a question asked with the defaults is what it always was. */
   rules?: string
+  /** Gibson: the amplicon chosen to carry the overlap, by the same index; absent where nothing is chosen, so that the key of a question without a choice is what it always was. */
+  overlapOn?: Record<number, 'left' | 'right'>
 }): string {
-  return JSON.stringify([input.parts.map(plannedPartKey), input.method, input.steps, input.enzymes, input.overhangs, input.junctionEnzymes ?? null, ...(input.rules ? [input.rules] : [])])
+  return JSON.stringify([
+    input.parts.map(plannedPartKey),
+    input.method,
+    input.steps,
+    input.enzymes,
+    input.overhangs,
+    input.junctionEnzymes ?? null,
+    ...(input.rules ? [input.rules] : []),
+    ...(input.overlapOn && Object.keys(input.overlapOn).length ? [{ overlapOn: input.overlapOn }] : []),
+  ])
 }
 
 /**
@@ -165,6 +178,8 @@ export function askedKey(
   overhangsByPart: Record<string, string>,
   junctionEnzymesByPart: Record<string, string>,
   rules: RuleOverrides = NO_RULE_OVERRIDES,
+  /** Gibson: the amplicon chosen to carry the overlap, by the id of the part the junction follows. */
+  overlapSidesByPart: Record<string, string> = {},
 ): string {
   return planInputsKey({
     parts,
@@ -174,6 +189,7 @@ export function askedKey(
     overhangs: pinsByIndex([...parts], overhangsByPart),
     junctionEnzymes: method === 'typeIIS' && steps === 'one-pot' ? pinsByIndex([...parts], junctionEnzymesByPart) : undefined,
     rules: overridesKey(rules),
+    overlapOn: method === 'gibson' ? overlapPinsByIndex([...parts], overlapSidesByPart) : undefined,
   })
 }
 
@@ -211,7 +227,7 @@ const sortedEntries = (r: Record<string, string>): string => JSON.stringify(Obje
  * not as the names: a name is remembered for the oligo's bases in the program's store and the chosen list names the oligos it holds, so the names a plan shows change when the plan lands, without anyone
  * having named anything, and a comparison of the names would call a window that was only opened unsaved.
  */
-export function cloningSnapshotOf(input: { parts: readonly AssemblyPart[]; method: Chemistry; steps: CloningSteps; enzymes: string[] | null; overhangs: Record<string, string>; junctionEnzymes: Record<string, string>; list: CloningListBlock; oligoNamesGiven: number; listChosenHere: boolean }): CloningSnapshot {
+export function cloningSnapshotOf(input: { parts: readonly AssemblyPart[]; method: Chemistry; steps: CloningSteps; enzymes: string[] | null; overhangs: Record<string, string>; junctionEnzymes: Record<string, string>; overlapSides?: Record<string, string>; list: CloningListBlock; oligoNamesGiven: number; listChosenHere: boolean }): CloningSnapshot {
   return {
     kind: 'cloning',
     parts: input.parts.map((p): PartSnapshot => ({ id: p.id, name: p.name, sig: partSignature(p) })),
@@ -220,6 +236,7 @@ export function cloningSnapshotOf(input: { parts: readonly AssemblyPart[]; metho
     enzymes: JSON.stringify(input.enzymes),
     overhangs: sortedEntries(input.overhangs),
     junctionEnzymes: sortedEntries(input.junctionEnzymes),
+    overlapSides: sortedEntries(input.overlapSides ?? {}),
     list: listBlockSnapshot(CLONING_LIST_MEMBERS, input.list),
     // the names given in this window, and whether an oligo list was chosen in it (the chosen list then names the oligos it holds, and a file written now holds those names)
     oligoNames: `${input.oligoNamesGiven}${input.listChosenHere ? ' list chosen' : ''}`,
@@ -227,8 +244,8 @@ export function cloningSnapshotOf(input: { parts: readonly AssemblyPart[]; metho
 }
 
 /** The question the file was saved with, as the window computes it of its own state (`askedKey`). */
-export const savedAskedKey = (d: Pick<CloningDocument, 'parts' | 'method' | 'steps' | 'enzymes' | 'overhangs' | 'junctionEnzymes' | 'plan'>): string =>
-  askedKey(d.parts, d.method, d.steps, d.enzymes, choicesByPart(d.overhangs, d.parts), choicesByPart(d.junctionEnzymes, d.parts), overridesOfOptions(d.plan?.options))
+export const savedAskedKey = (d: Pick<CloningDocument, 'parts' | 'method' | 'steps' | 'enzymes' | 'overhangs' | 'junctionEnzymes' | 'overlapSides' | 'plan'>): string =>
+  askedKey(d.parts, d.method, d.steps, d.enzymes, choicesByPart(d.overhangs, d.parts), choicesByPart(d.junctionEnzymes, d.parts), overridesOfOptions(d.plan?.options), choicesByPart(d.overlapSides ?? {}, d.parts))
 
 /** Why there is nothing to save in a window that holds this list, or null. */
 export const cloningEmptyReason = (parts: readonly unknown[]): string | null => (parts.length ? null : 'The assembly contains no parts.')
@@ -247,6 +264,8 @@ interface CloningFile {
   enzymes: string[] | null
   overhangs: Record<string, string>
   junctionEnzymes: Record<string, string>
+  /** Written only where a choice was made: a file without a choice is what it always was. */
+  overlapSides?: Record<string, string>
   oligoNames: PrimerNames
   plan: SavedPlan | null
 }
@@ -265,6 +284,7 @@ export function serializeCloningDocument(doc: CloningDocument): string {
     enzymes: doc.enzymes,
     overhangs: doc.overhangs,
     junctionEnzymes: doc.junctionEnzymes,
+    ...(Object.keys(doc.overlapSides ?? {}).length ? { overlapSides: doc.overlapSides } : {}),
     oligoNames: doc.oligoNames,
     plan: doc.plan,
   }
@@ -335,6 +355,8 @@ export function parseCloningDocument(text: string): CloningDocument {
   if (!METHODS.includes(method) || !STEPS.includes(steps)) incomplete('method or steps missing')
   if (!(raw.enzymes === null || isStringArray(raw.enzymes))) incomplete('enzymes')
   if (!isStringRecord(raw.overhangs) || !isStringRecord(raw.junctionEnzymes) || !isStringRecord(raw.oligoNames)) incomplete('choices')
+  // the sides of the overlaps are new (a file of an earlier build has none): absent is no choice, present has to be a record like the others
+  if (raw.overlapSides !== undefined && !isStringRecord(raw.overlapSides)) incomplete('choices')
   return {
     parts,
     method,
@@ -342,6 +364,7 @@ export function parseCloningDocument(text: string): CloningDocument {
     enzymes: raw.enzymes,
     overhangs: raw.overhangs,
     junctionEnzymes: raw.junctionEnzymes,
+    overlapSides: raw.overlapSides ?? {},
     list,
     oligoNames: raw.oligoNames,
     plan: planOfFile(raw.plan, parts),
@@ -352,4 +375,15 @@ export function parseCloningDocument(text: string): CloningDocument {
 export function cloningDocumentOfPayload(payload: unknown): CloningDocument | undefined {
   const d = isObject(payload) ? payload.document : undefined
   return isObject(d) && Array.isArray(d.parts) ? (d as unknown as CloningDocument) : undefined
+}
+
+/**
+ * What the list of a window starts with, where the payload says (issue #242): the parts, the name and the setting of the file the window was opened from, or the content `seed` that a hand-over (the blocks of a
+ * design) opened the window with. Undefined for a window opened empty: its list is then the remembered one (the first window) or none (a window opened beside another).
+ */
+export function listSeedOfPayload(payload: unknown): AssemblyListState | undefined {
+  const doc = cloningDocumentOfPayload(payload)
+  if (doc) return { parts: doc.parts, name: doc.list.name, annotate: doc.list.annotateParts }
+  const seed = isObject(payload) ? payload.seed : undefined
+  return isObject(seed) && Array.isArray(seed.parts) ? (seed as unknown as AssemblyListState) : undefined
 }

@@ -382,12 +382,14 @@ describe('an overlap-extension part in a plan', () => {
     expect(isFailure(plan) ? plan.reason : '').toBe('Cassette cannot be made by overlap extension: a part of 55 bp is shorter than the 60 bp that two outer primers and two tiles need')
   })
 
-  it('names a part at whose ends no outer primer can be designed: the failure says so and offers no button, and the part is not called too long to be carried', () => {
+  it('names a part whose outer primers pair with it more than once: the failure says so and offers no button, and the part is not called too long to be carried', () => {
+    // A tandem repeat has no unique 3' end at all. Since 08.12.2026 (issues #243 and #240) that no longer refuses an outer primer, whose label says how many sites its 3' end matches; what stops this
+    // part is that the tiles cannot be placed between outer primers that pair with it at many places, and the failure names that.
     const repeat: CloningPart = { id: 'X', name: 'Cassette', sequence: 'CAGT'.repeat(50), madeBy: 'overlap' }
     const plan = planCloning([part('A', 600, 1), repeat, part('B', 600, 3), part('C', 600, 4)], { chemistry: 'typeIIS', typeIIS: { stages: 'single' } })
     expect(isFailure(plan)).toBe(true)
     if (!isFailure(plan)) return
-    expect(plan.reason).toMatch(/^Cassette \(200 bp\) is made by overlap extension and needs an outer primer at each end: no annealing part passes at its start/)
+    expect(plan.reason).toBe('Cassette: an outer primer pairs with the part more than once, so the tiles cannot be placed between them')
     expect(plan.reason).not.toContain('too long to be carried')
     expect(plan.fixes).toBeUndefined()
   })
@@ -403,7 +405,7 @@ describe('an overlap-extension part in a plan', () => {
     expect(plan.verification.circleEqualsTarget).toBe(true)
   })
 
-  it('is its own template: a repeat of its first 130 bases elsewhere in the construct it was cut from stops a PCR of the part on that construct, and no PCR of the assembled part', () => {
+  it('is its own template: a repeat of its first 130 bases elsewhere in the construct it was cut from makes the PCR of the part on that construct bind twice, and not the PCR of the assembled part', () => {
     const base = randomDna(3000, 61)
     const stretch = base.slice(1000, 1300)
     const construct = base.slice(0, 2000) + stretch.slice(0, 130) + base.slice(2130)
@@ -411,8 +413,14 @@ describe('an overlap-extension part in a plan', () => {
     const options = { chemistry: 'typeIIS', typeIIS: { stages: 'single' } } as const
     const byPcr = planCloning([part('A', 600, 1), asked(), part('B', 600, 3), part('C', 600, 4)], options)
     const byTiles = planCloning([part('A', 600, 1), asked('overlap'), part('B', 600, 3), part('C', 600, 4)], options)
-    expect(isFailure(byPcr)).toBe(true)
-    expect(isFailure(byTiles)).toBe(false)
+    // by PCR on the construct: refused before 08.12.2026 (issues #243 and #240), now planned with the start primer labelled and the second product listed
+    if (isFailure(byPcr)) throw new Error(byPcr.reason)
+    expect(byPcr.primers.some((p) => p.template === 'Cassette' && /its 3′ end matches 2 sites of the template/.test(p.warning ?? ''))).toBe(true)
+    expect(byPcr.verification.problems.some((s) => s.startsWith('Cassette: 2 PCR products'))).toBe(true)
+    // by tiles: the part is its own template, nothing binds twice
+    if (isFailure(byTiles)) throw new Error(byTiles.reason)
+    expect(byTiles.primers.some((p) => (p.warning ?? '').includes('sites of the template'))).toBe(false)
+    expect(byTiles.verification.problems).toEqual([])
   })
 })
 

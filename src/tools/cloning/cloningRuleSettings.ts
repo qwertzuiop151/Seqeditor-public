@@ -10,8 +10,8 @@ import type { PlanOptions } from './planCloning'
 export const CLONING_RULES_KEY = 'seqeditor.cloning.rules.v1'
 const stored = storedKey(CLONING_RULES_KEY)
 
-/** The rules a person can set: the numbers of CloningRules. (allowRuleMisses is the logic of the two planning passes, nearCopyMismatch only the threshold of a report.) */
-export type SettableRule = Exclude<keyof CloningRules, 'allowRuleMisses' | 'nearCopyMismatch'>
+/** The rules a person can set: the numbers of CloningRules. (allowRuleMisses and allowSharedEnds are the logic of the planning passes, nearCopyMismatch only the threshold of a report.) */
+export type SettableRule = Exclude<keyof CloningRules, 'allowRuleMisses' | 'allowSharedEnds' | 'nearCopyMismatch'>
 export type RuleOverrides = Readonly<Partial<Record<SettableRule, number>>>
 
 export const RULE_GROUPS = ['Annealing part', 'Oligos', 'Gibson overlaps', 'Type IIS overhangs', 'Short parts'] as const

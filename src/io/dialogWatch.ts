@@ -74,6 +74,20 @@ const failureSteps = (steps: DialogStep[]) => steps.filter((s) => s.step === 'no
 let log: DialogStep[] = []
 let loaded = false
 
+/** Native dialogs asked for and not yet answered, counted per button. */
+const onItsWay = new Map<DialogPurpose, number>()
+
+/**
+ * Is the native dialog of this button already on its way: asked for, and neither picked, cancelled nor failed?
+ * A second click of the same button must ask for nothing. On a PC whose Windows dialog appears after 20 s or more
+ * the button was pressed again because nothing showed, and 2 and then 3 dialogs opened at once (issue #221,
+ * measured 08.12.2026: 7 of 7 dialogs late, one button pressed twice within 3 s and then three times within 5 s).
+ * Only the native route counts: the web build's file input gives no answer a missing dialog could be told from.
+ */
+export function isDialogOnItsWay(purpose: DialogPurpose): boolean {
+  return (onItsWay.get(purpose) ?? 0) > 0
+}
+
 function load(): DialogStep[] {
   if (!loaded) {
     log = readJSON<DialogStep[]>(KEY, []).filter((s) => s && typeof s.at === 'string')
@@ -208,6 +222,7 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
   const since = () => Date.now() - t0
 
   record({ ms: 0, purpose, route, step: 'requested' })
+  if (route === 'native') onItsWay.set(purpose, (onItsWay.get(purpose) ?? 0) + 1)
 
   const onBlur = () => {
     if (focusLeft || done) return
@@ -244,6 +259,7 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
   }, NO_DIALOG_GIVE_UP)
 
   const end = () => {
+    if (!done && route === 'native') onItsWay.set(purpose, Math.max(0, (onItsWay.get(purpose) ?? 0) - 1))
     done = true
     win?.removeEventListener('blur', onBlur)
     clearTimeout(slowTimer)
@@ -280,6 +296,7 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
 /** Test/harness seam — forget everything recorded so far. */
 export function clearDialogSteps(): void {
   log = []
+  onItsWay.clear()
   loaded = true
   writeJSON(KEY, log)
 }

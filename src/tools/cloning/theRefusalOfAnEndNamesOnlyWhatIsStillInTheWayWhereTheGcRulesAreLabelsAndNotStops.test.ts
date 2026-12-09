@@ -1,6 +1,8 @@
 // The refusal of an end of a part names the condition that was actually checked. In the first pass the G/C rules are stops and the refusal names the ones a candidate misses. In the second pass
 // (allowRuleMisses) they are labels: a candidate that misses them is taken, so the refusal that is left names only what is still in the way, a 3' end that is not unique, an overlap that is not unique. A repeat of
 // 200 bp (AAT again and again) has no unique 3' end at all, so no setting of the G/C rules gives it a primer; the message used to say "fewer than 10 G/C" there and read as a rule that can be lowered (30.11.2026).
+// The uniqueness is a label too in the LAST attempt of planCloning (allowSharedEnds, issues #243 and #240), so a plan no longer ends in this refusal; the annealing part of an end stays refused in the two passes
+// before it, which is what the first describe pins.
 import { describe, expect, it } from 'vitest'
 import { chooseAnnealing, plainTpl, tplSlice } from './primerDesign'
 import { chooseOverlap, circularPool } from './gibsonPlan'
@@ -28,23 +30,26 @@ describe('the annealing part of an end that no unique 3\u2032 end exists for', (
 })
 
 describe('the plan of a list with a repeat among its parts', () => {
+  // Until 08.12.2026 (issues #243 and #240) a part with no unique 3' end at all was refused here, and the refusal named that and nothing of G/C. The last attempt of the planner now takes the best candidate
+  // for such an end and labels the primer with the number of sites its 3' end matches; what still stops a part names what is still in the way.
   const list = (leader: CloningPart): CloningPart[] => [part('A', 600, 1), leader, part('B', 600, 3), part('C', 600, 4)]
-  const reasonOf = (leader: CloningPart): string => {
-    const plan = planCloning(list(leader), { chemistry: 'typeIIS', typeIIS: { stages: 'single' } })
-    if (!isFailure(plan)) throw new Error('expected no plan')
-    return plan.reason
-  }
+  const planOfLeader = (leader: CloningPart) => planCloning(list(leader), { chemistry: 'typeIIS', typeIIS: { stages: 'single' } })
 
-  it('says that no 3\u2032 end is unique, and nothing of G/C, for a part made by overlap extension', () => {
-    const reason = reasonOf({ id: 'X', name: 'leader', sequence: REPEAT_200, madeBy: 'overlap' })
-    expect(reason).toBe(`leader (200 bp) is made by overlap extension and needs an outer primer at each end: no annealing part passes at its start (${NOT_UNIQUE}) or at its end (${NOT_UNIQUE})`)
-    expect(reason).not.toContain('G/C')
+  it('names the tiles, and nothing of G/C or of the 3\u2032 end, for a part made by overlap extension: its outer primers are labelled, and the tiles cannot be placed between primers that pair with the part more than once', () => {
+    const plan = planOfLeader({ id: 'X', name: 'leader', sequence: REPEAT_200, madeBy: 'overlap' })
+    if (!isFailure(plan)) throw new Error('expected no plan')
+    expect(plan.reason).toBe('leader: an outer primer pairs with the part more than once, so the tiles cannot be placed between them')
+    expect(plan.reason).not.toContain('G/C')
+    expect(plan.reason).not.toContain(NOT_UNIQUE)
   })
 
-  it('says it for a part that no way was chosen for, before the sentence that it is too long to be carried', () => {
-    const reason = reasonOf({ id: 'X', name: 'leader', sequence: REPEAT_200 })
-    expect(reason).toMatch(/^leader \(200 bp\): no annealing part passes at its start \(its 3\u2032 end is not unique on the template\) or at its end \(its 3\u2032 end is not unique on the template\); too long to be carried/)
-    expect(reason).not.toContain('G/C')
+  it('plans a part that no way was chosen for, with primers whose labels say that their 3\u2032 ends match many sites, and no refusal about its length', () => {
+    const plan = planOfLeader({ id: 'X', name: 'leader', sequence: REPEAT_200 })
+    if (isFailure(plan)) throw new Error(plan.reason)
+    const ends = plan.primers.filter((p) => p.template === 'leader')
+    expect(ends).toHaveLength(2)
+    for (const p of ends) expect(p.warning).toMatch(/its 3\u2032 end matches (at least )?\d+ sites of the template \(last 12 nt, both strands\)/)
+    expect(plan.primers.filter((p) => p.template !== 'leader').every((p) => !(p.warning ?? '').includes('sites of the template'))).toBe(true)
   })
 })
 

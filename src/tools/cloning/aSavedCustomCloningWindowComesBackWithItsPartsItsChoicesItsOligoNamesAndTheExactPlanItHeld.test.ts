@@ -48,6 +48,7 @@ describe.each(states.map((s) => [s.name, s] as const))('the saved window %s', (_
     expect(back.enzymes).toEqual(original.enzymes)
     expect(back.overhangs).toEqual(original.overhangs)
     expect(back.junctionEnzymes).toEqual(original.junctionEnzymes)
+    expect(back.overlapSides).toEqual(original.overlapSides)
     expect(back.list).toEqual(original.list)
     expect(back.oligoNames).toEqual(original.oligoNames)
     expect(back.plan?.outcome).toEqual(original.plan?.outcome)
@@ -313,6 +314,53 @@ describe('a file that is not a saved Custom cloning window is refused, and the s
     expect(cloningDocumentOfPayload({})).toBeUndefined()
     expect(cloningDocumentOfPayload(undefined)).toBeUndefined()
     expect(cloningDocumentOfPayload({ document: doc })).toBe(doc)
+  })
+})
+
+describe('the side of a Gibson overlap, chosen at a junction, is kept by the file (issue #241)', () => {
+  const state = states.find((s) => s.name === 'gibson-overlap-side-chosen')!
+  const original = state.document
+  const text = serializeCloningDocument(original)
+  const back = parseCloningDocument(text)
+  const [key, side] = Object.entries(original.overlapSides ?? {})[0]
+  const junctionOf = (d: CloningDocument) => {
+    const plan = d.plan!.outcome
+    if (isFailure(plan)) throw new Error('the state holds a plan')
+    return plan.junctions.find((j) => j.afterPart === 1)!
+  }
+
+  it('writes the side under the two ids of the neighbouring parts, and the plan of the file has the overlap on that side', () => {
+    expect(key).toBe(`${original.parts[1].id}|${original.parts[2].id}`)
+    expect(['left', 'right']).toContain(side)
+    expect(JSON.parse(text).overlapSides).toEqual({ [key]: side })
+    expect(back.overlapSides).toEqual({ [key]: side })
+    expect(junctionOf(original).overlapOn).toBe(side)
+    expect(junctionOf(back).overlapOn).toBe(side)
+    // the choice is part of the question the planners were asked: a side other than the plan would have made without it
+    const options = restoredPlanOf(back)!.job.options.gibson
+    expect(Object.values(options?.overlapOn ?? {})).toEqual([side])
+  })
+
+  it('is another question than the same window without the choice, so that a plan made without it is asked again', () => {
+    const without: CloningDocument = { ...original, overlapSides: {} }
+    expect(keyOf(original)).not.toBe(keyOf(without))
+    expect(keyOf(back)).toBe(keyOf(original))
+  })
+
+  it('counts as a change when it changes, and a file without the member (written before the choice existed) reads as none', () => {
+    const snap = (d: CloningDocument) => cloningSnapshotOf({ ...d, oligoNamesGiven: 0, listChosenHere: false })
+    expect(JSON.stringify(snap({ ...original, overlapSides: {} }))).not.toBe(JSON.stringify(snap(original)))
+    const old = JSON.parse(text) as Record<string, unknown>
+    delete old.overlapSides
+    expect(parseCloningDocument(JSON.stringify(old)).overlapSides).toEqual({})
+    // a window with no choice writes no member either: a file of a window that never had one is the file it was
+    expect(JSON.parse(serializeCloningDocument({ ...original, overlapSides: {} })).overlapSides).toBeUndefined()
+  })
+
+  it('refuses a member that is not a table of choices, by the word of the other choices', () => {
+    const wrong = JSON.parse(text) as Record<string, unknown>
+    wrong.overlapSides = [side]
+    expect(() => parseCloningDocument(JSON.stringify(wrong))).toThrow('The Custom cloning file is incomplete (choices).')
   })
 })
 

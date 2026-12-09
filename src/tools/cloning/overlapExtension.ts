@@ -342,3 +342,9 @@ export function simulateOverlapExtension(oligos: readonly PoolStrand[], region: 
   const strangers = [...strands].filter((s) => !region.includes(s) && !rc.includes(s))
   return { fullLength: strands.has(region) && strands.has(rc), strangers, strands: strands.size }
 }
+
+/**
+ * The words of the steps for a part made by overlap extension (the lab's protocol, 30.11.2026): the overlap extension IS the PCR, the tiles diluted 1:100 and the two outer primers at working concentration. The line of
+ * the steps (madeParts.ts) and the row of the part in the section Steps of the window (PlanSteps.tsx) say it in these words, defined once here.
+ */
+export const overlapExtensionStepText = (tileNames: readonly string[]): string => `at working concentration with ${tileNames.join(' + ')} diluted 1:100 (overlap extension)`

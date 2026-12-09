@@ -20,7 +20,10 @@ export default function TopologyToggle({
   onChange,
   circularHint,
   linearHint,
+  dataTour,
 }: {
+  /** The `data-tour` value of the switch when a tour step points at it (src/tour/tourDefs.ts). */
+  dataTour?: string
   circular: boolean
   onChange: (circular: boolean) => void
   /** What being circular means for THIS tool, e.g. "one cut → one fragment". */
@@ -28,7 +31,7 @@ export default function TopologyToggle({
   linearHint: string
 }) {
   return (
-    <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+    <span data-tour={dataTour} style={{ marginLeft: 'auto', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
       <span style={{ opacity: 0.6, fontSize: 12 }}>Topology:</span>
       <button
         type="button"

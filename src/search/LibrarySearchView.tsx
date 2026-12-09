@@ -248,7 +248,7 @@ export default function LibrarySearchView({
           rows of their own); the folders and the status in the row below it. */}
       <div style={rowStyle}>
         <span style={inlineLabel}>Search in</span>
-        <div className="bp3-button-group bp3-small">
+        <div className="bp3-button-group bp3-small" data-tour="library-mode">
           {MODES.map((m) => (
             <button
               key={m.id}
@@ -266,7 +266,7 @@ export default function LibrarySearchView({
             field rule in index.css, with the search glyph. */}
         {/* UI prototype 5: once a folder is chosen and nothing is typed, the query is THE input field that is the next step
             (src/ui/nextStepField.tsx); the search runs as one types, so the attached "Search" puts the caret in the field. */}
-        <div className={`bp3-input-group bp3-small ${nextFieldClass(folders.length > 0 && text === '')}`} style={{ flex: 1, minWidth: 160 }}>
+        <div className={`bp3-input-group bp3-small ${nextFieldClass(folders.length > 0 && text === '')}`} data-tour="library-query" style={{ flex: 1, minWidth: 160 }}>
           <span className="bp3-icon bp3-icon-search app-next-field__glyph" />
           <input
             ref={queryRef}
@@ -307,6 +307,7 @@ export default function LibrarySearchView({
           folders={folders}
           onRemove={removeFolder}
           onAdd={addFolder}
+          dataTour="library-folders"
           style={{ padding: 0, borderBottom: 'none' }}
         >
           {folders.length > 0 && (
@@ -437,7 +438,7 @@ export default function LibrarySearchView({
             <div style={{ minWidth: totalW }}>
               {/* Sticky header: click a label to sort by that characteristic (again = reverse,
                   again = off); drag the right edge to resize the column. */}
-              <div style={{ ...headerRowStyle, gridTemplateColumns: template }}>
+              <div data-tour="library-results" style={{ ...headerRowStyle, gridTemplateColumns: template }}>
                 <span />
                 {cols.map((c) => (
                   // A column header that sorts is a control, so it answers the keyboard and reports

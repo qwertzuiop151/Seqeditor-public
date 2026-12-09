@@ -1,9 +1,9 @@
 // One junction as one line for the embedded sequence view: the end of the PCR product on the left of the junction, N between, the end of the
-// PCR product on the right, in the sequence they have as products (tails included). Each oligo is drawn from its 5' end as far as its tail and
-// the first ANNEAL_SHOWN bases of its annealing part reach, NOT over its whole length (an oligo of 106 nt with a tail of 18 is drawn 28 nt long, whatever
-// the plan prescribes; its whole length and bases are in the oligo table and in the note of its bar), and cut into what its stretches are for
-// (recognition site, overhang or overlap, the part that anneals; the clamp and the spacer are not drawn), so that the two ends that
-// complement each other can be read next to each other and the enzyme's cut sites, drawn by the view itself, fall where they should.
+// PCR product on the right, in the sequence they have as products (tails included). Each oligo is drawn over its WHOLE length, to its last base, so that
+// its arrowhead stands at its 3' end (issue #237, his choice of 09.12.2026: before, an oligo was drawn only as far as its tail and ten bases of its annealing
+// part, an oligo of 103 nt 59 nt long, and the arrowhead stood inside its pairing stretch); a long oligo makes the row run on to a second line of the view.
+// It is cut into what its stretches are for (recognition site, overhang or overlap, the part that anneals; the clamp and the spacer are not drawn), so that the
+// two ends that complement each other can be read next to each other and the enzyme's cut sites, drawn by the view itself, fall where they should.
 // Pure: the view that shows it is EmbeddedSequenceView.
 import { revComp } from '../../util/dna'
 import { APPEARANCE_PALETTE } from '../../editor/appearance'
@@ -15,9 +15,6 @@ import { OLIGO_ROLE_COLOR, oligoSegmentLabel, oligoSegments, oligoTailNote, pair
 export const JUNCTION_GAP = 10
 /** The letter size of the Custom cloning window: its own and fixed, whatever the app-wide size is (02.11.2026: 15; the maps work at 7). */
 export const CLONING_CHAR_WIDTH = 15
-
-/** Bases of the annealing part shown behind the tail: enough to see where the tail ends and the oligo begins to pair, short enough for one row. */
-const ANNEAL_SHOWN = 10
 
 /** The colour of the stretch of an oligo that pairs with the template. */
 const ANNEAL_COLOR = '#d6dbe6'
@@ -71,8 +68,8 @@ export interface JunctionLine {
 type JunctionLineResult = { ok: true; line: JunctionLine } | { ok: false; reason: string }
 
 /**
- * The oligo whose drawing is exactly the range `sel` (a primer clicked on the line selects its whole stretch), or null. A line draws only the 5' part of each oligo, so the bases of that
- * stretch are NOT the oligo: whoever copies a clicked primer has to be handed the whole oligo of the plan, and the one this bar was drawn from, not one that carries the same name.
+ * The oligo whose drawing is exactly the range `sel` (a primer clicked on the line selects its whole stretch), or null. A line draws each oligo whole, but a reverse oligo as its reverse complement on the top strand, so the
+ * bases under its bar are NOT the oligo as it is ordered: whoever copies a clicked primer has to be handed the oligo of the plan, and the one this bar was drawn from, not one that carries the same name.
  */
 export function primerAtRange(line: JunctionLine, sel: { start: number; end: number }): DesignedPrimer | null {
   const hit = Object.values(line.features).find((f) => f.type === 'PCR_primer' && f.start === sel.start && f.end === sel.end)
@@ -126,11 +123,9 @@ export function junctionLine(plan: CloningPlan, j: Junction, binding: Map<string
   if (!la.endsWith(revTop)) return { ok: false, reason: `${rev.name} is not at the end of the PCR product ${left.name}.` }
   if (!ra.startsWith(fwdSeq)) return { ok: false, reason: `${fwd.name} is not at the start of the PCR product ${right.name}.` }
 
-  // each end is the 5' part of its oligo: the tail and the first bases of the annealing part (the oligo is named whole, its sequence is in the note)
-  // an overlap is the start of the part on the right of the junction, so that end shows at least the whole overlap
-  const shownOf = (p: DesignedPrimer) => Math.min(p.sequence.length, Math.max(p.tail.length + ANNEAL_SHOWN, j.kind === 'overlap' ? j.sequence.length + 4 : 0))
-  const leftShown = shownOf(rev)
-  const rightShown = shownOf(fwd)
+  // each end is the whole oligo as it stands in the product: the left end is the reverse complement of the reverse oligo, the right end the forward oligo itself (checked above)
+  const leftShown = rev.sequence.length
+  const rightShown = fwd.sequence.length
   const leftEnd = la.slice(la.length - leftShown)
   const rightEnd = ra.slice(0, rightShown)
   const rightAt = leftEnd.length + JUNCTION_GAP

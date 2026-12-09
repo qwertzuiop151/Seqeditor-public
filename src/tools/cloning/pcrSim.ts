@@ -54,8 +54,13 @@ export function pcrProducts(template: string, circular: boolean, forward: string
  * The product a primer pair is designed to make among all it makes: the one where both primers match the template over the whole
  * of their annealing part (a side product comes from a partial 3' match somewhere else). With none of them matching in full, the
  * first product stands in.
+ *
+ * `within` is where the part lies on the template (the first base and the length), when that is known. Only a product whose two annealing parts
+ * both lie inside it can be the one the primers were designed for: a copy of the part elsewhere on the template (a repeat, a part of a
+ * mitogenome) gives primers that match in full at every copy, and the longest product among them is a pair taken from two different copies,
+ * not the part (issues #243 and #240). Where no product lies inside it (a template that does not hold the part where it says), all products are looked at.
  */
-export function intendedProduct(products: PcrProduct[], template: string, circular: boolean, forwardAnnealing: string, reverseAnnealing: string): PcrProduct | null {
+export function intendedProduct(products: PcrProduct[], template: string, circular: boolean, forwardAnnealing: string, reverseAnnealing: string, within?: { start: number; length: number }): PcrProduct | null {
   if (!products.length) return null
   const t = template.toUpperCase()
   const n = t.length
@@ -65,8 +70,11 @@ export function intendedProduct(products: PcrProduct[], template: string, circul
   }
   const fa = forwardAnnealing.toUpperCase()
   const ra = reverseAnnealing.toUpperCase()
-  const full = products.filter((p) => at(p.forward3 - fa.length + 1, fa.length) === fa && at(p.reverse3, ra.length) === revComp(ra))
-  return full.length ? full.reduce((a, b) => (b.sequence.length > a.sequence.length ? b : a)) : products[0]
+  const lies = (start: number, len: number): boolean => (within ? (circular ? mod(start - within.start, n) : start - within.start) + len <= within.length && (circular || start >= within.start) : true)
+  const inside = within ? products.filter((p) => lies(p.forward3 - fa.length + 1, fa.length) && lies(p.reverse3, ra.length)) : products
+  const among = inside.length ? inside : products
+  const full = among.filter((p) => at(p.forward3 - fa.length + 1, fa.length) === fa && at(p.reverse3, ra.length) === revComp(ra))
+  return full.length ? full.reduce((a, b) => (b.sequence.length > a.sequence.length ? b : a)) : among[0]
 }
 
 // The upper-cased template with its circular wrap, kept for the last few templates: the planners ask siteCount

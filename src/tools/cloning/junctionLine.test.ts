@@ -59,7 +59,7 @@ describe('one line per junction', () => {
       }
     })
 
-    it(`${label}: the 5' part of each oligo is drawn, its site/overhang/overlap stretches lie where the oligo says, and no clamp or spacer is drawn`, () => {
+    it(`${label}: each oligo is drawn whole, its site/overhang/overlap stretches lie where the oligo says, and no clamp or spacer is drawn`, () => {
       const { plan, binding } = plan4(opt, 7)
       for (const j of plan.junctions) {
         const r = junctionLine(plan, j, binding)

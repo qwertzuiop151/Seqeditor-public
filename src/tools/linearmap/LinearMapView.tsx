@@ -254,7 +254,7 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
             ? `Selection ${formatNumber(region.start)}-${formatNumber(region.end)} (${formatNumber(L)} of ${formatNumber(region.total)} bp)`
             : `Whole sequence (${formatNumber(L)} bp)`}
         </span>
-        <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Drawing">
+        <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Drawing" data-tour="slide-style">
           {DRAWINGS.map((d) => {
             const blocked = d.key === 'ogdraw-circular' ? circularBlocked : null
             return (
@@ -266,7 +266,7 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
           })}
         </div>
         {/* R61: the one next step is the save; blue only while it can act (a grey blue read as "press me" with nothing to save). */}
-        <button type="button" className={canSave ? 'bp3-button bp3-intent-primary bp3-icon-export' : 'bp3-button bp3-icon-export'} onClick={save} disabled={!canSave}>Save PowerPoint</button>
+        <button type="button" className={canSave ? 'bp3-button bp3-intent-primary bp3-icon-export' : 'bp3-button bp3-icon-export'} data-tour="slide-save" onClick={save} disabled={!canSave}>Save PowerPoint</button>
         {message && <span className="lmap-message">{message}</span>}
         {engine === 'boxes' && 'error' in res && <span className="lmap-message">{res.error}</span>}
         {og && 'error' in og && <span className="lmap-message">{og.error}</span>}
@@ -278,7 +278,7 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
         </div>
         <div className="lmap-divider lmap-divider--col" onMouseDown={(e) => startDrag(e, 'left')} />
         <div className="lmap-right" ref={rightRef}>
-          <div className="lmap-list" style={{ height: `${split.top * 100}%` }}>
+          <div className="lmap-list" data-tour="slide-features" style={{ height: `${split.top * 100}%` }}>
             <div className="lmap-list-head">
               <input className="bp3-input lmap-search" placeholder="Filter annotations" value={filter} onChange={(e) => setFilter(e.target.value)} />
               <label className="lmap-check"><input type="checkbox" checked={showPrimers} onChange={(e) => setShowPrimers(e.target.checked)} /> Show primers ({primerCount})</label>
@@ -324,7 +324,7 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
             </div>
           </div>
           <div className="lmap-divider lmap-divider--row" onMouseDown={(e) => startDrag(e, 'top')} />
-          <div className="lmap-preview">
+          <div className="lmap-preview" data-tour="slide-preview">
             {engine === 'boxes'
               ? (ok ? <SlidePreview res={ok} title={title} /> : null)
               : ogOk ? <img className="lmap-slide lmap-ogdraw" alt={`${engine === 'ogdraw-circular' ? 'Circular' : 'Linear'} OGDRAW map`}

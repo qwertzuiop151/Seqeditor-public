@@ -26,6 +26,14 @@
 // and MFE + partition function take 8 to 11 % longer (1,000 bases 2.33 to 2.39 s instead of 2.11; 2,000 bases 13.94 to 14.23 s instead of 12.9 to
 // 13.1), because the rescaled energies are not integers and their Boltzmann factors are computed instead of read from a table. The estimate below
 // stays within that 10 %, less than the difference between two PCs; the length limit is unchanged.
+// ISOLATED BASE PAIRS ALLOWED (the window starts with them since 08.12.2026, rnaFoldSettings.ts; the table above is the excluded case, `--noLP`): the same probe with
+// `RNA_PROBE_LONELY_PAIRS=allowed`, two rounds alternating with the excluded case on the same PC and day, the full fold (MFE and partition function), seconds:
+//   bases      300    500    1,000          1,500   2,000
+//   excluded   0.16   0.46   2.15, 2.10     6.65    14.53, 13.52
+//   allowed    0.24   0.77   3.68, 3.56     9.66    20.64, 20.70
+// 1.5 to 1.7 times as long, because more pairs may form. That day the excluded case was 8 to 12 % above the fit of 07.12.; the estimate for the allowed case is fitted to
+// its own numbers (within 3.2 % of each). The limit of 2,000 bases is NOT changed here: in the window's start state it takes about 20 s instead of about 13 s
+// (a limit of about 1,700 bases would keep the 13 s); the length is his to choose.
 import { formatNumber } from '../../util/formatNumber'
 
 export const MAX_FOLD_LENGTH = 2000
@@ -56,12 +64,16 @@ export function foldLengthVerdict(length: number): FoldLengthVerdict {
 
 /**
  * Estimated duration of the whole calculation (MFE and partition function) in seconds on the development PC, c2 n^2 + c3 n^3 fitted to the
- * measurements above. Another PC is faster or slower by a constant factor; the window shows it as an estimate ("about N s") once it is above a
- * few seconds.
+ * measurements above, for isolated base pairs excluded (`noLonelyPairs`) or allowed. Another PC is faster or slower by a constant factor; the window
+ * shows it as an estimate ("about N s") once it is above a few seconds.
  */
-export function estimateFoldSeconds(length: number): number {
+export function estimateFoldSeconds(length: number, noLonelyPairs: boolean): number {
   const n = Math.max(0, length)
-  return ESTIMATE_C2 * n * n + ESTIMATE_C3 * n * n * n
+  const c2 = noLonelyPairs ? ESTIMATE_C2 : ESTIMATE_ALLOWED_C2
+  const c3 = noLonelyPairs ? ESTIMATE_C3 : ESTIMATE_ALLOWED_C3
+  return c2 * n * n + c3 * n * n * n
 }
 const ESTIMATE_C2 = 9.3e-7
 const ESTIMATE_C3 = 1.15e-9
+const ESTIMATE_ALLOWED_C2 = 2.29e-6
+const ESTIMATE_ALLOWED_C3 = 1.39e-9

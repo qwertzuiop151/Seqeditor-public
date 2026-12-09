@@ -19,6 +19,7 @@ import { KEYBOARD_PATHS } from './keyboardPaths'
 import { itemUnavailableReason, type BarItem, type BarItemCtx } from './barItems'
 import { CHROME_BORDER, CHROME_MUTED, CHROME_TEXT } from '../ui/chromeColors'
 import { appVersion } from '../feedback/feedback'
+import { TOUR_RESTART_EVENT } from '../tour/toursEnabled'
 
 export default function HelpDialog({
   open,
@@ -38,6 +39,17 @@ export default function HelpDialog({
         <div className="app-help__head">
           <strong style={{ fontSize: 15 }}>Shortcuts and modules</strong>
           <span style={{ color: CHROME_MUTED, fontSize: 12 }}>SeqEditor {appVersion()}</span>
+          {/* The tours (src/tour/) start by themselves once; this is the way to see them again: the welcome tour now, the module tours at each module's next opening. */}
+          <button
+            type="button"
+            className="bp3-button bp3-small"
+            onClick={() => {
+              onClose()
+              window.dispatchEvent(new Event(TOUR_RESTART_EVENT))
+            }}
+          >
+            Show tours again
+          </button>
           <button type="button" className="bp3-button bp3-minimal bp3-icon-cross" aria-label="Close" onClick={onClose} />
         </div>
 

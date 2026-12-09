@@ -114,7 +114,7 @@ export default function PartsRing({ model, size, selectedKey, hoverKey, onHover,
         viewBox={`0 ${VERTICAL_CROP} ${box} ${height}`}
         role="group"
         aria-label={`Parts of the circle, ${n} in order, ${formatNumber(model.totalBp)} bp`}
-        style={{ display: 'block', overflow: 'visible', touchAction: 'none', cursor: drag ? 'grabbing' : undefined }}
+        style={{ display: 'block', overflow: 'visible', touchAction: 'none', userSelect: 'none', cursor: drag ? 'grabbing' : undefined }}
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={() => {

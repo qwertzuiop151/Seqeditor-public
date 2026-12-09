@@ -17,7 +17,7 @@ import type { RnaFoldingAnalysis, RnaFoldingOptions } from './rnaFoldAnalysis'
 import { MAX_FOLD_LENGTH } from './foldLimits'
 import { PROGRESS_AFTER_MS, autoFoldPlan, jobKeyOf, progressOf, type JobKey } from './rnaFoldAutoStart'
 import { regionBases, regionName, regionVerdict, type FoldRegion } from './rnaFoldRegion'
-import { DEFAULT_TEMPERATURE, MAX_TEMPERATURE, MIN_TEMPERATURE, percentText, sameSettings, type FoldMoleculeChoice, type FoldSettings, type LonelyPairs } from './rnaFoldSettings'
+import { DEFAULT_LONELY_PAIRS, DEFAULT_TEMPERATURE, MAX_TEMPERATURE, MIN_TEMPERATURE, noLonelyPairsOf, percentText, sameSettings, type FoldMoleculeChoice, type FoldSettings, type LonelyPairs } from './rnaFoldSettings'
 import { dotPlotSvg, mountainPlotSvg, structureSvg, type ColourMode, type FigureSvg } from './rnaFoldSvg'
 import { STRUCTURE_LABEL, structureText, type StructureKey } from './rnaFoldText'
 import { copyFigureImage, saveFigure } from './rnaFoldExport'
@@ -52,6 +52,8 @@ interface FoldRunning {
   fraction: number
   startedAt: number
   length: number
+  /** Whether isolated base pairs are excluded in this fold: a fold with them allowed takes longer, and the estimate in the progress line follows (foldLimits.ts). */
+  noLonelyPairs: boolean
 }
 
 /** Why no fold is on its way and none is on show for the current settings: the user cancelled it, or it failed. */
@@ -88,7 +90,7 @@ export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?
   const [from, setFrom] = useState(payload.region?.from ?? 1)
   const [to, setTo] = useState(payload.region?.to ?? Math.max(1, payload.sequence.length))
   const [molecule, setMolecule] = useState<FoldMoleculeChoice>('rna')
-  const [lonelyPairs, setLonelyPairs] = useState<LonelyPairs>('excluded')
+  const [lonelyPairs, setLonelyPairs] = useState<LonelyPairs>(DEFAULT_LONELY_PAIRS)
   const [temperature, setTemperature] = useState(DEFAULT_TEMPERATURE)
   const [display, setDisplay] = useState<DisplayOptions>(readDisplay)
   // the fold that finished last stays on show (dimmed) while the next is waited for or runs
@@ -140,7 +142,7 @@ export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?
   const fold = () => {
     if (!verdict.allowed) return
     const bases = basesNow
-    const options: RnaFoldingOptions = { molecule, noLonelyPairs: lonelyPairs === 'excluded', temperature }
+    const options: RnaFoldingOptions = { molecule, noLonelyPairs: noLonelyPairsOf(lonelyPairs), temperature }
     const settings = settingsNow
     const name = regionName(docTitle, region)
     lastStarted.current = jobKeyOf({ molecule, lonelyPairs, temperature, bases })
@@ -153,7 +155,7 @@ export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?
     setNow(Date.now())
     const run = startRnaFold({ sequence: bases, options }, (fraction) => setRunning((r) => (r ? { ...r, fraction } : r)))
     runRef.current = run
-    setRunning({ fraction: 0, startedAt: Date.now(), length: bases.length })
+    setRunning({ fraction: 0, startedAt: Date.now(), length: bases.length, noLonelyPairs: noLonelyPairsOf(lonelyPairs) })
     slowTimer.current = setTimeout(() => setSlow(true), PROGRESS_AFTER_MS)
     run.result
       .then((analysis) => {
@@ -244,19 +246,19 @@ export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?
           </span>
         </div>
         <div style={settingsRowStyle}>
-          <Field label="Region">
+          <Field label="Region" dataTour="rna-region">
             <NumberInput className="bp3-input bp3-small" style={numberStyle} aria-label="Region start" value={from} min={1} max={Math.max(1, length)} onCommit={setFrom} data-rna-from="" />
             <span style={mutedStyle}>to</span>
             <NumberInput className="bp3-input bp3-small" style={numberStyle} aria-label="Region end" value={to} min={1} max={Math.max(1, length)} onCommit={setTo} data-rna-to="" />
           </Field>
-          <Field label="Molecule">
+          <Field label="Molecule" dataTour="rna-molecule">
             {MOLECULES.map((m) => (
               <button key={m.id} type="button" className={segmentButtonClass(molecule === m.id)} title={`${m.label}, ${m.params} parameters`} onClick={() => setMolecule(m.id)} data-rna-choice={`molecule-${m.id}`}>
                 {m.label}
               </button>
             ))}
           </Field>
-          <Field label="Lonely pairs">
+          <Field label="Lonely pairs" dataTour="rna-pairs">
             <button type="button" className={segmentButtonClass(lonelyPairs === 'excluded')} title="Isolated base pairs are not formed" onClick={() => setLonelyPairs('excluded')} data-rna-choice="lonely-excluded">
               Excluded
             </button>
@@ -264,7 +266,7 @@ export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?
               Allowed
             </button>
           </Field>
-          <Field label="Temperature">
+          <Field label="Temperature" dataTour="rna-temperature">
             <NumberInput
               className="bp3-input bp3-small"
               style={{ ...numberStyle, width: 56 }}
@@ -299,7 +301,7 @@ export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?
 
       {done && figures && plots ? (
         <div ref={rowRef} style={{ ...resultRowStyle, opacity: outOfDate ? 0.5 : 1 }} data-rna-result={outOfDate ? 'stale' : 'current'}>
-          <div ref={leftRef} style={{ ...columnStyle, flex: `0 0 calc(${mainShare * 100}% - 4.5px)`, flexDirection: 'row' }}>
+          <div ref={leftRef} data-tour="rna-structures" style={{ ...columnStyle, flex: `0 0 calc(${mainShare * 100}% - 4.5px)`, flexDirection: 'row' }}>
             <div style={{ ...columnStyle, flex: `0 0 calc(${structShare * 100}% - 4.5px)` }}>
               <StructureCard
                 which="mfe"
@@ -327,7 +329,7 @@ export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?
           <SplitHandle direction="col" share={mainShare} onShare={setMainShare} containerRef={rowRef} resetShare={0.68} label="the structure drawings and the plots" />
           <div style={{ ...columnStyle, flex: '1 1 0' }}>
             <DisplayCard display={display} onChange={changeDisplay} entropyScale={done.analysis.entropyScale} />
-            <div ref={plotsRef} style={{ ...columnStyle, flex: '1 1 0', minHeight: 0 }}>
+            <div ref={plotsRef} data-tour="rna-plots" style={{ ...columnStyle, flex: '1 1 0', minHeight: 0 }}>
               <div style={{ ...columnStyle, flex: `0 0 calc(${plotShare * 100}% - 4.5px)`, minHeight: 0 }}>
                 <PlotCard
                   title="Base-pair probabilities (dot plot)"
@@ -379,9 +381,9 @@ export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?
 // the parts of the window
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, children, dataTour }: { label: string; children: ReactNode; dataTour?: string }) {
   return (
-    <span style={fieldStyle}>
+    <span style={fieldStyle} data-tour={dataTour}>
       <span style={mutedStyle}>{label}</span>
       {children}
     </span>
@@ -410,7 +412,7 @@ function SummaryRow({ analysis: a, dimmed }: { analysis: RnaFoldingAnalysis; dim
 
 /** What a running calculation says: the step, the share done and, for a long one, the time against the estimate. */
 function progressText(run: FoldRunning, now: number): { headline: string; share: string; pct: number } {
-  const p = progressOf(run.fraction, run.startedAt, now, run.length)
+  const p = progressOf(run.fraction, run.startedAt, now, run.length, run.noLonelyPairs)
   return {
     headline: `Folding ${formatNumber(run.length)} nt: ${p.step}`,
     share: `${p.pct} %${p.estimateS !== null ? ` · ${p.elapsedS} s of about ${p.estimateS} s` : ''}`,

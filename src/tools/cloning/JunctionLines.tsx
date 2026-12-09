@@ -1,18 +1,21 @@
 // The junctions of a plan, one line each, in the REAL embedded sequence view: the end of the PCR product on the left, N between,
 // the end of the PCR product on the right, the enzyme of the junction ticked so its cut sites are drawn. The two ends that complement each
-// other stand next to each other, and every oligo is drawn from its 5' end as far as its tail and the first bases of its annealing part reach (junctionLine.ts: not over
-// its whole length, which the oligo table states), cut into what its stretches are for.
+// other stand next to each other, and every oligo is drawn over its whole length, to its last base (junctionLine.ts; issue #237), cut into what its stretches are for.
 // A part made by overlap extension has a row of its own in the same area, in the order of the ring: the junction into the part, the part (its PCR product with the outer primers, the tiles on their strands and the
 // overlaps they share, overlapExtensionLine.ts), the junction out of it (30.11.2026: the part has a row of its own, as every pair of overlapping primers has one).
 import { lazy, Suspense, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { JUNCTION_PILL } from '../../ui/ringDrawing'
 import { revealClearOfPinnedBars } from '../revealClearOfPinnedBars'
 import { toolMuted } from '../toolWindowStyles'
-import type { CloningPlan } from './cloningTypes'
+import type { CloningPlan, Junction } from './cloningTypes'
+import OverlapSideSwitch from './OverlapSideSwitch'
+import PartLabelButton from './PartLabelButton'
+import { labelledPartsOf, partLabel, segmentsOfName, type NameSegment } from './partLabels'
+import { requestPickPart } from './pickRequest'
 import { CLONING_CHAR_WIDTH, junctionLine, primerAtRange, renamableOligoOfBar, type JunctionLine } from './junctionLine'
 import { overlapExtensionLine } from './overlapExtensionLine'
 import type { PartAnnotation } from './partAnnotations'
-import { junctionListOrder, OWN_BASES_LEGEND } from './cloningViewModel'
+import { carriedHosts, junctionListOrder, OWN_BASES_LEGEND } from './cloningViewModel'
 import { isNamedByList } from './primerNames'
 import { useIsShownJunction, useRevealRequest } from './shownJunction'
 
@@ -36,8 +39,9 @@ const pillStyle = (active: boolean): CSSProperties => ({
 })
 
 /** The title of a row: for a junction the field with its bases (the same field as on the ring), then the parts it joins and the note; `data-junction-plan-pill` is where the line from the ring ends. */
-export function RowTitle({ title, note, pill, afterPart }: { title: string; note: string; pill: string | null; afterPart: number | undefined }) {
+export function RowTitle({ title, note, pill, afterPart, segments, overlap }: { title: string; note: string; pill: string | null; afterPart: number | undefined; segments?: readonly NameSegment[]; overlap?: RowOverlap }) {
   const active = useIsShownJunction(afterPart)
+  const told = !!segments?.some((s) => 'part' in s)
   return (
     <div style={rowTitle}>
       {pill && (
@@ -45,10 +49,35 @@ export function RowTitle({ title, note, pill, afterPart }: { title: string; note
           {pill}
         </span>
       )}
-      <span style={{ fontWeight: 600 }}>{title}</span>
+      {told ? (
+        // the parts are told by their labels (PCR 1 | PCR 2): the full name is the tooltip of a label, a click picks the part (its card is the detail window)
+        <span style={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {segments!.map((s, i) =>
+            'part' in s ? (
+              <PartLabelButton key={i} label={s.part.label} name={s.part.name} onPick={() => requestPickPart(s.part.id)} />
+            ) : s.text.trim() ? (
+              <span key={i} style={{ opacity: 0.6 }}>
+                {s.text.trim()}
+              </span>
+            ) : null,
+          )}
+        </span>
+      ) : (
+        <span style={{ fontWeight: 600 }}>{title}</span>
+      )}
       <span style={toolMuted}>{note}</span>
+      {overlap && <OverlapSideSwitch junction={overlap.junction} leftLabel={overlap.leftLabel} rightLabel={overlap.rightLabel} chosen={overlap.chosen} onChoose={overlap.onChoose} />}
     </div>
   )
+}
+
+/** The switch of the side of a Gibson overlap in the title of its row: the labels of the two parts the junction lies between. */
+export interface RowOverlap {
+  junction: Pick<Junction, 'overlapOn' | 'canBeOn'>
+  leftLabel: string
+  rightLabel: string
+  chosen: 'left' | 'right' | undefined
+  onChoose: (side: 'left' | 'right' | null) => void
 }
 
 /**
@@ -87,6 +116,10 @@ interface Row {
   afterPart?: number
   /** A junction row draws the enzyme of the junction and the cut in strong lines, and blanks its N; the row of a part made by overlap extension is a whole product, as tall as its rows. */
   junction: boolean
+  /** The title told by the labels of the parts in it (PCR 1 | PCR 2); none where the list names no part of it. */
+  segments?: NameSegment[]
+  /** Gibson: the side of the overlap, to choose or release. */
+  overlap?: RowOverlap
 }
 
 export default function JunctionLines({
@@ -95,6 +128,9 @@ export default function JunctionLines({
   listNames,
   onRenamePrimer,
   parts = [],
+  overlapPins,
+  onOverlapSide,
+  overlapChoosable,
 }: {
   plan: CloningPlan
   binding: Map<string, number>
@@ -102,8 +138,14 @@ export default function JunctionLines({
   listNames: ReadonlyMap<string, string>
   onRenamePrimer: (sequence: string, name: string) => void
   /** The parts of the list with the annotations of their sources: the row of a part made by overlap extension carries them as the assembly map does. */
-  parts?: readonly { id: string; annotations?: PartAnnotation[] }[]
+  parts?: readonly { id: string; name?: string; madeBy?: string; annotations?: PartAnnotation[] }[]
+  /** Gibson: the amplicon the user chose to carry the overlap of a junction, by the id of the part the junction follows, how to choose or release one, and whether it can be chosen at all. */
+  overlapPins?: Record<string, string>
+  onOverlapSide?: (partId: string, side: 'left' | 'right' | null) => void
+  overlapChoosable?: boolean
 }) {
+  const carried = useMemo(() => carriedHosts(plan), [plan])
+  const labelled = useMemo(() => labelledPartsOf(parts, new Set(carried.keys())), [parts, carried])
   const rows = useMemo(() => {
     const out: Row[] = []
     plan.junctions.forEach((j, i) => {
@@ -112,9 +154,15 @@ export default function JunctionLines({
       const made = part && plan.made?.find((m) => m.mode === 'overlap' && m.id === part.id)
       const oe = made ? overlapExtensionLine(plan, made, parts) : null
       if (made && oe) {
-        out.push({ key: `oe-${made.id}`, viewName: `cc-overlap-extension-${made.id.replace(/[^\w-]/g, '_')}`, title: made.name, note: `overlap extension, assembled from ${made.oligos.length} oligos, ${oe.sequence.length} bp`, line: oe, reason: '', junction: false, pill: null })
+        out.push({ key: `oe-${made.id}`, viewName: `cc-overlap-extension-${made.id.replace(/[^\w-]/g, '_')}`, title: made.name, note: `overlap extension, assembled from ${made.oligos.length} oligos, ${oe.sequence.length} bp`, line: oe, reason: '', junction: false, pill: null, segments: labelled.filter((p) => p.id === made.id).map((p) => ({ part: p })) })
       }
       const r = junctionLine(plan, j, binding)
+      // the two parts the junction lies between, by their place in the list (the junction follows part `afterPart`): the labels of the switch of its overlap
+      const li = j.afterPart
+      const ri = li === undefined || !parts.length ? undefined : (li + 1) % parts.length
+      const lp = li === undefined ? undefined : parts[li]
+      const rp = ri === undefined ? undefined : parts[ri]
+      const pinned = lp ? overlapPins?.[lp.id] : undefined
       out.push({
         key: `junction-${i}`,
         viewName: `cc-junction-${i}`,
@@ -125,6 +173,17 @@ export default function JunctionLines({
         line: r.ok ? r.line : null,
         reason: r.ok ? '' : r.reason,
         junction: true,
+        segments: [...segmentsOfName(j.leftPart, labelled), { text: ' | ' }, ...segmentsOfName(j.rightPart, labelled)],
+        overlap:
+          overlapChoosable && onOverlapSide && li !== undefined && ri !== undefined && lp && rp && j.kind === 'overlap'
+            ? {
+                junction: j,
+                leftLabel: partLabel(li, { madeBy: lp.madeBy, carried: carried.has(lp.id) }),
+                rightLabel: partLabel(ri, { madeBy: rp.madeBy, carried: carried.has(rp.id) }),
+                chosen: pinned === 'left' || pinned === 'right' ? pinned : undefined,
+                onChoose: (side) => onOverlapSide(lp.id, side),
+              }
+            : undefined,
       })
     })
     // the junction at the top of the ring (in front of the first part, the one that closes the circle) is the first of the list; a row of a part made by overlap extension stays where the ring has it
@@ -132,15 +191,15 @@ export default function JunctionLines({
     const at = out.findIndex((r) => r.key === `junction-${top}`)
     if (at > 0) out.unshift(...out.splice(at, 1))
     return out
-  }, [plan, binding, parts])
+  }, [plan, binding, parts, carried, labelled, overlapPins, onOverlapSide, overlapChoosable])
   const ownBases = rows.some(({ line }) => line?.ownBases)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {/* a stretch named after a part is made of the construct's own bases: said once, where such a stretch is drawn (the hover note of a bar is not shown by the sequence view) */}
       {ownBases && <div style={toolMuted}>{OWN_BASES_LEGEND}</div>}
-      {rows.map(({ key, viewName, title, note, line, reason, junction, pill, afterPart }) => (
+      {rows.map(({ key, viewName, title, note, line, reason, junction, pill, afterPart, segments, overlap }) => (
         <RowFrame key={key} afterPart={afterPart}>
-          <RowTitle title={title} note={note} pill={pill} afterPart={afterPart} />
+          <RowTitle title={title} note={note} pill={pill} afterPart={afterPart} segments={segments} overlap={overlap} />
           {line ? (
             <Suspense fallback={<div style={{ ...toolMuted, height: 100 }} />}>
               <EmbeddedSequenceView
@@ -155,7 +214,7 @@ export default function JunctionLines({
                 blankN={junction}
                 strongCuts={junction}
                 copyOverride={(sel) => {
-                  // a clicked primer is copied WHOLE, 5' to 3' as it is ordered, although a junction row draws only its 5' part; it is the oligo the bar was drawn from (two oligos may carry one name)
+                  // a clicked primer is copied 5' to 3' as it is ordered (a reverse oligo is drawn as its reverse complement); it is the oligo the bar was drawn from (two oligos may carry one name)
                   return primerAtRange(line, sel)?.sequence.toUpperCase() ?? null
                 }}
                 renameFeature={(bar) => {

@@ -13,6 +13,15 @@ export interface FoldSettings {
   temperature: number
 }
 
+/**
+ * What a new window starts with for isolated base pairs: allowed (his decision of 08.12.2026; RNAfold's own default). The form of the RNAfold web server starts with them excluded (`--noLP`), which is what
+ * the window did before; the choice in the row gives that structure with one click.
+ */
+export const DEFAULT_LONELY_PAIRS: LonelyPairs = 'allowed'
+
+/** The option of the fold (`noLonelyPairs`, ViennaRNA's `--noLP`) that a choice in the row stands for. */
+export const noLonelyPairsOf = (choice: LonelyPairs): boolean => choice === 'excluded'
+
 /** The temperature a new window starts with, and the range the field offers (the calculation itself is right from -10 to 110 C, rnaFoldAnalysis.ts). */
 export const DEFAULT_TEMPERATURE = 37
 export const MIN_TEMPERATURE = 0

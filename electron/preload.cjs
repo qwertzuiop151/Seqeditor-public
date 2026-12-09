@@ -78,6 +78,10 @@ contextBridge.exposeInMainWorld('seqEditorNative', {
   reportUnsaved: (titles) => {
     try { ipcRenderer.sendSync('unsaved:titles', Array.isArray(titles) ? titles.map(String) : []) } catch { /* best effort */ }
   },
+  // Tours (src/tour/): whether they start by themselves. Main says no under a remote-debugging port (every harness and gate), unless SEQEDITOR_TOURS=on.
+  toursEnabled: () => {
+    try { return ipcRenderer.sendSync('tour:enabled') === true } catch { return false }
+  },
   onOpenPaths: (cb) => {
     ipcRenderer.on('app:open-paths', (_e, paths) => cb(Array.isArray(paths) ? paths : []))
     ipcRenderer.send('app:renderer-ready')

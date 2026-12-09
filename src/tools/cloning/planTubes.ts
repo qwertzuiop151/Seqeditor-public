@@ -44,7 +44,15 @@ export interface OverlapChoice {
   gc: number
   /** What the overlap misses of the lab's G/C and length rules, or shares with a near copy in the pool, in words. */
   notes?: string[]
+  /** The amplicons the overlap can be on at this junction (`overlapOnOf` of every carrier that has a valid overlap and that the lab's rules allow): what the switch of the junction offers. */
+  canBeOn?: ('left' | 'right')[]
 }
+
+/**
+ * The amplicon whose primer carries the overlap as its 5' tail. The carrier 'left' (the last bases of the left molecule are the overlap) rides on the forward primer of the RIGHT amplicon, the carrier
+ * 'right' (the first bases of the right molecule) on the reverse primer of the LEFT amplicon. The same function turns it back: the two are each other's inverse. The user's switch speaks of the amplicon.
+ */
+export const overlapOnOf = (carrier: 'left' | 'right'): 'left' | 'right' => (carrier === 'left' ? 'right' : 'left')
 
 export interface GPrimer {
   sequence: string
@@ -97,7 +105,7 @@ export type PlannedTube = TypeIISTube | GibsonTube
 
 /** What each part is amplified from: its source when one is given, otherwise the part itself (an overlap-extension part is amplified from the part as the tiles assemble it). An annealed duplex is amplified from nothing and has no entry. */
 export function partTemplates(prepared: PreparedParts): TemplateMap {
-  return new Map(prepared.parts.filter((p) => p.madeBy !== 'annealed').map((p) => [p.id, p.template ? { seq: p.template.sequence, circular: p.template.circular } : { seq: p.sequence.slice(p.lo, p.hi), circular: false }]))
+  return new Map(prepared.parts.filter((p) => p.madeBy !== 'annealed').map((p) => [p.id, p.template ? { seq: p.template.sequence, circular: p.template.circular, within: { start: p.template.start, length: p.hi - p.lo } } : { seq: p.sequence.slice(p.lo, p.hi), circular: false }]))
 }
 
 const moleculesOf = (t: PlannedTube): GMolecule[] => (t.kind === 'typeIIS' ? t.design.primers.map((p) => p.molecule) : t.molecules)
@@ -114,8 +122,18 @@ const isArcProduct = (id: string) => id.startsWith('arc ')
 
 type Amplicon = CloningPlan['amplicons'][number]
 
-/** What a reaction amplifies from: a part (or the source it sits in) or the product of an earlier reaction. */
-type TemplateMap = Map<string, { seq: string; circular: boolean }>
+/**
+ * What a reaction amplifies from: a part (or the source it sits in) or the product of an earlier reaction. `within` is where the part lies on its source (its first base and its length) when
+ * the source is larger than the part: a copy of the part elsewhere on the source makes products of its own, and the one for the part is the one inside it (pcrSim.intendedProduct).
+ */
+type TemplateMap = Map<string, { seq: string; circular: boolean; within?: { start: number; length: number } }>
+
+/** The sizes of the products of one PCR for a message: the first few in the order the simulation found them, then how many more (every pair of copies of a repeat makes one). */
+function productSizes(products: { sequence: string }[]): string {
+  const sizes = products.map((p) => `${p.sequence.length} bp`)
+  return sizes.length > MAX_SIZES_NAMED ? `${sizes.slice(0, MAX_SIZES_NAMED).join(', ')} and ${sizes.length - MAX_SIZES_NAMED} more` : sizes.join(', ')
+}
+const MAX_SIZES_NAMED = 8
 
 interface Context {
   templates: TemplateMap
@@ -158,9 +176,9 @@ function simulateTypeIIS(tube: TypeIISTube, ctx: Context): TubeOutput | null {
     const fwd = ctx.primerName(tube, i, 'forward')
     const rev = ctx.primerName(tube, i, 'reverse')
     const products = pcrProducts(template.seq, template.circular, entry.forward.sequence, entry.reverse.sequence, 12)
-    const wanted = intendedProduct(products, template.seq, template.circular, entry.forward.annealing, entry.reverse.annealing)
+    const wanted = intendedProduct(products, template.seq, template.circular, entry.forward.annealing, entry.reverse.annealing, template.within)
     if (products.length !== 1) {
-      ctx.problems.push(`${m.name}: ${products.length} PCR products with ${fwd} + ${rev}${products.length ? ` (${products.map((p) => p.sequence.length + ' bp').join(', ')}; the designed one is ${wanted?.sequence.length} bp)` : ''}`)
+      ctx.problems.push(`${m.name}: ${products.length} PCR products with ${fwd} + ${rev}${products.length ? ` (${productSizes(products)}; the designed one is ${wanted?.sequence.length} bp)` : ''}`)
       if (!wanted) continue
     }
     const amplicon = wanted!.sequence
@@ -226,9 +244,9 @@ function simulateGibson(tube: GibsonTube, ctx: Context): TubeOutput | null {
     const fwd = ctx.primerName(tube, i, 'forward')
     const rev = ctx.primerName(tube, i, 'reverse')
     const prods = pcrProducts(template.seq, template.circular, tube.primers[i].forward.sequence, tube.primers[i].reverse.sequence, 12)
-    const wanted = intendedProduct(prods, template.seq, template.circular, tube.primers[i].forward.annealing, tube.primers[i].reverse.annealing)
+    const wanted = intendedProduct(prods, template.seq, template.circular, tube.primers[i].forward.annealing, tube.primers[i].reverse.annealing, template.within)
     if (prods.length !== 1) {
-      ctx.problems.push(`${m.name}: ${prods.length} PCR products with ${fwd} + ${rev}${prods.length ? ` (${prods.map((p) => p.sequence.length + ' bp').join(', ')}; the designed one is ${wanted?.sequence.length} bp)` : ''}`)
+      ctx.problems.push(`${m.name}: ${prods.length} PCR products with ${fwd} + ${rev}${prods.length ? ` (${productSizes(prods)}; the designed one is ${wanted?.sequence.length} bp)` : ''}`)
       if (!wanted) return null
     }
     frags.push(wanted!.sequence)
@@ -308,6 +326,16 @@ function userIndexEndingAt(prepared: PreparedParts, pos: number): number | undef
 }
 
 /**
+ * The index of the span (the molecule the planners were given, in the order they were given them) that ends at construct position `pos`, or undefined: what a choice made for "the junction after
+ * molecule k" is keyed by (the overlap side, like the overhang, is moved to this numbering by `planCloning.movePins`).
+ */
+export function spanIndexEndingAt(prepared: PreparedParts, pos: number): number | undefined {
+  const n = prepared.target.length
+  const i = prepared.spans.findIndex((s) => (s.start + s.length) % n === pos % n)
+  return i < 0 ? undefined : i
+}
+
+/**
  * The names of the oligos that already exist (the lab's own, kept as they are): a number the planner makes up never repeats one of them. Before, an existing
  * oligo named "Primer 3" and the third new oligo shared a name, so that a Tm gap, a binding length and a rename read the wrong one of the two.
  */
@@ -374,7 +402,7 @@ function junctionsOfTube(prepared: PreparedParts, tube: PlannedTube, firstIndex:
       const right = tube.molecules[(i + 1) % tube.molecules.length]
       const where = j.carrier === 'left' ? `last ${j.length} bases of ${left.name}, carried by the forward primer of ${right.name}` : `first ${j.length} bases of ${right.name}, carried by the reverse primer of ${left.name}`
       for (const note of j.notes ?? []) warnings.push(`Junction ${left.name} | ${right.name}: ${note}`)
-      out.push({ index: firstIndex + out.length, leftPart: left.name, rightPart: right.name, kind: 'overlap', sequence: j.sequence, stage: tube.stage, start: j.start, gc: j.gc, where, afterPart: userIndexEndingAt(prepared, left.start + left.length) })
+      out.push({ index: firstIndex + out.length, leftPart: left.name, rightPart: right.name, kind: 'overlap', sequence: j.sequence, stage: tube.stage, start: j.start, gc: j.gc, where, afterPart: userIndexEndingAt(prepared, left.start + left.length), overlapOn: overlapOnOf(j.carrier), ...(j.canBeOn ? { canBeOn: j.canBeOn } : {}) })
     }
   }
   return out

@@ -26,7 +26,7 @@ export const primerKey = (sequence: string): string => sequence.toUpperCase()
 /** A name as it is kept: trimmed, inner white space collapsed. Empty means "no name of its own". */
 export const cleanPrimerName = (name: string): string => name.trim().replace(/\s+/g, ' ')
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** The bases of an oligo as the tables and the plan compare them: capitals, no digits, spaces or 5'/3' marks, U as T (an oligo is its bases, however a cell writes them). */
 export const primerBases = (sequence: string): string => cleanBases(sequence)

@@ -48,6 +48,13 @@ ipcMain.on('save:allow-path', (e, p) => {
   e.returnValue = true
 })
 
+// The tours (src/tour/) start by themselves only in the real app. Every review harness and gate of this repository runs the app under a remote-debugging
+// port, and a tour is a modal layer that would stop each of them at its first click: under such a port there is no tour, unless the run asks for it
+// (SEQEDITOR_TOURS=on, set by the tour's own gate). The renderer asks once, synchronously, before it decides.
+ipcMain.on('tour:enabled', (e) => {
+  e.returnValue = process.env.SEQEDITOR_TOURS === 'on' || !app.commandLine.hasSwitch('remote-debugging-port')
+})
+
 // `extensions` is an optional list of file types to offer, most-wanted first. It exists because the
 // dialog's type dropdown used to be derived from the suggested NAME alone, so a GenBank construct
 // could not be saved as `.sbd` — the row was simply not there (issue #136, "SAVE as doesnt allow to

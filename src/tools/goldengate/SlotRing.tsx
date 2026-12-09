@@ -85,6 +85,7 @@ export default function SlotRing({ model, size = 240, hoverIndex = null, pinnedI
       viewBox={`0 0 ${size} ${size}`}
       role="img"
       aria-label={`Slots of the ring: ${model.filledSlots} of ${n} filled`}
+      data-tour="modular-ring"
       style={{ display: 'block', flex: 'none' }}
     >
       {model.segments.map((s, i) => {

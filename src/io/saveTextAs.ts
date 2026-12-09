@@ -10,7 +10,7 @@
 //
 // SAVE-04 still holds here: a write only ever touches a location the USER picked in a dialog.
 import { downloadText } from './download'
-import { watchDialog } from './dialogWatch'
+import { isDialogOnItsWay, watchDialog } from './dialogWatch'
 import { fileErrorText } from './fileErrorText'
 
 /** The app's prompt dialog, passed in by the calling component (workspace/promptService). */
@@ -115,6 +115,8 @@ export async function saveTextAs(text: string | ((savedName: string) => string),
   // 1) Native (Electron) — reliable; gives a path we can silently re-save to.
   const nb = nativeSave()
   if (nb) {
+    // Already on its way (a slow Windows dialog): a second click asks for nothing, nothing was cancelled or failed (issue #221).
+    if (isDialogOnItsWay('save-as')) return null
     // Watched for the SAME reason the open dialogs are (issue #101), but this one earns its place
     // as the CONTROL: Save-As is the dialog that has always worked on the institute machine, so a
     // report saying "this one opened at 14:02, that one did not at 14:05" separates a broken app

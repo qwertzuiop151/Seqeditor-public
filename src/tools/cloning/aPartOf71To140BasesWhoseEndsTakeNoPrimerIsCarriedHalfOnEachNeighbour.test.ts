@@ -162,20 +162,26 @@ describe('where the plans of two ways to cut a part rank alike', () => {
 })
 
 describe('a part beyond what two neighbours carry', () => {
-  it('is named with its number and the limit, and the way that applies is offered (overlap extension: the duplex holds up to 126 bp)', () => {
-    const p = planCloning(list(repeatedPart('X', 141, 5)), { chemistry: 'typeIIS', typeIIS: { stages: 'single' } })
-    if (!isFailure(p)) throw new Error('a plan')
-    expect(p.reason).toMatch(/X \(141 bp\)/)
-    expect(p.reason).toMatch(/too long to be carried on the primers of its neighbours \(limit 140 bp, 70 bp on each; 1 bp over\)/)
-    expect(p.fixes).toEqual([{ partId: 'X', partName: 'X', length: 141, madeBy: 'overlap', label: 'Make X by overlap extension' }])
+  // Such a part was refused ("too long to be carried on the primers of its neighbours", with the way that applies offered). Since 08.12.2026 (issues #243 and #240) it is amplified with the best primers its
+  // ends have, and each says how many sites its 3' end matches: a part of a mitogenome lies in a repeat and is amplified all the same.
+  it('is amplified, and its primers say that their 3′ ends match 2 sites of the template', () => {
+    const p = plan(list(repeatedPart('X', 141, 5)), 'typeIIS')
+    expect(p.amplicons.map((a) => a.moleculeId)).toContain('X')
+    const ofX = p.primers.filter((q) => q.template === 'X')
+    expect(ofX).toHaveLength(2)
+    expect(ofX.every((q) => /its 3′ end matches 2 sites of the template \(last 12 nt, both strands\)/.test(q.warning ?? ''))).toBe(true)
+    expect(p.parts.flatMap((s) => s.members ?? []).filter((m) => m.id === 'X').every((m) => !m.carried)).toBe(true)
   })
 
-  it('cannot keep an overhang chosen for the junction after a part that two neighbours carry, and says so', () => {
-    // the junction after the part lies inside the second piece, in the molecule of the neighbour behind it: a chosen overhang there is no junction of the plan
+  it('cannot keep an overhang chosen for the junction after a part that two neighbours carry, and says so: where the part is amplified instead, the overhang is not found at its real junction', () => {
+    // the junction after the part lies inside the second piece, in the molecule of the neighbour behind it: a chosen overhang there is no junction of the plan where the part is carried in halves.
+    // The last attempt (issues #243 and #240) amplifies the part with the primers of its shared ends, and names what it finds there; what the carried way found stays in the details.
     const parts = list(repeatedPart('X', 100, 5))
     const free = plan(parts, 'typeIIS')
     const afterX = free.junctions.find((j) => j.leftPart.startsWith('X (2 of 2)'))!
     const pinned = planCloning(parts, { chemistry: 'typeIIS', typeIIS: { stages: 'single', overhangs: { 1: afterX.sequence } } })
-    expect(isFailure(pinned) ? pinned.reason : '').toMatch(/cannot be kept: that junction lies inside a short part carried in a primer/)
+    if (!isFailure(pinned)) throw new Error('a plan')
+    expect(pinned.reason).toMatch(/the chosen overhang [ACGT]{4} cannot be used at the junction X \| B with BsaI/)
+    expect(pinned.details.join(' | ')).toMatch(/without a shared 3′ end: .*cannot be kept: that junction lies inside a short part carried in a primer/)
   })
 })

@@ -375,7 +375,7 @@ export default function SilentMutationsView({
         <span style={toolMuted}>
           {payload.docTitle} · selection {formatBp(rangeLength(payload.selection.start, payload.selection.end, payload.seqLen))} · coding region {formatBp(coding.length)}
         </span>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 16 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 16 }} data-tour="silent-goal">
           {GOALS.map((g) => (
             <button
               key={g.id}
@@ -396,7 +396,7 @@ export default function SilentMutationsView({
             check this tool makes (#81). The settings of the window (the frame, the sites or the target GC) stay at the top while a long list of proposals scrolls under them (30.11.2026,
             a project rule); the frame box is translucent, so the opaque surface stands behind it. */}
         <div style={{ ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING), display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ ...frameBox, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ ...frameBox, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }} data-tour="silent-frame">
           <div>
             <strong>Reading frame:</strong> {describeFrame(frame)}
           </div>
@@ -464,6 +464,7 @@ export default function SilentMutationsView({
                 : 'Enzymes whose site can be created without changing the protein, or a DNA motif.'
             }
             inline
+            dataTour="silent-sites"
             isNext={pickerIsNext}
           />
         )}
@@ -515,7 +516,7 @@ export default function SilentMutationsView({
             <div style={toolMuted}>
               {formatNumber(rows.length)} proposal{rows.length === 1 ? '' : 's'}, ordered by number of base changes. {stillSilent ? 'Protein unchanged.' : 'WARNING: the protein would change.'}
             </div>
-            <table style={toolTable}>
+            <table style={toolTable} data-tour="silent-proposals">
               <thead>
                 <tr>
                   {goal !== 'gc' && <th style={{ ...toolTh, width: 28 }}></th>}

@@ -5,7 +5,7 @@
 import { cleanBases, gcCount, revComp } from '../../util/dna'
 import { mod } from '../../util/circular'
 import { primersOfAmplicon } from './ampliconPrimers'
-import { designTiles, forwardPairing, regionOf, reversePairing, simulateOverlapExtension } from './overlapExtension'
+import { designTiles, forwardPairing, overlapExtensionStepText, regionOf, reversePairing, simulateOverlapExtension } from './overlapExtension'
 import { CLAMP_WINDOW, MADE_BY_PHRASE, waysToMake } from './shortParts'
 import type { Chemistry } from './planCloning'
 import type { CloningPart, CloningPlan, CloningRules, DesignedPrimer, MadePart, PlanFailure } from './cloningTypes'
@@ -107,7 +107,7 @@ export function withOverlapExtension(plan: CloningPlan, parts: readonly CloningP
     // The steps (the lab's protocol, 30.11.2026): the overlap extension IS the PCR. All the oligos go into one PCR, the tiles diluted 1:100 and the two outer primers at working concentration, and the product
     // of that PCR is the part itself: no step of its own that assembles the tiles, and no second amplification. So the part is named once, in the PCR line of its tube, with the tiles beside its two primers.
     const entry = `${part.name}: ${amplicon.primers[0]} + ${amplicon.primers[1]}`
-    const longer = `${entry} at working concentration with ${names.join(' + ')} diluted 1:100 (overlap extension)`
+    const longer = `${entry} ${overlapExtensionStepText(names)}`
     let written = false
     for (const s of stages) {
       for (const r of s.reactions) {

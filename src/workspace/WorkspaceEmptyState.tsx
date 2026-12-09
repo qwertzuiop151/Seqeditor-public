@@ -111,7 +111,7 @@ export default function WorkspaceEmptyState({ items, ctx, onOpenFile, onNewSeque
                 step === 'folder' ? (
                   <li key={step}>
                     <div className="app-start__step">
-                      <ChooseFolderButton large onChoose={() => void quick.addFolder()} />
+                      <ChooseFolderButton large onChoose={() => void quick.addFolder()} dataTour="welcome-folder" />
                       <p className="app-start__choicewhat">Indexes every sequence file in the folder and its subfolders; any construct opens by name.</p>
                     </div>
                   </li>

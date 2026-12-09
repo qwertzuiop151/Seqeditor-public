@@ -321,6 +321,7 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
         <span style={toolMuted}>System</span>
         <select
           className="bp3-input bp3-small"
+          data-tour="modular-system"
           style={{ width: 170 }}
           value={system?.id ?? ''}
           onChange={(e) => {
@@ -343,7 +344,7 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
         </button>
         <WipBadge module="tool:golden-gate" />
         <span style={{ flex: 1 }} />
-        <FolderChips folders={folderSet.folders} onRemove={(i) => void folderSet.removeFolder(i)} onAdd={() => void folderSet.addFolder()} style={{ padding: 0, borderBottom: 'none' }}>
+        <FolderChips folders={folderSet.folders} onRemove={(i) => void folderSet.removeFolder(i)} onAdd={() => void folderSet.addFolder()} dataTour="modular-kit" style={{ padding: 0, borderBottom: 'none' }}>
           {folderSet.folders.length > 0 && (
             <button type="button" className="bp3-button bp3-minimal bp3-small" style={{ fontSize: 11 }} disabled={!!scanning} title="Re-read all folders" onClick={() => void rescan()}>
               ⟳ Rescan
@@ -464,7 +465,7 @@ export default function GoldenGateView({ onOpenFile, payload }: { onOpenFile: To
               }}
             />
             {/* blue only while it can act: the ring is closed (UI prototype R61: the blue moves from the folder, through the choice of parts, to the product) */}
-            <button type="button" className={opensAMap(stepButton(productOk))} disabled={!productOk} title={productReason ?? undefined} onClick={openProduct}>
+            <button type="button" className={opensAMap(stepButton(productOk))} data-tour="modular-product" disabled={!productOk} title={productReason ?? undefined} onClick={openProduct}>
               Open product
             </button>
             {/* Save is a button of the window, not only of the top bar (his wish of 01.12.2026: a new user does not know that an assembly can be saved); after the button that carries the product out, before the setting (his order) */}

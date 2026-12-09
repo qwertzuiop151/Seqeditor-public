@@ -76,10 +76,10 @@ export function anglesToScale(bps: readonly number[], floor = MIN_PART_ARC): num
 
 /**
  * The ring of the parts in list order. `junctionOf(i)` is the junction after the part at `i` (undefined where the plan made none), `chosen(i)` is the overhang the user fixed there, if any, `chosenEnzyme(i)` the
- * enzyme the user fixed there (One pot), and `carriedIds` the parts the plan does not amplify. A seam is offered where the plan made a junction and where the user fixed something even though the plan failed; its
+ * enzyme the user fixed there (One pot), `chosenOverlap(i)` the amplicon the user chose to carry the overlap there (Gibson), and `carriedIds` the parts the plan does not amplify. A seam is offered where the plan made a junction and where the user fixed something even though the plan failed; its
  * label is the overhang the user fixed, else the one of the plan, else (the plan failed and only an enzyme is fixed) the enzyme.
  */
-export function partsRingOf(parts: readonly RingPartInput[], junctionOf: (index: number) => Junction | undefined, carriedIds: ReadonlySet<string>, chosen: (index: number) => string | undefined = () => undefined, chosenEnzyme: (index: number) => string | undefined = () => undefined): PartsRingModel {
+export function partsRingOf(parts: readonly RingPartInput[], junctionOf: (index: number) => Junction | undefined, carriedIds: ReadonlySet<string>, chosen: (index: number) => string | undefined = () => undefined, chosenEnzyme: (index: number) => string | undefined = () => undefined, chosenOverlap: (index: number) => string | undefined = () => undefined): PartsRingModel {
   const angles = anglesToScale(parts.map((p) => p.bp))
   const arcs: PartArc[] = []
   const seams: SeamMark[] = []
@@ -91,8 +91,10 @@ export function partsRingOf(parts: readonly RingPartInput[], junctionOf: (index:
     const j = junctionOf(i)
     const pin = chosen(i)
     const enzyme = chosenEnzyme(i)
-    const kind: SeamMark['kind'] = j ? j.kind : pin || enzyme ? 'overhang' : 'none'
-    seams.push({ afterIndex: i, afterId: p.id, angle: i === parts.length - 1 ? TAU : at, kind, label: kind === 'none' ? '' : kind === 'overlap' ? `${j?.sequence.length ?? 0} nt` : (pin ?? j?.sequence ?? enzyme ?? ''), chosen: !!(pin || enzyme) })
+    const side = chosenOverlap(i)
+    // where the plan failed and only the side of an overlap is fixed (Gibson), the seam stays, so that the choice keeps its place and its release button
+    const kind: SeamMark['kind'] = j ? j.kind : pin || enzyme ? 'overhang' : side ? 'overlap' : 'none'
+    seams.push({ afterIndex: i, afterId: p.id, angle: i === parts.length - 1 ? TAU : at, kind, label: kind === 'none' ? '' : kind === 'overlap' ? (j ? `${j.sequence.length} nt` : 'overlap') : (pin ?? j?.sequence ?? enzyme ?? ''), chosen: !!(pin || enzyme || side) })
   })
   return { arcs, seams, totalBp: parts.reduce((s, p) => s + p.bp, 0) }
 }

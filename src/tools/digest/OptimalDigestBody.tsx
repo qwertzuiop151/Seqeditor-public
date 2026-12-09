@@ -114,8 +114,8 @@ export default function OptimalDigestBody({
             screen (UX review 09.10., S3-11). */}
         <span style={{ fontSize: 12, opacity: 0.6, marginLeft: 'auto' }}>Click a row to show that digest alone.</span>
       </div>
-      <VirtualGel lanes={lanes} seqLen={result.seqLen} />
-      <table style={table}>
+      <VirtualGel lanes={lanes} seqLen={result.seqLen} dataTour="digest-gel" />
+      <table style={table} data-tour="digest-digests">
         <thead>
           <tr>
             <th style={th}></th>

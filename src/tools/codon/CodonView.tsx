@@ -183,14 +183,14 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
       </div>
 
       <div style={controls}>
-        <label style={field} title="Expression host; its codon usage determines codon choice">
+        <label style={field} title="Expression host; its codon usage determines codon choice" data-tour="codon-host">
           <span style={lbl}>Host</span>
           <select value={context} onChange={(e) => setContext(e.target.value as CodonContext)} style={input}>
             <option value="chloroplast">Tobacco chloroplast (table 11)</option>
             <option value="plant_mitochondrion">Tobacco mitochondrion (table 1)</option>
           </select>
         </label>
-        <label style={field}>
+        <label style={field} data-tour="codon-strategy">
           <span style={lbl} title="Codon selection per amino acid">Strategy</span>
           <select value={strategy} onChange={(e) => setStrategy(e.target.value as StrategyName)} style={input}>
             <option value="max_cai">Max. CAI</option>
@@ -217,7 +217,7 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
         {seedPending && (
           <span style={{ ...lbl, alignSelf: 'center' }} aria-live="polite">computing…</span>
         )}
-        <AvoidSitesPicker value={avoid} onChange={setAvoidPersisted} />
+        <AvoidSitesPicker value={avoid} onChange={setAvoidPersisted} dataTour="codon-avoid" />
       </div>
 
       {strategy === 'top_cai' && (
@@ -233,7 +233,7 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
       )}
 
       <div style={body} data-fit-scroll>
-        <table style={statTable}>
+        <table style={statTable} data-tour="codon-result">
           <thead>
             <tr><th style={th}></th><th style={th}>Before</th><th style={th}>After</th></tr>
           </thead>
@@ -296,7 +296,7 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
         {/* the action row stays at the bottom edge while a long result scrolls (30.11.2026, a project rule) */}
         <div style={{ display: 'flex', gap: 8, ...toolStickyFooter(CHROME_BG, TOOL_BODY_PADDING) }}>
           {/* The result is on screen at once, so the next required step is to take it out: the non-destructive way is the blue (UI prototype R61); replacing the selection is the other way and stays ordinary. */}
-          <button type="button" className={opensAMap(stepButton(true, false))} onClick={openAsNew}>Open as new construct</button>
+          <button type="button" className={opensAMap(stepButton(true, false))} data-tour="codon-open" onClick={openAsNew}>Open as new construct</button>
           <button type="button" className={stepButton(false, false)} onClick={doReplace} disabled={!canReplace} title={canReplace ? 'Replace the selection in the construct' : 'Select a region in the construct'}>
             Replace selection
           </button>

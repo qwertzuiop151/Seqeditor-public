@@ -10,7 +10,10 @@ export default function DigestOptionsControls({
   lead,
   showFields = true,
   trailing,
+  dataTour,
 }: {
+  /** The `data-tour` value of the row when a tour step points at it (src/tour/tourDefs.ts). */
+  dataTour?: string
   value: DigestOptions
   onChange: (o: DigestOptions) => void
   /** A control of the window that stands first in the row (the Digest window's choice between
@@ -28,7 +31,7 @@ export default function DigestOptionsControls({
   if (!showFields) return lead ? <div style={row}>{lead}</div> : null
 
   return (
-    <div style={row}>
+    <div style={row} data-tour={dataTour}>
       {lead}
       <Field label="Min. band size (bp)">
         <input type="number" style={inp} value={value.minFrag} min={0} onChange={(e) => set({ minFrag: num(+e.target.value) })} />

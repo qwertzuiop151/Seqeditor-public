@@ -103,7 +103,7 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
         </span>
         <div style={field}>
           <span style={fieldLabel}>Primers</span>
-          <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Primers">
+          <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Primers" data-tour="pcr-mode">
             <button
               type="button"
               role="radio"
@@ -163,10 +163,15 @@ export default function PcrWorkbenchView({ payload, api }: { payload: PcrPayload
           </>
         )}
         {/* The oligo tables, once for all three views: the suggested pairs are found in them, the Manual search looks a primer up in them, Design reuses and numbers. */}
-        <OligoListsButton api={oligos} />
-        <PcrMatchControl k={k} onChange={setK} />
-        <PcrMismatchControl value={maxMismatches} onChange={setMaxMismatches} />
+        <span data-tour="pcr-tables" style={{ display: 'inline-flex' }}>
+          <OligoListsButton api={oligos} />
+        </span>
+        <span data-tour="pcr-match" style={{ display: 'inline-flex', alignItems: 'baseline', gap: 10 }}>
+          <PcrMatchControl k={k} onChange={setK} />
+          <PcrMismatchControl value={maxMismatches} onChange={setMaxMismatches} />
+        </span>
         <TopologyToggle
+          dataTour="pcr-topology"
           circular={circular}
           onChange={setCircular}
           circularHint="Circular template: products may span the origin"

@@ -11,7 +11,7 @@ import { blockPartOf } from '../../designer/blockPart'
 import { fillDesignBlock, fillWaitingBlock, type FilledBlock } from '../../designer/designBlockTargets'
 import { selectedBases } from '../../util/rangeGeometry'
 import { genbankTextOfRebuilt, type ExportableSequence } from '../../io/exportSequence'
-import { MAX_STORED_RECORD_BASES, MAX_TEMPLATE_BASES, OPEN_CUSTOM_CLONING_EVENT, addAssemblyPart, getAssemblyParts, type AssemblyPartInput } from './assemblyParts'
+import { MAX_STORED_RECORD_BASES, MAX_TEMPLATE_BASES, OPEN_CUSTOM_CLONING_EVENT, targetAssemblyList, type AssemblyPartInput } from './assemblyParts'
 import { annotationsInRange } from './partAnnotations'
 
 type Range = { start: number; end: number; name?: string }
@@ -74,11 +74,13 @@ export function addPartToAssembly(taken: TakenPart): void {
     toldInBlock(taken.input.sequence.length, filled)
     return
   }
-  const part = addAssemblyPart(taken.input)
-  const count = getAssemblyParts().length
+  // the part goes to the list of the window the user used last (several can be open, issue #242), and to the remembered list where none is
+  const target = targetAssemblyList()
+  const part = target.add(taken.input)
+  const count = target.getParts().length
   window.toastr?.success(`${part.name} (${part.sequence.length} bp) added to Custom cloning: ${count} part${count === 1 ? '' : 's'}.`, 'Custom cloning')
-  // Asked for on EVERY add: the Workspace opens the window when there is none and raises an open one, so the add is seen where it took effect (UI prototype P4b).
-  window.dispatchEvent(new Event(OPEN_CUSTOM_CLONING_EVENT))
+  // Asked for on EVERY add: the Workspace raises the window that holds that list, or opens one where none does, so the add is seen where it took effect (UI prototype P4b).
+  window.dispatchEvent(new CustomEvent(OPEN_CUSTOM_CLONING_EVENT, { detail: { list: target } }))
 }
 
 /** A part that is made as the sequence of a block of an open design ("Add to Designer block"); the list of Custom cloning is not touched. */

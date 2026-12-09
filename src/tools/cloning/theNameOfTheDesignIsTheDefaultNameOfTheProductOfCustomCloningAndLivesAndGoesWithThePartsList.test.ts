@@ -141,9 +141,11 @@ describe('the window', () => {
   })
 
   it('reads the name of the list from its store, and a name typed for an earlier list does not hide the name of the next', () => {
-    expect(view).toContain('useSyncExternalStore(subscribeAssemblyParts, getAssemblyName)')
+    expect(view).toContain('useSyncExternalStore(list.subscribe, list.getName)') // the list of the window (issue #242)
     expect(view).toContain("if (typedName.forList !== listName) setTypedName({ forList: listName, name: '' })")
-    expect(view).not.toMatch(/useEffect/) // the guard of this window: it keeps no copy of what a store holds, and no effect that syncs one
+    // the guard of this window: it keeps no copy of what a store holds, and no effect that syncs one; its one effect says that the window shows its list (the list a map's add goes to)
+    expect(view.match(/useEffect\(/g)).toHaveLength(1)
+    expect(view).toContain('useEffect(() => registerAssemblyWindow(list), [list])')
     expect(view).toContain('listName={listName}')
   })
 })

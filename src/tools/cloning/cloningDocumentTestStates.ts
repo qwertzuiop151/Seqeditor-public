@@ -12,6 +12,7 @@
 //   joined-feature-exons            a CDS with introns: the parts hold its exons
 //   source-across-the-origin        a part cut across the origin of a circular source, with a feature over the origin
 //   chosen-overhang-and-names       one pot; an overhang chosen for a junction, an enzyme chosen for a junction, a product name, names given to the new oligos
+//   gibson-overlap-side-chosen      Gibson; the overlap of one junction put on the other of its two neighbouring amplicons than the plan chose (issue #241), so that the other amplicon carries no tail there
 //   typeIIS-part-carried-half-on-each-neighbour, gibson-part-carried-half-on-each-neighbour   a 100 bp part that stands twice in its source (no unique primer): carried half on the primer of each neighbour, a feature across the cut
 //   typeIIS-part-made-by-overlap-extension, gibson-part-made-by-overlap-extension           a part made from tiles and amplified with its outer primers (the part of the list has chosen "Overlap extension")
 //   typeIIS-part-made-from-annealed-oligos                                                  a part made from two annealed oligos that present the overhangs of its neighbours (no PCR)
@@ -79,8 +80,8 @@ interface StateSpec {
   listName?: string
   annotateParts?: boolean
   productName?: string
-  /** A choice for the junction after the part of this index: the overhang the plan offered at index `alternative` of its alternatives, and the enzyme of the one pot. */
-  choose?: { overhangAfterPart?: { part: number; alternative: number }; enzymeAfterPart?: { part: number; enzyme: string } }
+  /** A choice for the junction after the part of this index: the overhang the plan offered at index `alternative` of its alternatives, the enzyme of the one pot, and for Gibson the side of the overlap that the plan did NOT choose. */
+  choose?: { overhangAfterPart?: { part: number; alternative: number }; enzymeAfterPart?: { part: number; enzyme: string }; overlapAfterPart?: { part: number } }
   /** Names given to the first new oligos of the plan, in the order of the plan. */
   nameOligos?: string[]
 }
@@ -259,6 +260,21 @@ const SPECS: StateSpec[] = [
     productName: 'My design',
     nameOligos: ['oDC9001', 'oDC9002', 'oDC9003'],
   },
+  {
+    name: 'gibson-overlap-side-chosen',
+    source: { length: 5000, seed: 117, features: [feature('g1', 'promoter', 100, 400), feature('g2', 'CDS', 1300, 2000, { strand: -1 }), feature('g3', 'terminator', 3100, 3300)] },
+    parts: [
+      { name: 'G1', start: 100, length: 800 },
+      { name: 'G2', start: 1300, length: 750 },
+      { name: 'G3', start: 2600, length: 700 },
+      { name: 'G4', start: 3500, length: 900 },
+    ],
+    method: 'gibson',
+    steps: 'auto',
+    enzymes: ENZYMES,
+    choose: { overlapAfterPart: { part: 1 } },
+    productName: 'Overlap side design',
+  },
   // ---- the ways to make a part that no PCR makes (shortParts.ts) ----
   {
     name: 'typeIIS-part-carried-half-on-each-neighbour',
@@ -361,14 +377,14 @@ function existingOligosOf(spec: StateSpec, parts: AssemblyPart[]): Oligo[] {
 }
 
 /** The question the planners are asked for these parts, as the window asks it (`CloningView`: `planInput` and the options of the method). */
-function jobOf(spec: StateSpec, parts: AssemblyPart[], oligos: Oligo[], pins: Record<number, string>, enzymePins: Record<number, string>): CloningPlanJob {
+function jobOf(spec: StateSpec, parts: AssemblyPart[], oligos: Oligo[], pins: Record<number, string>, enzymePins: Record<number, string>, overlapOn: Record<number, 'left' | 'right'> = {}): CloningPlanJob {
   const planned = planInputOf(parts, oligos)
   const enzymes = spec.enzymes ?? ENZYMES
   const onePot = spec.method === 'typeIIS' && spec.steps === 'one-pot'
   const options: PlanOptions = {
     chemistry: spec.method,
     typeIIS: { stages: spec.steps, enzymes, candidates: spec.enzymes === null, overhangs: pins, junctionEnzymes: onePot ? enzymePins : undefined },
-    gibson: { stages: spec.steps === 'one-pot' ? 'auto' : spec.steps },
+    gibson: { stages: spec.steps === 'one-pot' ? 'auto' : spec.steps, ...(spec.method === 'gibson' && Object.keys(overlapOn).length ? { overlapOn } : {}) },
     hybrid: { enzymes, overhangs: pins },
   }
   return { parts: planned, options }
@@ -386,6 +402,7 @@ function build(spec: StateSpec): CloningTestState {
   const oligos = existingOligosOf(spec, parts)
   let pins: Record<number, string> = {}
   let enzymePins: Record<number, string> = {}
+  let overlapOn: Record<number, 'left' | 'right'> = {}
   let job = jobOf(spec, parts, oligos, pins, enzymePins)
   let outcome = runCloningPlanJob(job)
   const choose = spec.choose
@@ -399,7 +416,14 @@ function build(spec: StateSpec): CloningTestState {
       pins = { [choose.overhangAfterPart.part]: alt }
     }
     if (choose.enzymeAfterPart) enzymePins = { [choose.enzymeAfterPart.part]: choose.enzymeAfterPart.enzyme }
-    job = jobOf(spec, parts, oligos, pins, enzymePins)
+    if (choose.overlapAfterPart) {
+      // the side the first plan did not choose, which the plan itself says it can make (`canBeOn`)
+      const j = first.junctions.find((x) => x.afterPart === choose.overlapAfterPart!.part)
+      const other = j?.overlapOn === 'left' ? 'right' : 'left'
+      if (!j || j.kind !== 'overlap' || !j.overlapOn || !j.canBeOn?.includes(other)) throw new Error(`state ${spec.name}: the junction after part ${choose.overlapAfterPart.part} cannot have its overlap on the other amplicon`)
+      overlapOn = { [choose.overlapAfterPart.part]: other }
+    }
+    job = jobOf(spec, parts, oligos, pins, enzymePins, overlapOn)
     outcome = runCloningPlanJob(job)
   }
   const plan = must(outcome, spec.name)
@@ -413,6 +437,7 @@ function build(spec: StateSpec): CloningTestState {
   const junctionKeyAfter = (index: number) => `${parts[index].id}|${parts[(index + 1) % parts.length].id}`
   const overhangs = choose?.overhangAfterPart ? { [junctionKeyAfter(choose.overhangAfterPart.part)]: pins[choose.overhangAfterPart.part] } : {}
   const junctionEnzymes = choose?.enzymeAfterPart ? { [junctionKeyAfter(choose.enzymeAfterPart.part)]: choose.enzymeAfterPart.enzyme } : {}
+  const overlapSides = choose?.overlapAfterPart ? { [junctionKeyAfter(choose.overlapAfterPart.part)]: overlapOn[choose.overlapAfterPart.part] } : {}
   const document: CloningDocument = {
     parts,
     method: spec.method,
@@ -420,6 +445,7 @@ function build(spec: StateSpec): CloningTestState {
     enzymes: spec.enzymes,
     overhangs,
     junctionEnzymes,
+    overlapSides,
     list: { name: spec.listName ?? '', annotateParts: spec.annotateParts ?? true, productName: spec.productName ?? '' },
     oligoNames,
     plan: savedPlanOf({ plan: outcome, job, meta: parts }, parts),

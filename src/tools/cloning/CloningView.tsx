@@ -7,13 +7,15 @@
 // in them and used as they are; the oligos of a plan are put back into them), the PCR check (each PCR of the plan opens there with its
 // primers and template), the virtual gel, the matcher of the Annotate primers route (the product carries the plan's oligos as primers),
 // and the enzyme naming with the kit number.
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useOligoTables } from '../../io/useOligoTables'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
 import { toolBody, toolHeader, toolMuted, toolNote, toolRoot } from '../toolWindowStyles'
 import type { ToolResultApi } from '../toolTypes'
-import { getAnnotateParts, getAssemblyName, getAssemblyParts, setAssemblyPartMadeBy, subscribeAssemblyParts, type AssemblyPart } from './assemblyParts'
-import { cloningDocumentOfPayload, cloningEmptyReason, cloningSnapshotOf, oligoNamesOfPlan, savedPlanOf, serializeCloningDocument, type CloningSteps } from './cloningDocument'
+import { assemblyListOfWindow, registerAssemblyWindow } from './assemblyList'
+import type { AssemblyPart } from './assemblyParts'
+import { AssemblyListContext } from './useAssemblyList'
+import { cloningDocumentOfPayload, cloningEmptyReason, listSeedOfPayload, cloningSnapshotOf, oligoNamesOfPlan, savedPlanOf, serializeCloningDocument, type CloningSteps } from './cloningDocument'
 import { useRestoredPlan, useSavedChoices } from './useSavedChoices'
 import { useToolDocument } from '../../workspace/useToolDocument'
 import type { Chemistry } from './planCloning'
@@ -26,7 +28,7 @@ import { useChosenOligoList } from './OligoListChooser'
 import { isFailure, type CloningPart } from './cloningTypes'
 import { effectiveRules, useRuleOverrides, withRuleOverrides } from './cloningRuleSettings'
 import CloningSettings from './CloningSettings'
-import { pinsByIndex, planInputOf, planIsOfThisList, samePartsApartFromTheirMarking, withTheMarkingOf } from './cloningViewModel'
+import { overlapPinsByIndex, pinsByIndex, planInputOf, planIsOfThisList, samePartsApartFromTheirMarking, withTheMarkingOf } from './cloningViewModel'
 import { useJunctionChoices } from './useJunctionChoices'
 import EnzymeChoice, { useEnzymeChoice, useOfferedEnzymes } from './EnzymeChoice'
 import { candidateNames, enzymesOf } from './enzymeChoiceModel'
@@ -49,10 +51,13 @@ const METHODS: { id: Chemistry; label: string }[] = [
 ]
 
 export default function CloningView({ api, payload }: { api: ToolResultApi; payload?: unknown }) {
-  // A window opened from a file (.seqcloning, cloningDocument.ts) starts from what the file holds; its parts were put into the list before it opened. A window opened empty has no document.
+  // A window opened from a file (.seqcloning, cloningDocument.ts) starts from what the file holds. A window opened empty has no document.
   const saved = useMemo(() => cloningDocumentOfPayload(payload), [payload])
-  // the list lives in assemblyParts.ts (every map adds to it): the window reads it there, with no copy of its own
-  const parts = useSyncExternalStore(subscribeAssemblyParts, getAssemblyParts)
+  // The list of parts is the window's own (assemblyList.ts, issue #242): what the file holds, what a design handed over, the remembered list for the first window, nothing for one opened beside another. A map's
+  // "Add to Custom cloning" adds to the list of the window used last; the window reads its list there, with no copy of its own.
+  const list = useMemo(() => assemblyListOfWindow(payload, listSeedOfPayload(payload)), [payload])
+  useEffect(() => registerAssemblyWindow(list), [list])
+  const parts = useSyncExternalStore(list.subscribe, list.getParts)
   // The switch "Annotate part" changes what the finished construct writes and nothing the planners are asked, so it must not plan again: the planners keep the list as it was until
   // something else about the parts changes. The product is given the switches as they are now (productParts below).
   const listPlannedFor = useRef(parts)
@@ -90,18 +95,21 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   // The name the list carries (the design it was handed over from) is the default name of the product. A name typed in the field belongs to the list name it was typed under: the next hand-over, or a
   // Clear, takes it away (it does not hide the name of the next list), set while rendering and not by an effect, so that no render shows the old one. A window opened from a file starts with the name
   // typed in the window it was saved from, under the list name the file brought back (cloning list restore).
-  const listName = useSyncExternalStore(subscribeAssemblyParts, getAssemblyName)
+  const listName = useSyncExternalStore(list.subscribe, list.getName)
   const [typedName, setTypedName] = useState(() => ({ forList: listName, name: saved?.list.productName ?? '' }))
   if (typedName.forList !== listName) setTypedName({ forList: listName, name: '' })
   const productName = typedName.forList === listName ? typedName.name : ''
   const setProductName = (name: string) => setTypedName({ forList: listName, name })
   // the setting of the whole list "Annotate parts", read from its store (the button beside Open product sets it); the default of a part added later
-  const annotateParts = useSyncExternalStore(subscribeAssemblyParts, getAnnotateParts)
+  const annotateParts = useSyncExternalStore(list.subscribe, list.getAnnotate)
   // The overhang chosen for a junction, and in one pot the enzyme fixed for it: a choice belongs to the junction it was made for, the pair of neighbouring parts (useJunctionChoices.ts)
   const overhangChoices = useJunctionChoices(parts, saved?.overhangs)
   const enzymeChoices = useJunctionChoices(parts, saved?.junctionEnzymes)
+  // Gibson: the amplicon whose primer carries the overlap of a junction (the mini switch of the junction, issue #241), kept the same way
+  const overlapChoices = useJunctionChoices(parts, saved?.overlapSides)
   const pins = overhangChoices.byPart
   const enzymePins = enzymeChoices.byPart
+  const overlapPins = overlapChoices.byPart
   const [showAllDetails, setShowAllDetails] = useState(false)
 
   // The parts as the planners read them: each with the construct it was cut out of (its PCR template) and the oligos of the tables at its ends (cloningViewModel.ts planInputOf);
@@ -117,6 +125,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   const job = useMemo<CloningPlanJob | null>(() => {
     if (planParts.length < 2 || noEnzyme) return null
     const overhangs = pinsByIndex(planParts, pins)
+    const overlapOn = overlapPinsByIndex(planParts, overlapPins)
     const onePot = chemistry === 'typeIIS' && stages === 'one-pot'
     return {
       parts: planInput,
@@ -124,17 +133,17 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
         {
           chemistry,
           typeIIS: { stages, enzymes, candidates: enzymeChoice === null, overhangs, junctionEnzymes: onePot ? pinsByIndex(planParts, enzymePins) : undefined },
-          gibson: { stages: stages === 'one-pot' ? 'auto' : stages },
+          gibson: { stages: stages === 'one-pot' ? 'auto' : stages, ...(chemistry === 'gibson' && Object.keys(overlapOn).length ? { overlapOn } : {}) },
           hybrid: { enzymes, overhangs },
         },
         ruleOverrides,
       ),
     }
-  }, [planInput, planParts, chemistry, stages, enzymes, enzymeChoice, pins, enzymePins, noEnzyme, ruleOverrides])
+  }, [planInput, planParts, chemistry, stages, enzymes, enzymeChoice, pins, enzymePins, overlapPins, noEnzyme, ruleOverrides])
   // The plan a saved window came back with is the plan on screen as long as the window is asked what it was asked when the file was saved (cloningDocument.ts): the oligo tables and the enzyme library of
   // this PC may be others, and nothing is planned anew against them. Changing a part, the method, the steps, the enzymes or a choice makes the plan anew, as it always does.
   // (the parts as they were planned for: turning the marking of a part on or off asks the planners nothing new, so it does not end a restored plan either)
-  const restored = useRestoredPlan(saved, { parts: planParts, method: chemistry, steps: stages, enzymeChoice, pins, enzymePins, rules: ruleOverrides })
+  const restored = useRestoredPlan(saved, { parts: planParts, method: chemistry, steps: stages, enzymeChoice, pins, enzymePins, overlapPins, rules: ruleOverrides })
   // The plan on screen is the newest one that is done, with the parts and the input it was made from (until the plan of `job` lands, the one before it stays).
   const { plan: newest, planned, pending } = useCloningPlan(job, planParts, restored)
   // the parts the plan was made for, with the switches of the parts list as they are now: the product that "Open product" writes follows the switch, the plan does not
@@ -161,12 +170,13 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
           enzymes: enzymeChoice,
           overhangs: overhangChoices.byJunction,
           junctionEnzymes: enzymeChoices.byJunction,
+          overlapSides: overlapChoices.byJunction,
           list: { name: listName, annotateParts, productName },
           oligoNames: oligoNamesOfPlan(newest, primerNames, listNames),
           plan: waitingForPlan ? null : savedPlanOf(planned, parts),
         }),
       snapshot: () =>
-        cloningSnapshotOf({ parts, method: chemistry, steps: stages, enzymes: enzymeChoice, overhangs: overhangChoices.byJunction, junctionEnzymes: enzymeChoices.byJunction, list: { name: listName, annotateParts, productName }, oligoNamesGiven: namesGiven, listChosenHere }),
+        cloningSnapshotOf({ parts, method: chemistry, steps: stages, enzymes: enzymeChoice, overhangs: overhangChoices.byJunction, junctionEnzymes: enzymeChoices.byJunction, overlapSides: overlapChoices.byJunction, list: { name: listName, annotateParts, productName }, oligoNamesGiven: namesGiven, listChosenHere }),
       emptyReason: () => cloningEmptyReason(parts),
       suggestedBaseName: () => productName.trim() || null,
     },
@@ -174,9 +184,11 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   )
 
   return (
-    <div style={toolRoot}>
+    <AssemblyListContext.Provider value={list}>
+    {/* a click or the focus in the window makes its list the one a map's "Add to Custom cloning" adds to */}
+    <div style={toolRoot} onPointerDownCapture={() => list.touch()} onFocusCapture={() => list.touch()}>
       <div style={{ ...toolHeader, flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-        <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Cloning method">
+        <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Cloning method" data-tour="custom-method">
           {METHODS.map((m) => (
             <button key={m.id} type="button" role="radio" aria-checked={chemistry === m.id} className={segmentButtonClass(chemistry === m.id)} onClick={() => setChemistry(m.id)}>
               {m.label}
@@ -184,7 +196,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
           ))}
         </div>
         {chemistry !== 'hybrid' && (
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }} data-tour="custom-steps">
             <span style={toolMuted}>Steps</span>
             <select className="bp3-input bp3-small" value={stages} onChange={(e) => setStages(e.target.value as typeof stages)}>
               <option value="auto">Automatic</option>
@@ -195,7 +207,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
           </label>
         )}
         {chemistry !== 'gibson' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} data-tour="custom-enzymes">
             <span style={toolMuted}>Enzymes</span>
             <EnzymeChoice
               value={enzymeChoice}
@@ -217,7 +229,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
 
       <div ref={gridRef} style={{ ...toolBody, position: 'relative', display: 'grid', gridTemplateColumns: 'minmax(380px, 540px) minmax(0, 1fr)', gap: 20, overflow: 'hidden' }}>
         {/* the junctions are told apart by the place of the part they follow: a plan that is still on screen from before a part was added, removed or moved is not shown there */}
-        <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} onOpenSource={openSource} />
+        <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} onOpenSource={openSource} />
         <div data-plan-column="" style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0, overflow: 'auto', paddingRight: 4 }}>
           {/* a plan that is still on its way after the time a typical plan takes: a muted line above and the plan from before dimmed (planningDisplay.ts) */}
           {planning && <div style={{ ...toolMuted, flex: 'none' }}>{PLANNING_NOTE_TEXT}</div>}
@@ -230,7 +242,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
                 {plan.fixes?.length ? (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {plan.fixes.map((fix) => (
-                      <button key={`${fix.partId}-${fix.madeBy}`} type="button" className={stepButton(true)} onClick={() => setAssemblyPartMadeBy(fix.partId, fix.madeBy)}>
+                      <button key={`${fix.partId}-${fix.madeBy}`} type="button" className={stepButton(true)} onClick={() => list.setMadeBy(fix.partId, fix.madeBy)}>
                         {fix.label}
                       </button>
                     ))}
@@ -250,11 +262,12 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
                 )}
               </div>
             )}
-            {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={productParts} api={api} tables={tables} productName={productName} listName={listName} setProductName={setProductName} defaultNames={defaultNames} listNames={listNames} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} saveBlockedReason={cloningEmptyReason(parts)} />}
+            {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={productParts} api={api} tables={tables} productName={productName} listName={listName} setProductName={setProductName} defaultNames={defaultNames} listNames={listNames} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} saveBlockedReason={cloningEmptyReason(parts)} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} />}
           </div>
         </div>
         <JunctionConnector rootRef={gridRef} />
       </div>
     </div>
+    </AssemblyListContext.Provider>
   )
 }

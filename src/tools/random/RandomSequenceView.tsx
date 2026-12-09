@@ -115,6 +115,7 @@ export default function RandomSequenceView({ api }: { payload: RandomSequencePay
         <button
           type="button"
           className={opensAMap('bp3-button bp3-small bp3-intent-primary')}
+          data-tour="random-open"
           onClick={() => api.openFile(`${name}.fasta`, toFasta(name, result.sequence))}
           disabled={!result.sequence}
         >
@@ -143,7 +144,7 @@ export default function RandomSequenceView({ api }: { payload: RandomSequencePay
 
       <div style={{ ...toolBody, gap: 12 }}>
         {/* the settings stay at the top while a long sequence scrolls under them (30.11.2026, a project rule) */}
-        <div style={{ ...controls, ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING) }}>
+        <div style={{ ...controls, ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING) }} data-tour="random-settings">
           <label style={field}>
             <span style={lbl}>Length (bp)</span>
             <NumberInput
@@ -214,6 +215,7 @@ export default function RandomSequenceView({ api }: { payload: RandomSequencePay
             label="Excluded sites"
             hint="Restriction enzymes or IUPAC motifs; both strands."
             inline
+            dataTour="random-sites"
           />
         </div>
 

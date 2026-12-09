@@ -75,6 +75,16 @@ export function pinsByIndex(parts: AssemblyPart[], pins: Record<string, string>)
 }
 
 /**
+ * The amplicon chosen to carry the overlap of the junction after each part (Gibson), by the index of the part, as the Gibson planner is given it: 'left' the amplicon before the junction, 'right' the one after it.
+ * A value that is neither is no choice (a file written by another program).
+ */
+export function overlapPinsByIndex(parts: AssemblyPart[], sides: Record<string, string>): Record<number, 'left' | 'right'> {
+  const out: Record<number, 'left' | 'right'> = {}
+  for (const [i, p] of parts.entries()) if (sides[p.id] === 'left' || sides[p.id] === 'right') out[i] = sides[p.id] as 'left' | 'right'
+  return out
+}
+
+/**
  * The key of the junction between two neighbouring parts. A choice made for a junction (an overhang, an enzyme) belongs to THIS pair: the overhang is read off the native bases where these two
  * parts meet, so when one of them is moved away the junction is gone and the choice is not carried to the new neighbour (cui1-04). Moved back, the pair is the junction again.
  */

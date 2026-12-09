@@ -3,8 +3,9 @@
 // on a short list here, so that the facts stay measured:
 //   - the warning is RIGHT: the oligo the plan prescribes is that long (tail and annealing part make its bases, and the annealing part is a stretch of the molecule it is made for, found by plain string
 //     search), the oligo table lists the same length, and the warning names the length of those bases;
-//   - the junction line draws the 5' part of an oligo only, its tail and the first ANNEAL_SHOWN bases of the annealing part (so that a junction fits one row), and says the whole oligo in the note of its bar.
-// The drawing does not say that an oligo goes on past the bar: that is a question of how the line looks, which is the user's decision, recorded in the Sonnet-only backlog.
+//   - the junction line drew the 5' part of an oligo only, its tail and ten bases of the annealing part (so that a junction fits one row), and so did not say that an oligo goes on past the bar: the arrowhead of
+//     an oligo of 41 nt stood at 30 nt (issue #237). How the line looks is the user's decision: out of four ways drawn in the real window he chose "whole" on 09.12.2026, so the line now draws
+//     every oligo over its whole length, to its last base, and says the whole oligo, as before, in the note of its bar. (This test pinned the old drawing, its requirement fell away and the assertions are turned round: a project rule.)
 import { describe, expect, it } from 'vitest'
 import { revComp } from '../../util/dna'
 import { randomDna } from './cloningTestSequences'
@@ -45,21 +46,17 @@ describe('a plan of AT-rich parts prescribes oligos of more than 100 nt', () => 
   })
 })
 
-describe('the junction line draws the 5\' part of an oligo, not the whole of it', () => {
+describe('the junction line draws every oligo over its whole length', () => {
   const bars = plan.junctions.flatMap((j) => {
     const r = junctionLine(plan, j, binding)
     return r.ok ? Object.values(r.line.features).filter((f) => f.type === 'PCR_primer') : []
   })
 
-  it('draws a bar of the oligo\'s tail and the first 10 bases of its annealing part, however long the oligo is', () => {
+  it('draws a bar as long as the oligo, however long the oligo is', () => {
     for (const p of longOnes) {
       const mine = bars.filter((b) => b.name === p.name)
       expect(mine.length, `${p.name} is drawn on a junction line`).toBeGreaterThan(0)
-      for (const b of mine) {
-        const drawn = b.end - b.start + 1
-        expect(drawn, p.name).toBe(p.tail.length + 10)
-        expect(drawn, `${p.name} is drawn shorter than it is`).toBeLessThan(p.sequence.length)
-      }
+      for (const b of mine) expect(b.end - b.start + 1, p.name).toBe(p.sequence.length)
     }
   })
 
@@ -67,10 +64,21 @@ describe('the junction line draws the 5\' part of an oligo, not the whole of it'
     for (const p of longOnes) for (const b of bars.filter((x) => x.name === p.name)) expect(b.notes?.note?.[0], p.name).toBe(`${p.sequence.length} nt, 5' to 3': ${p.sequence.toUpperCase()}`)
   })
 
-  it('draws the oligos of one plan at nearly one length whatever their lengths are (the observation: every primer looks alike)', () => {
-    const drawn = new Set(bars.map((b) => b.end - b.start + 1))
-    const real = new Set(plan.primers.map((p) => p.sequence.length))
-    expect(Math.max(...drawn) - Math.min(...drawn), 'the bars differ by at most the difference of the tails').toBeLessThanOrEqual(Math.max(...plan.primers.map((p) => p.tail.length)) - Math.min(...plan.primers.map((p) => p.tail.length)))
-    expect(Math.max(...real) - Math.min(...real), 'the oligos themselves differ by far more').toBeGreaterThan(30)
+  it('draws the oligos of one plan at the lengths they have (the observation of 25.11.2026: every primer looked alike, about 28 nt)', () => {
+    const lines = plan.junctions.flatMap((j) => {
+      const r = junctionLine(plan, j, binding)
+      return r.ok ? [r.line] : []
+    })
+    let checked = 0
+    for (const line of lines) {
+      for (const b of Object.values(line.features).filter((f) => f.type === 'PCR_primer')) {
+        expect(b.end - b.start + 1, b.name).toBe(line.oligoOfBar[b.id].sequence.length)
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(0)
+    const widths = bars.map((b) => b.end - b.start + 1)
+    expect(Math.max(...widths) - Math.min(...widths), 'the bars differ as the oligos do').toBeGreaterThan(30)
+    expect(Math.max(...widths), 'an oligo of more than 100 nt is drawn over more than 100 columns').toBeGreaterThan(100)
   })
 })

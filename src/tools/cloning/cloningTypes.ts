@@ -129,6 +129,13 @@ export interface CloningRules {
    * which rule it misses. planCloning turns it on for a second pass when the strict pass finds no plan.
    */
   allowRuleMisses: boolean
+  /**
+   * Where no candidate annealing part of an end has a unique 3' end (the part lies in a repeat of its template: a part of a mitogenome), the uniqueness is a label too: the best candidate by the
+   * G/C rules is taken and the primer says how many sites its 3' end matches (primerDesign.chooseAnnealing), instead of the end being refused (issues #243 and #240, a project rule). Off by
+   * default, and turned on by planCloning only for its LAST attempt, after every plan with unique 3' ends has failed: a part of up to `maxSplitPart` bases that stands twice in its source is
+   * carried on its neighbours' primers, which is better than a PCR whose primers bind twice.
+   */
+  allowSharedEnds: boolean
   /** A second site in the pool that matches a Gibson overlap with at most this share of mismatches is reported (never a reason to stop). */
   nearCopyMismatch: number
   // ---- short parts (shortParts.ts): the limits of the three ways to make a part that no PCR makes ----
@@ -161,6 +168,7 @@ export const DEFAULT_RULES: CloningRules = {
   overhangReach: 8,
   overhangDistance: 2,
   allowRuleMisses: false,
+  allowSharedEnds: false,
   nearCopyMismatch: 0.12,
   maxCarried: 70,
   maxSplitPart: 140,
@@ -232,6 +240,10 @@ export interface Junction {
   afterPart?: number
   /** Type IIS: every overhang a window at this junction can read (the chosen one included), best first: what may be chosen instead. */
   alternatives?: string[]
+  /** Gibson: the amplicon whose primer carries the overlap as its 5' tail ('left': the amplicon before the junction, 'right': the one after it). */
+  overlapOn?: 'left' | 'right'
+  /** Gibson: the amplicons the overlap can be on at this junction (the one it is on included); one entry where the other side has no valid overlap or the lab's rules keep it on one side. */
+  canBeOn?: ('left' | 'right')[]
 }
 
 export interface StageInfo {

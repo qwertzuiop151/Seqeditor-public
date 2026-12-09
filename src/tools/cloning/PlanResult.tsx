@@ -11,7 +11,8 @@ import VirtualGel from '../digest/VirtualGel'
 import type { PcrPayload } from '../pcr/PcrWorkbenchView'
 import type { ToolResultApi } from '../toolTypes'
 import { toolMuted, toolNote, toolStickyBar, toolTable, toolTd, toolTh } from '../toolWindowStyles'
-import { setAnnotateParts, type AssemblyPart } from './assemblyParts'
+import type { AssemblyPart } from './assemblyParts'
+import { useAssemblyList } from './useAssemblyList'
 import { AnnotateAllButton } from '../../ui/AnnotateSwitch'
 import { annotateStateOf } from '../../ui/annotateState'
 import type { CloningPart, CloningPlan } from './cloningTypes'
@@ -19,6 +20,7 @@ import { productOfPlan } from './cloningProduct'
 import { assemblyMapOfPlan } from './assemblyMap'
 import { primersOfAmplicon } from './ampliconPrimers'
 import JunctionLines from './JunctionLines'
+import PlanSteps from './PlanSteps'
 import PcrCheckSection from './PcrCheckSection'
 import { addNewOligosToList, numberNewOligos, oligosOfPlan } from './oligoListActions'
 import OligoListChooser, { useOwnOligoList } from './OligoListChooser'
@@ -58,6 +60,9 @@ export default function PlanResult({
   onRenamePrimer,
   onChooseList,
   saveBlockedReason,
+  overlapPins,
+  onOverlapSide,
+  overlapChoosable,
 }: {
   plan: CloningPlan
   input: CloningPart[]
@@ -78,7 +83,12 @@ export default function PlanResult({
   onChooseList?: () => void
   /** Why the window cannot be saved now (it holds no part), or null: the reason the top bar gives, on the Save button of the window. */
   saveBlockedReason?: string | null
+  /** Gibson: the amplicon the user chose to carry the overlap of a junction, by the id of the part the junction follows; how to choose or release one; whether it can be chosen at all (JunctionLines.tsx). */
+  overlapPins?: Record<string, string>
+  onOverlapSide?: (partId: string, side: 'left' | 'right' | null) => void
+  overlapChoosable?: boolean
 }) {
+  const list = useAssemblyList()
   const v = plan.verification
   // read from its store at every change of it (nothing stored: folded); the window keeps no copy of it
   const oligosOpen = useSyncExternalStore(oligosOpenStore.subscribe, oligosOpenStore.read) === '1'
@@ -173,7 +183,7 @@ export default function PlanResult({
         {/* Save is a button of the window, not only of the top bar (his wish of 01.12.2026): after the button that carries the product out, before the setting (his order) */}
         <SaveWindowButton what="assembly" blockedReason={saveBlockedReason} />
         {/* One button for the name annotation of every part, beside the product it changes (his wish of 29.11.2026); the switch of a single part in the parts list is the exception. A plan has two parts at least. */}
-        <AnnotateAllButton thing="parts" state={annotateStateOf(parts.map((p) => !!p.unmarked), true)} onSet={setAnnotateParts} />
+        <AnnotateAllButton thing="parts" state={annotateStateOf(parts.map((p) => !!p.unmarked), true)} onSet={(on) => list.setAnnotateAll(on)} />
         <button type="button" className={opensAMap('bp3-button bp3-small')} onClick={openAssemblyMap} title="Every PCR product in full with its primers, one after the other, separated by N">
           Open assembly map
         </button>
@@ -188,21 +198,12 @@ export default function PlanResult({
 
       <section>
         <div style={{ ...sectionTitle, marginBottom: 4 }}>Steps</div>
-        <ol style={{ margin: 0, paddingLeft: 18 }}>
-          {plan.stages.flatMap((s) =>
-            s.reactions.map((r, i) => (
-              <li key={`${s.stage}-${i}`} style={{ marginBottom: 2 }}>
-                <span style={toolMuted}>{r.name}: </span>
-                {r.text}
-              </li>
-            )),
-          )}
-        </ol>
+        <PlanSteps plan={plan} parts={parts} />
       </section>
 
       <section>
         <div style={{ ...sectionTitle, marginBottom: 4 }}>Junctions</div>
-        <JunctionLines plan={plan} binding={binding} listNames={listNames} onRenamePrimer={onRenamePrimer} parts={parts} />
+        <JunctionLines plan={plan} binding={binding} listNames={listNames} onRenamePrimer={onRenamePrimer} parts={parts} overlapPins={overlapPins} onOverlapSide={onOverlapSide} overlapChoosable={overlapChoosable} />
       </section>
 
       <section>

@@ -91,12 +91,12 @@ describe('the wiring of the choice in the window', () => {
   })
 
   it('writes the choice of a part to the list when a way is clicked, back to PCR as no choice', () => {
-    expect(column).toContain('onChoose={(way) => setAssemblyPartMadeBy(part.id, way)}')
+    expect(column).toContain('onChoose={(way) => list.setMadeBy(part.id, way)}') // the list of the window the card is in (issue #242)
   })
 
   it('shows the buttons of a failure where the failure is told, and a click makes the named part the way the button names', () => {
     expect(view).toContain('plan.fixes?.length')
-    expect(view).toContain('onClick={() => setAssemblyPartMadeBy(fix.partId, fix.madeBy)}')
+    expect(view).toContain('onClick={() => list.setMadeBy(fix.partId, fix.madeBy)}')
     expect(view.indexOf('No plan: {plan.reason}')).toBeLessThan(view.indexOf('plan.fixes?.length'))
   })
 })

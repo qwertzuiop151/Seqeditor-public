@@ -14,7 +14,7 @@ import { circularCopies, isPalindrome, nearCopies, type NearCopy } from './cloni
 import { asTpl, forwardAnnealing, reverseAnnealing, type Tpl } from './primerDesign'
 import { carryOf, partTpl, prepareParts } from './prepareParts'
 import { TUBE_LABELS, arcMolecule, groupingsWithinBudget, moleculeOfSpan } from './groupings'
-import { MIN_OVERLAP, buildPlanFromTubes, type GMolecule, type GPrimer, type GibsonTube, type OverlapChoice, type PlannedTube, type PreparedParts } from './planTubes'
+import { MIN_OVERLAP, buildPlanFromTubes, overlapOnOf, spanIndexEndingAt, type GMolecule, type GPrimer, type GibsonTube, type OverlapChoice, type PlannedTube, type PreparedParts } from './planTubes'
 import { betterPlan, isClean } from './planPreference'
 import { revComp } from '../../util/dna'
 import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure } from './cloningTypes'
@@ -27,6 +27,11 @@ export interface GibsonOptions {
   stages?: 'auto' | 'single' | 'two-step'
   /** Stop searching groupings after this many milliseconds and say so (default 30 s). */
   timeBudgetMs?: number
+  /**
+   * The amplicon whose primer carries the overlap at the junction after molecule k (the switch of the junction; `planCloning.movePins` turns the list's numbering into the numbering of the molecules):
+   * 'left' the amplicon before the junction, 'right' the one after it. A junction without an entry is chosen by the plan; an entry that cannot be kept fails the plan and says why.
+   */
+  overlapOn?: Record<number, 'left' | 'right'>
 }
 
 export const linearCopies = (seq: string, q: string): number => indicesOf(seq, q).length + (revComp(q) === q ? 0 : indicesOf(seq, revComp(q)).length)
@@ -51,14 +56,16 @@ export const linearPool = (seq: string, startsAt = 0, circleLength = 0): Pool =>
  * forward primer of the right molecule (plain when the carrier is the right one). Of two overlaps of the same length the one that leaves such an oligo plain wins: a plan reuses what the lab
  * has. Then the right carrier.
  */
-export function chooseOverlap(target: string, left: GMolecule, right: GMolecule, pool: Pool, rules: CloningRules, reuse?: { left?: boolean; right?: boolean }, only?: 'left' | 'right'): OverlapChoice | string {
+export function chooseOverlap(target: string, left: GMolecule, right: GMolecule, pool: Pool, rules: CloningRules, reuse?: { left?: boolean; right?: boolean }, only?: 'left' | 'right', on?: 'left' | 'right'): OverlapChoice | string {
   const n = target.length
   const J = right.start % n
   const found: OverlapChoice[] = []
   const why: string[] = []
+  // `on`: the amplicon the user wants the overlap on (the switch of the junction); the carrier it needs is the one `overlapOnOf` turns it into
+  const wanted = on ? overlapOnOf(on) : undefined
+  const whyOf: Record<string, string> = {}
   for (const carrier of ['left', 'right'] as const) {
-    // `only`: the one carrier that keeps the lab's rule that no two oligos point the same way over the same bases (see designGibsonTube: a part made by overlap extension)
-    if (only && carrier !== only) continue
+    // both carriers are looked at always (the switch of the junction needs to know whether the other side is possible); `only` and `on` choose among them below
     const max = Math.min(rules.maxOverlapLen, carrier === 'left' ? left.length : right.length)
     let best: OverlapChoice | null = null
     let sawGc = false
@@ -90,14 +97,29 @@ export function chooseOverlap(target: string, left: GMolecule, right: GMolecule,
       }
     }
     if (best) found.push(best)
-    else why.push(`${carrier === 'left' ? 'last bases of ' + left.name : 'first bases of ' + right.name}: ${sawGc || rules.allowRuleMisses ? 'no unique overlap up to ' + max + ' nt' : 'fewer than ' + rules.minOverlapGc + ' G/C up to ' + max + ' nt'}`)
+    else {
+      whyOf[carrier] = `${carrier === 'left' ? 'last bases of ' + left.name : 'first bases of ' + right.name}: ${sawGc || rules.allowRuleMisses ? 'no unique overlap up to ' + max + ' nt' : 'fewer than ' + rules.minOverlapGc + ' G/C up to ' + max + ' nt'}`
+      // `only`: the one carrier that keeps the lab's rule that no two oligos point the same way over the same bases (see designGibsonTube: a part made by overlap extension): the other is no reason to say
+      if (!only || carrier === only) why.push(whyOf[carrier])
+    }
   }
-  if (!found.length) return `no overlap at ${left.name} | ${right.name} (${why.join('; ')})`
+  // what the lab's rules allow: the carrier `only` names, or both
+  const allowed = found.filter((c) => !only || c.carrier === only)
+  if (!allowed.length) return `no overlap at ${left.name} | ${right.name} (${why.join('; ')})`
+  const canBeOn = allowed.map((c) => overlapOnOf(c.carrier))
+  // the amplicon the user chose: the overlap there, or the plan says why it cannot be (a choice is a promise, never silently dropped)
+  if (wanted) {
+    const chosen = allowed.find((c) => c.carrier === wanted)
+    if (chosen) return { ...chosen, canBeOn }
+    const who = on === 'left' ? left.name : right.name
+    const reason = only && wanted !== only ? `the lab's rule keeps this overlap on the other amplicon (the part made by overlap extension carries it)` : (whyOf[wanted] ?? 'no valid overlap there')
+    return `the overlap chosen on the primer of ${who} cannot be made at ${left.name} | ${right.name} (${reason})`
+  }
   // shortest first; on a tie the carrier that leaves an existing oligo as the plain primer (the right carrier leaves the forward primer of the right molecule plain, the left carrier the reverse
   // primer of the left one), then the right carrier (the tail rides on the reverse primer of the left molecule)
   const leavesExisting = (c: OverlapChoice) => ((c.carrier === 'right' ? reuse?.right : reuse?.left) ? 1 : 0)
-  found.sort((a, b) => a.length - b.length || leavesExisting(b) - leavesExisting(a) || (a.carrier === 'right' ? -1 : 1))
-  return found[0]
+  allowed.sort((a, b) => a.length - b.length || leavesExisting(b) - leavesExisting(a) || (a.carrier === 'right' ? -1 : 1))
+  return { ...allowed[0], canBeOn }
 }
 
 const primerOf = (tail: string, a: { annealing: string; annealingGc: number; clampGc: number; tm: number | null; relaxedTo?: number; notes?: string[] }, carried = 0): GPrimer => ({
@@ -202,6 +224,8 @@ export function designGibsonTube(
   reasons: string[],
   /** The arcs among the molecules (an earlier reaction made them) are made by Gibson tubes, whose outer primers are the plain primers of their outer parts; false where Type IIS reactions make them (the hybrid plan). */
   arcsAreGibson = true,
+  /** The amplicon the user chose to carry the overlap, by the molecule the junction follows (GibsonOptions.overlapOn). */
+  overlapOn?: Record<number, 'left' | 'right'>,
 ): GibsonTube | null {
   const g = molecules.length
   const count = closed ? g : g - 1
@@ -215,7 +239,8 @@ export function designGibsonTube(
   for (let i = 0; i < count; i++) {
     const [lm, rm] = [molecules[i], molecules[(i + 1) % g]]
     const only = tiled(lm) && !tiled(rm) ? 'right' : tiled(rm) && !tiled(lm) ? 'left' : undefined
-    const res = chooseOverlap(prepared.target, lm, rm, pool, rules, { left: !!plain[i].reverse, right: !!plain[(i + 1) % g].forward }, only)
+    const chosenOn = overlapOn?.[spanIndexEndingAt(prepared, lm.start + lm.length) ?? -1]
+    const res = chooseOverlap(prepared.target, lm, rm, pool, rules, { left: !!plain[i].reverse, right: !!plain[(i + 1) % g].forward }, only, chosenOn)
     if (typeof res === 'string') {
       reasons.push(res)
       return null
@@ -266,7 +291,7 @@ export function planGibson(input: CloningPart[], options: GibsonOptions = {}): C
 
   if (stages !== 'two-step') {
     const molecules = spans.map(moleculeOfSpan)
-    const tube = designGibsonTube(prepared, 1, 'Tube A', molecules, parts.map((_, i) => partTpl(prepared, i)), true, circularPool(target), [], rules, null, reasons)
+    const tube = designGibsonTube(prepared, 1, 'Tube A', molecules, parts.map((_, i) => partTpl(prepared, i)), true, circularPool(target), [], rules, null, reasons, true, options.overlapOn)
     if (tube) {
       const plan = buildPlanFromTubes(prepared, [tube], [], [])
       if (stages === 'single' || isClean(plan)) return plan
@@ -283,7 +308,7 @@ export function planGibson(input: CloningPart[], options: GibsonOptions = {}): C
       const arcSeqs = arcs.map((arc) => arc.map((i) => parts[i].sequence).join(''))
       // the reaction that closes the circle first: its overlaps ride on the outer primers of the arcs
       const arcTemplates: (string | Tpl)[] = arcs.map((arc, ai) => (arc.length === 1 ? partTpl(prepared, arc[0]) : arcSeqs[ai]))
-      const finalTube = designGibsonTube(prepared, 2, 'Tube C', arcMolecules, arcTemplates, true, circularPool(target), [], rules, null, reasons)
+      const finalTube = designGibsonTube(prepared, 2, 'Tube C', arcMolecules, arcTemplates, true, circularPool(target), [], rules, null, reasons, true, options.overlapOn)
       if (!finalTube) continue
       const outer = outerTailsOf(finalTube)
       let ok = true
@@ -312,6 +337,8 @@ export function planGibson(input: CloningPart[], options: GibsonOptions = {}): C
           rules,
           arcMolecules[ai].id,
           reasons,
+          true,
+          options.overlapOn,
         )
         if (!tube) {
           ok = false

@@ -169,14 +169,18 @@ describe('new primers for a selected region', () => {
     else expect(tight.forward.sequence.length + tight.reverse.sequence.length).toBeLessThanOrEqual(minDesignRegion())
   })
 
-  it('names the rule when an end cannot be designed at all, not the overlap (a construct whose every 3\' end repeats)', () => {
-    // 2 x the same 300 nt: no 3' end of the selection is unique on the construct
+  it('a selection whose every 3\' end repeats is designed and labelled with the number of sites each primer matches, not refused (issues #243 and #240)', () => {
+    // 2 x the same 300 nt: no 3' end of the selection is unique on the construct. It was refused ("not unique"); parts of a mitogenome lie in repeats and are amplified all the same
     const unit = dnaFromLowBits(300, 99)
-    const d = designRegionPrimers(unit + unit, false, { start: 0, end: 299 })
-    expect(d.ok).toBe(false)
-    if (d.ok) return
-    expect(d.reason).toMatch(/^No forward primer at the start of the selection: no annealing part of 20 to 120 nt passes \(.*not unique/)
-    expect(d.reason).not.toMatch(/overlapping/)
+    const construct = unit + unit
+    const d = designRegionPrimers(construct, false, { start: 0, end: 299 })
+    expect(d.ok).toBe(true)
+    if (!d.ok) return
+    for (const p of [d.forward, d.reverse]) {
+      expect(designNotes(p).some((n) => /^its 3′ end matches 2 sites of the template \(last 12 nt, both strands\)$/.test(n))).toBe(true)
+      // the number is read here by a plain scan of the last 12 nt on both strands
+      expect(occurrences(construct, false, p.sequence.slice(-12))).toBe(2)
+    }
   })
 
   it('a primer that cannot meet the G/C rules is labelled with the rule it misses, not refused', () => {
