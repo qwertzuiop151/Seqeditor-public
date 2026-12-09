@@ -81,6 +81,8 @@ export interface CloningSnapshot {
   /** The list-level values (the block `list` of the file, toolDocumentListBlock.ts), each with the line the close question shows when it changes. */
   list: ListSnapshot
   oligoNames: string
+  /** The constructs of the family the window holds and what each holds, as one text (absent: the window is no family). */
+  family?: string
 }
 
 /** A Golden Gate window (savable since 2026-11-29): the plasmids chosen, in the order they were chosen, the system in force and the list-level values (the block `list` of the file). */
@@ -260,6 +262,7 @@ export function describeChanges(before: DocSnapshot, after: DocSnapshot): string
     if ((before.overlapSides ?? '[]') !== (after.overlapSides ?? '[]')) lines.push('Overlap side choices changed')
     lines.push(...listBlockLines(before.list, after.list))
     if (before.oligoNames !== after.oligoNames) lines.push('Oligo names changed')
+    if ((before.family ?? '') !== (after.family ?? '')) lines.push('Family changed')
     return lines
   }
 

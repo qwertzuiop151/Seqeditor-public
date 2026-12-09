@@ -98,7 +98,7 @@ describe('both windows hand the step to the chooser and block the buttons by it'
       expect(src).toMatch(/onClick=\{addToTables\} disabled=\{!listButtonsAct \|\| working\} title=\{stepLine \?\? undefined\}/)
       expect(src).toMatch(/onClick=\{\(\) => void copyOligos\(\)\} disabled=\{!newOligos\.length\}/)
       // the sentence is made ONCE from the step, the number of new oligos, the chosen list's name and the word of the window, and stands beside the tiles as well as on the two buttons
-      expect(src).toMatch(/const stepLine = oligoStepLine\(step, \{ newOligos: newOligos\.length, listName: chosen\?\.name, subject: '(plan|design)' \}\)/)
+      expect(src).toMatch(/const stepLine = oligoStepLine\(step, \{ newOligos: newOligos\.length, listName: chosen\?\.name, subject: ('plan'|'design'|family \? 'family' : 'plan') \}\)/)
       expect(src).toMatch(/step=\{step\} line=\{stepLine\}/)
     })
   }

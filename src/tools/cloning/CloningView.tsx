@@ -7,6 +7,10 @@
 // in them and used as they are; the oligos of a plan are put back into them), the PCR check (each PCR of the plan opens there with its
 // primers and template), the virtual gel, the matcher of the Annotate primers route (the product carries the plan's oligos as primers),
 // and the enzyme naming with the kit number.
+//
+// A window is ONE construct until the button "Add family member" is pressed; then it is a FAMILY (cloningFamily.ts): the construct on screen is kept as a member and a copy of it becomes the next one. The window
+// of the construct on screen is `MemberWindow`, which is the window as it always was and is mounted afresh from the document of the member that is chosen; `CloningView` around it holds the members, the strip
+// of their rings, and the one registration of the window as a document (workspace/toolDocuments.ts) that does not end when another member is chosen.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useOligoTables } from '../../io/useOligoTables'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
@@ -15,20 +19,26 @@ import type { ToolResultApi } from '../toolTypes'
 import { assemblyListOfWindow, registerAssemblyWindow } from './assemblyList'
 import type { AssemblyPart } from './assemblyParts'
 import { AssemblyListContext } from './useAssemblyList'
-import { cloningDocumentOfPayload, cloningEmptyReason, listSeedOfPayload, cloningSnapshotOf, oligoNamesOfPlan, savedPlanOf, serializeCloningDocument, type CloningSteps } from './cloningDocument'
+import { cloningDocumentOfPayload, cloningEmptyReason, listSeedOfPayload, cloningSnapshotOf, oligoNamesHeld, savedPlanOf, serializeCloningDocument, type CloningDocument, type CloningSteps } from './cloningDocument'
 import { useRestoredPlan, useSavedChoices } from './useSavedChoices'
 import { useToolDocument } from '../../workspace/useToolDocument'
+import { useConfirm } from '../../workspace/confirmService'
 import type { Chemistry } from './planCloning'
 import type { CloningPlanJob, PlanOutcome } from './cloningPlanJob'
+import type { CloningFamilyJob } from './cloningFamilyJob'
+import { useFamilyReport, useOligosLostToTheList, type FamilyHandle, type FamilyReport, type LiveHandle } from './cloningFamilyHandle'
 import { useCloningPlan } from './useCloningPlan'
+import { useFamilyPlan } from './useFamilyPlan'
 import { OLD_PLAN_OPACITY, PLANNING_NOTE_TEXT, PLANNING_SHOWN_AFTER_MS, useShownAfterDelay } from './planningDisplay'
 import { useRememberedPrimerNames } from '../pcr/useRememberedPrimerNames'
-import { applyPrimerNames, defaultPrimerNames, listNamesByBases } from './primerNames'
+import { applyPrimerNames, defaultPrimerNames, listNamesByBases, ownPrimerName } from './primerNames'
+import { oligosOfFamily } from './oligoListActions'
+import { oligosMissingFromList } from './primerNames'
 import { useChosenOligoList } from './OligoListChooser'
 import { isFailure, type CloningPart } from './cloningTypes'
 import { effectiveRules, useRuleOverrides, withRuleOverrides } from './cloningRuleSettings'
 import CloningSettings from './CloningSettings'
-import { overlapPinsByIndex, pinsByIndex, planInputOf, planIsOfThisList, samePartsApartFromTheirMarking, withTheMarkingOf } from './cloningViewModel'
+import { overlapPinsByIndex, pinsByIndex, planInputOf, planIsOfThisList, productNameOf, samePartsApartFromTheirMarking, withTheMarkingOf } from './cloningViewModel'
 import { useJunctionChoices } from './useJunctionChoices'
 import EnzymeChoice, { useEnzymeChoice, useOfferedEnzymes } from './EnzymeChoice'
 import { candidateNames, enzymesOf } from './enzymeChoiceModel'
@@ -40,6 +50,9 @@ import WipBadge from '../../ui/WipBadge'
 import { segmentButtonClass } from '../../ui/segmentButton'
 import { stepButton } from '../../ui/nextStep'
 import { OnePartSoFar } from './PartsEmptyState'
+import { changedPartIds, documentOfFamily, familyOfDocument, familySnapshot, otherJobIdsOf, otherJobsOf, withMemberAdded, withMemberChosen, withMemberRemoved, withMemberRenamed, withOligoNameGiven, type FamilyState, type LiveConstruct } from './cloningFamily'
+import FamilyOligos from './FamilyOligos'
+import FamilyStrip from './FamilyStrip'
 
 /** How many of the planners' detail lines a failure shows before the rest is behind "Show all". */
 const FAILURE_DETAILS_SHOWN = 4
@@ -50,9 +63,147 @@ const METHODS: { id: Chemistry; label: string }[] = [
   { id: 'hybrid', label: 'Type IIS + Gibson' },
 ]
 
+/** The same array for as long as its elements are the same objects (a job is asked for anew only when it changed). */
+function useStableArray<T>(next: T[]): T[] {
+  const held = useRef(next)
+  if (held.current.length !== next.length || held.current.some((x, i) => !Object.is(x, next[i]))) held.current = next
+  return held.current
+}
+
+/** What a member shown fresh starts from: its document, with no plan (the plan of a member depends on the others, so it is made anew) and with no family. */
+const startOf = (doc: CloningDocument): CloningDocument => ({ ...doc, plan: null, family: undefined })
+
 export default function CloningView({ api, payload }: { api: ToolResultApi; payload?: unknown }) {
+  const confirm = useConfirm()
   // A window opened from a file (.seqcloning, cloningDocument.ts) starts from what the file holds. A window opened empty has no document.
-  const saved = useMemo(() => cloningDocumentOfPayload(payload), [payload])
+  const fromFile = useMemo(() => cloningDocumentOfPayload(payload), [payload])
+  // The list of parts is the window's own (assemblyList.ts, issue #242). The family keeps ONE list for the window: choosing another member puts its parts into it.
+  const list = useMemo(() => assemblyListOfWindow(payload, listSeedOfPayload(payload)), [payload])
+  const liveParts = useSyncExternalStore(list.subscribe, list.getParts)
+  const [family, setFamily] = useState<FamilyState | null>(() => familyOfDocument(fromFile))
+  // what the window of the construct on screen starts from: a key that makes it start afresh, and the document it starts from
+  const [shown, setShown] = useState<{ key: string; saved: CloningDocument | undefined }>(() => {
+    const first = familyOfDocument(fromFile)
+    return first ? { key: `m:${first.activeId}`, saved: startOf(first.members.find((m) => m.id === first.activeId)!.doc) } : { key: 'single', saved: fromFile }
+  })
+  const live = useRef<LiveHandle | null>(null)
+  const [waiting, setWaiting] = useState(false)
+  const [report, setReport] = useState<FamilyReport | null>(null)
+  const [renameId, setRenameId] = useState<string | null>(null)
+  // the names given to oligos in this window, counted here: the window of a member starts again at 0 whenever it is mounted anew, which is no change of the file
+  const [namesGiven, setNamesGiven] = useState(0)
+
+  /** The construct on screen, read from its window. */
+  const capture = (withPlan = true): LiveConstruct | null => live.current?.capture(withPlan) ?? null
+  const showMember = (doc: CloningDocument, id: string) => {
+    // the list of the window holds the parts of the member that is shown, exactly as they were (ids included)
+    list.restore(doc.parts, { name: doc.list.name, annotateParts: doc.list.annotateParts })
+    setShown({ key: `m:${id}`, saved: startOf(doc) })
+  }
+  const add = () => {
+    const c = capture()
+    if (!c) return
+    const next = withMemberAdded(family, c)
+    setFamily(next)
+    setRenameId(next.activeId)
+    // the copy is the construct on screen already (the list holds its parts); the window starts afresh from the document of the member that is made
+    setShown({ key: `m:${next.activeId}`, saved: startOf(next.members.find((m) => m.id === next.activeId)!.doc) })
+  }
+  const choose = (id: string) => {
+    const c = capture()
+    if (!family || !c || id === family.activeId) return
+    const next = withMemberChosen(family, c, id)
+    setFamily(next)
+    setRenameId(null)
+    showMember(next.members.find((m) => m.id === id)!.doc, id)
+  }
+  const remove = async (id: string) => {
+    const member = family?.members.find((m) => m.id === id)
+    const c = capture()
+    if (!family || !member || !c) return
+    if (!(await confirm({ title: 'Remove family member', message: `Remove ${member.name} from the family?`, confirmLabel: 'Remove', danger: true }))) return
+    const { family: next, show } = withMemberRemoved(family, c, id)
+    setFamily(next)
+    setRenameId(null)
+    // the member on screen changes where it was the one taken out; where one construct is left, the window is a plain window again
+    if (show.id !== family.activeId || !next) showMember(show.doc, show.id)
+    if (!next) setShown({ key: `single:${show.id}`, saved: startOf(show.doc) })
+  }
+
+  // What the Workspace saves, opens again and guards (workspace/toolDocuments.ts): this window as a document. ONE registration for the whole life of the window, whichever member is on screen: the construct on
+  // screen is read from its window, the members that are not are what the family holds. A plan that is still on its way is waited for before the file is written.
+  useToolDocument(
+    payload,
+    {
+      serialize: () => {
+        const c = capture()
+        return serializeCloningDocument(c && family ? documentOfFamily(family, c) : (c?.doc ?? { parts: [], method: 'typeIIS', steps: 'auto', enzymes: null, overhangs: {}, junctionEnzymes: {}, list: { name: '', annotateParts: true, productName: '' }, oligoNames: {}, plan: null }))
+      },
+      snapshot: () => {
+        const own = live.current?.snapshot() ?? null
+        const c = own && family ? capture(false) : null
+        return own && family && c ? familySnapshot(family, c, namesGiven) : own
+      },
+      // (a window that holds parts answers null, "nothing in the way": that null is the answer, not a missing one, so no `??` here)
+      emptyReason: () => (live.current ? live.current.emptyReason() : 'The assembly contains no parts.'),
+      suggestedBaseName: () => live.current?.suggestedBaseName() ?? null,
+    },
+    waiting,
+  )
+
+  const others = useStableArray(otherJobsOf(family))
+  const otherIds = otherJobIdsOf(family)
+  // the place of each member in the strip: the construct on screen first, then the others as they are asked (the numbers of the new oligos follow the place in the strip, not the member that is on screen)
+  const placeOf = (id: string) => (family ? family.members.findIndex((m) => m.id === id) : -1)
+  const orderOfJobs = useStableArray(family ? [placeOf(family.activeId), ...otherIds.map(placeOf)] : [])
+  const columns = family ? family.members.map((m) => ({ id: m.id, name: m.name, index: m.id === family.activeId ? 0 : otherIds.includes(m.id) ? 1 + otherIds.indexOf(m.id) : -1 })) : []
+  const lostListed = useOligosLostToTheList(family ? report : null)
+  const strip = useMemo(() => {
+    if (!family) return null
+    const sized = (parts: readonly AssemblyPart[]) => parts.map((p) => ({ id: p.id, name: p.name, bp: p.sequence.length }))
+    const heldParts = family.members.map((m) => (m.id === family.activeId ? liveParts : m.doc.parts))
+    const changed = changedPartIds(heldParts.map((parts) => ({ doc: { parts } })))
+    const summary = report?.computing
+      ? 'Planning the family'
+      : report
+        ? `${family.members.length} constructs, ${report.counts.family} oligos${report.counts.alone > report.counts.family ? `, ${report.counts.alone - report.counts.family} fewer than planned individually` : ''}${lostListed ? `; ${lostListed} oligo${lostListed === 1 ? '' : 's'} in the oligo list ${lostListed === 1 ? 'is' : 'are'} no longer used` : ''}`
+        : null
+    return (
+      <FamilyStrip
+        members={family.members.map((m, i) => ({ id: m.id, name: m.name, parts: sized(heldParts[i]), changed: changed[i] }))}
+        activeId={family.activeId}
+        summary={summary}
+        renameId={renameId}
+        onChoose={choose}
+        onAdd={add}
+        onRename={(id, name) => setFamily((f) => (f ? withMemberRenamed(f, id, name) : f))}
+        onRemove={(id) => void remove(id)}
+        onRenameDone={() => setRenameId(null)}
+      />
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers read the newest state through the closures of the render that made them
+  }, [family, liveParts, report, renameId, lostListed])
+
+  const handle: FamilyHandle = {
+    strip,
+    others,
+    orderOfJobs,
+    columns,
+    onRenamePrimer: family
+      ? (sequence, name) => {
+          setNamesGiven((n) => n + 1)
+          setFamily((f) => (f ? withOligoNameGiven(f, sequence, name) : f))
+        }
+      : undefined,
+    live,
+    onWaiting: setWaiting,
+    onOutcome: setReport,
+    onAddFamilyMember: family ? undefined : add,
+  }
+  return <MemberWindow key={shown.key} api={api} payload={payload} saved={shown.saved} family={handle} />
+}
+
+function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; payload?: unknown; saved: CloningDocument | undefined; family: FamilyHandle }) {
   // The list of parts is the window's own (assemblyList.ts, issue #242): what the file holds, what a design handed over, the remembered list for the first window, nothing for one opened beside another. A map's
   // "Add to Custom cloning" adds to the list of the window used last; the window reads its list there, with no copy of its own.
   const list = useMemo(() => assemblyListOfWindow(payload, listSeedOfPayload(payload)), [payload])
@@ -85,7 +236,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   const chosenListNames = useMemo(() => listNamesByBases(chosenList?.parse.oligos), [chosenList])
   // A window opened from a file keeps the restriction and the names it was saved with, and writes nothing into the stores by opening: the names this PC remembers and the oligo list this PC has chosen rename nothing in
   // it until the user chooses an oligo list in the window (`chooseListHere`); a choice or a name given in the window is remembered as ever (useSavedChoices.ts, cloningDocument.ts namesOfWindow)
-  const { enzymeChoice, setEnzymeChoice, primerNames, listNames, renamePrimer, chooseListHere, namesGiven, listChosenHere } = useSavedChoices(saved, {
+  const { enzymeChoice, setEnzymeChoice, primerNames, listNames, renamePrimer: renamePrimerOfThisConstruct, chooseListHere, namesGiven, listChosenHere } = useSavedChoices(saved, {
     enzymeChoice: storedChoice,
     setEnzymeChoice: setStoredChoice,
     names: storedNames,
@@ -111,6 +262,11 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   const enzymePins = enzymeChoices.byPart
   const overlapPins = overlapChoices.byPart
   const [showAllDetails, setShowAllDetails] = useState(false)
+  // a name given to an oligo is given to it in every member of the family (an oligo is its bases); in a window that is no family it is the rename of the window
+  const renamePrimer = (sequence: string, name: string) => {
+    renamePrimerOfThisConstruct(sequence, name)
+    family.onRenamePrimer?.(sequence, name)
+  }
 
   // The parts as the planners read them: each with the construct it was cut out of (its PCR template) and the oligos of the tables at its ends (cloningViewModel.ts planInputOf);
   // read from the list as it was planned for, so that turning the marking of a part on or off plans nothing again.
@@ -122,7 +278,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   // The limits and rules the planners work with are the settings of the person (cloningRuleSettings.ts, the panel behind the button Settings): they go into every plan the window asks for, and a change of them plans anew
   const ruleOverrides = useRuleOverrides()
   const rules = useMemo(() => effectiveRules(ruleOverrides), [ruleOverrides])
-  const job = useMemo<CloningPlanJob | null>(() => {
+  const asked = useMemo<CloningPlanJob | null>(() => {
     if (planParts.length < 2 || noEnzyme) return null
     const overhangs = pinsByIndex(planParts, pins)
     const overlapOn = overlapPinsByIndex(planParts, overlapPins)
@@ -140,12 +296,20 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
       ),
     }
   }, [planInput, planParts, chemistry, stages, enzymes, enzymeChoice, pins, enzymePins, overlapPins, noEnzyme, ruleOverrides])
+  // A family: the question of every member goes to the planners together, so that the plan of this construct is made with the choices of the family (familyPlan.ts); the members that are not on screen are asked
+  // what they were asked when they were put aside. Without another member with something to ask, the construct is planned alone, as ever.
+  const familyJob = useMemo<CloningFamilyJob | null>(() => (asked && family.others.length ? { members: [asked, ...family.others], order: family.orderOfJobs } : null), [asked, family.others, family.orderOfJobs])
+  const job = familyJob ? null : asked
   // The plan a saved window came back with is the plan on screen as long as the window is asked what it was asked when the file was saved (cloningDocument.ts): the oligo tables and the enzyme library of
   // this PC may be others, and nothing is planned anew against them. Changing a part, the method, the steps, the enzymes or a choice makes the plan anew, as it always does.
   // (the parts as they were planned for: turning the marking of a part on or off asks the planners nothing new, so it does not end a restored plan either)
-  const restored = useRestoredPlan(saved, { parts: planParts, method: chemistry, steps: stages, enzymeChoice, pins, enzymePins, overlapPins, rules: ruleOverrides })
+  const restoredPlan = useRestoredPlan(saved, { parts: planParts, method: chemistry, steps: stages, enzymeChoice, pins, enzymePins, overlapPins, rules: ruleOverrides })
   // The plan on screen is the newest one that is done, with the parts and the input it was made from (until the plan of `job` lands, the one before it stays).
-  const { plan: newest, planned, pending } = useCloningPlan(job, planParts, restored)
+  // (the plan a saved window came back with is not asked for in a family: the plan of a member depends on the others)
+  const restored = familyJob ? undefined : restoredPlan
+  const single = useCloningPlan(job, planParts, restored)
+  const together = useFamilyPlan(familyJob, planParts)
+  const { plan: newest, planned, pending } = familyJob ? together : single
   // the parts the plan was made for, with the switches of the parts list as they are now: the product that "Open product" writes follows the switch, the plan does not
   const productParts = useMemo(() => withTheMarkingOf(planned?.meta ?? planParts, parts), [planned?.meta, planParts, parts])
   // The plan of `job` still not there after the time a typical plan takes: the plan from before dimmed and a line above it (choice C, 25.11.2026; planningDisplay.ts).
@@ -157,31 +321,47 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   const defaultNames = useMemo(() => (basePlan ? defaultPrimerNames(basePlan) : new Map<string, string>()), [basePlan])
 
   // What the Workspace saves, opens again and guards (workspace/toolDocuments.ts): this window as a document, read as it is on screen. A plan that is still on its way is waited for before the file is written
-  // (`waiting`), so that the file never holds the plan of the parts as they were before the last change.
+  // (`waiting`), so that the file never holds the plan of the parts as they were before the last change. The Workspace's registration is the holder's (CloningView): this window hands over how it is read.
   const waitingForPlan = pending && !restored?.answers
-  useToolDocument(
-    payload,
-    {
-      serialize: () =>
-        serializeCloningDocument({
-          parts,
-          method: chemistry,
-          steps: stages,
-          enzymes: enzymeChoice,
-          overhangs: overhangChoices.byJunction,
-          junctionEnzymes: enzymeChoices.byJunction,
-          overlapSides: overlapChoices.byJunction,
-          list: { name: listName, annotateParts, productName },
-          oligoNames: oligoNamesOfPlan(newest, primerNames, listNames),
-          plan: waitingForPlan ? null : savedPlanOf(planned, parts),
-        }),
-      snapshot: () =>
-        cloningSnapshotOf({ parts, method: chemistry, steps: stages, enzymes: enzymeChoice, overhangs: overhangChoices.byJunction, junctionEnzymes: enzymeChoices.byJunction, overlapSides: overlapChoices.byJunction, list: { name: listName, annotateParts, productName }, oligoNamesGiven: namesGiven, listChosenHere }),
-      emptyReason: () => cloningEmptyReason(parts),
-      suggestedBaseName: () => productName.trim() || null,
-    },
-    waitingForPlan,
+  const documentNow = (withPlan = true): CloningDocument => ({
+    parts,
+    method: chemistry,
+    steps: stages,
+    enzymes: enzymeChoice,
+    overhangs: overhangChoices.byJunction,
+    junctionEnzymes: enzymeChoices.byJunction,
+    overlapSides: overlapChoices.byJunction,
+    list: { name: listName, annotateParts, productName },
+    // (the light reading, which the family's unsaved-changes comparison asks for at every render, needs neither the names nor the plan)
+    oligoNames: withPlan ? oligoNamesHeld(newest, primerNames, listNames, familyJob ? primerNames : null) : {},
+    plan: waitingForPlan || !withPlan ? null : savedPlanOf(planned, parts),
+  })
+  const snapshotNow = () =>
+    cloningSnapshotOf({ parts, method: chemistry, steps: stages, enzymes: enzymeChoice, overhangs: overhangChoices.byJunction, junctionEnzymes: enzymeChoices.byJunction, overlapSides: overlapChoices.byJunction, list: { name: listName, annotateParts, productName }, oligoNamesGiven: namesGiven, listChosenHere })
+  family.live.current = {
+    capture: (withPlan = true) => ({ doc: documentNow(withPlan), job: asked }),
+    snapshot: snapshotNow,
+    emptyReason: () => cloningEmptyReason(parts),
+    suggestedBaseName: () => productName.trim() || null,
+  }
+  // what the window knows and its holder does not: whether its plan is on its way, and what the plan of the family says
+  // the oligos of the family as they are shown (the names given, the list's names), and what "Number oligos" and "Add to oligo tables" act on: every new oligo of the whole family
+  const familyOligos = useMemo(
+    () => (familyJob && together.family ? together.family.oligos.map((o) => ({ ...o, shown: ownPrimerName(o.sequence, primerNames, listNames, o.existing ? o.name : undefined) || o.name })) : null),
+    [familyJob, together.family, primerNames, listNames],
   )
+  const familyNumbering = useMemo(() => {
+    const news = oligosOfFamily((familyOligos ?? []).map((o) => ({ name: o.shown, sequence: o.sequence, existing: o.existing })), productNameOf(productName, listName, parts.length)).filter((o) => !o.existing)
+    return { newOligos: news, unnamed: (familyOligos ?? []).filter((o) => !o.existing && o.shown === o.name).length }
+  }, [familyOligos, productName, listName, parts.length])
+  const listedFamilyOligos = useMemo(() => {
+    const news = (familyOligos ?? []).filter((o) => !o.existing)
+    const missing = new Set(oligosMissingFromList(news, chosenList?.parse.oligos).map((o) => o.sequence))
+    return news.filter((o) => !missing.has(o.sequence)).map((o) => o.sequence)
+  }, [familyOligos, chosenList])
+  useFamilyReport(family, waitingForPlan, familyJob, familyJob ? together.family : null, together.pending, listedFamilyOligos)
+  // the notification that the window changed (a control that depends on it is not one poll behind); the registration itself is the holder's
+  useToolDocument(null, { serialize: () => '', snapshot: snapshotNow, emptyReason: () => cloningEmptyReason(parts), suggestedBaseName: () => productName.trim() || null }, waitingForPlan)
 
   return (
     <AssemblyListContext.Provider value={list}>
@@ -227,9 +407,12 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
         <WipBadge module="tool:custom-cloning" />
       </div>
 
+      {/* the members of the family: a small ring for each, the one on screen framed */}
+      {family.strip && <div style={{ padding: '0 12px', flex: 'none' }}>{family.strip}</div>}
+
       <div ref={gridRef} style={{ ...toolBody, position: 'relative', display: 'grid', gridTemplateColumns: 'minmax(380px, 540px) minmax(0, 1fr)', gap: 20, overflow: 'hidden' }}>
         {/* the junctions are told apart by the place of the part they follow: a plan that is still on screen from before a part was added, removed or moved is not shown there */}
-        <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} onOpenSource={openSource} />
+        <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} onOpenSource={openSource} onAddFamilyMember={family.onAddFamilyMember} />
         <div data-plan-column="" style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0, overflow: 'auto', paddingRight: 4 }}>
           {/* a plan that is still on its way after the time a typical plan takes: a muted line above and the plan from before dimmed (planningDisplay.ts) */}
           {planning && <div style={{ ...toolMuted, flex: 'none' }}>{PLANNING_NOTE_TEXT}</div>}
@@ -262,7 +445,7 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
                 )}
               </div>
             )}
-            {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={productParts} api={api} tables={tables} productName={productName} listName={listName} setProductName={setProductName} defaultNames={defaultNames} listNames={listNames} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} saveBlockedReason={cloningEmptyReason(parts)} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} />}
+            {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={productParts} api={api} tables={tables} productName={productName} listName={listName} setProductName={setProductName} defaultNames={defaultNames} listNames={listNames} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} saveBlockedReason={cloningEmptyReason(parts)} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} afterSteps={familyOligos && family.columns.length ? <FamilyOligos oligos={familyOligos.map((o) => ({ ...o, name: o.shown }))} columns={family.columns} /> : undefined} family={familyOligos ? familyNumbering : undefined} />}
           </div>
         </div>
         <JunctionConnector rootRef={gridRef} />

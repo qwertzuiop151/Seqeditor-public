@@ -1,7 +1,7 @@
 // The right column of the Custom cloning window: what the plan says and what to do with it. Read top to bottom it is the order of the work:
 // does the simulation give the construct, what to run (the steps), what to order (the oligos), what each PCR makes (sizes, gel, PCR check).
 // Nothing here is a verdict about the bench: it is what the simulation of every reaction found on the sequence.
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { genbankTextOfRebuilt } from '../../io/exportSequence'
 import type { useOligoTables } from '../../io/useOligoTables'
 import { formatNumber } from '../../util/formatNumber'
@@ -22,7 +22,7 @@ import { primersOfAmplicon } from './ampliconPrimers'
 import JunctionLines from './JunctionLines'
 import PlanSteps from './PlanSteps'
 import PcrCheckSection from './PcrCheckSection'
-import { addNewOligosToList, numberNewOligos, oligosOfPlan } from './oligoListActions'
+import { addNewOligosToList, numberNewOligos, oligosOfPlan, type PlanOligo } from './oligoListActions'
 import OligoListChooser, { useOwnOligoList } from './OligoListChooser'
 import { OligoListsNotice } from '../../workspace/OligoListsStart'
 import { oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from './oligoStep'
@@ -63,6 +63,8 @@ export default function PlanResult({
   overlapPins,
   onOverlapSide,
   overlapChoosable,
+  afterSteps,
+  family,
 }: {
   plan: CloningPlan
   input: CloningPart[]
@@ -87,6 +89,10 @@ export default function PlanResult({
   overlapPins?: Record<string, string>
   onOverlapSide?: (partId: string, side: 'left' | 'right' | null) => void
   overlapChoosable?: boolean
+  /** A section the window puts after the steps (the oligos of the family). */
+  afterSteps?: ReactNode
+  /** Where the window is a family: the new oligos of the WHOLE family, which "Number oligos" and "Add to oligo tables" act on (they are the oligos of every member, not only of the construct on screen), and how many of them still have no name of their own. */
+  family?: { newOligos: PlanOligo[]; unnamed: number }
 }) {
   const list = useAssemblyList()
   const v = plan.verification
@@ -106,16 +112,16 @@ export default function PlanResult({
   const gaps = useMemo(() => tmGaps(plan), [plan])
   const binding = useMemo(() => bindingLengths(plan, templates), [plan, templates])
   const lowerTm = useMemo(() => lowerTmOligos(plan), [plan])
-  const newOligos = named.filter((o) => !o.existing)
+  const newOligos = family ? family.newOligos : named.filter((o) => !o.existing)
   // Where the window stands on the way Number oligos -> Add to oligo tables (oligoStep.ts): what blocks the two buttons is said beside the list tiles, not only after a click
-  const unnamed = plan.primers.filter((p) => !p.existing && p.name === (defaultNames.get(p.sequence.toUpperCase()) ?? p.name)).length
+  const unnamed = family ? family.unnamed : plan.primers.filter((p) => !p.existing && p.name === (defaultNames.get(p.sequence.toUpperCase()) ?? p.name)).length
   // the oligos written into the chosen list earlier (or by the last press of Add to oligo tables) are in it, although the plan still counts them as new: the list is asked by the bases
   const unwritten = oligosMissingFromList(newOligos, chosen?.parse.oligos).length
   const step = oligoStepOf({ fileLists: fileLists.length, chosen: !!chosen, newOligos: newOligos.length, unnamed, unwritten })
   const listButtonsAct = oligoListButtonsCanAct(step)
   const blue = oligoStepBlue(step)
   // why the two buttons are blocked, or why there is nothing left for them: beside the list tiles and as the tooltip of both buttons
-  const stepLine = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'plan' })
+  const stepLine = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: family ? 'family' : 'plan' })
 
   const copyOligos = async () => {
     try {
@@ -200,6 +206,8 @@ export default function PlanResult({
         <div style={{ ...sectionTitle, marginBottom: 4 }}>Steps</div>
         <PlanSteps plan={plan} parts={parts} />
       </section>
+
+      {afterSteps}
 
       <section>
         <div style={{ ...sectionTitle, marginBottom: 4 }}>Junctions</div>

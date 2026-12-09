@@ -32,6 +32,11 @@ export function oligosOfPlan(plan: CloningPlan, productName: string): PlanOligo[
   return plan.primers.map((p) => ({ name: p.existing || !isDefaultPrimerName(p.name) ? p.name : `${productName} ${p.name}`, sequence: p.sequence, existing: !!p.existing }))
 }
 
+/** The oligos of a FAMILY as they are called outside the window, by the rule of `oligosOfPlan` (one name for each distinct sequence, the name given or the lab's, the product's name in front of a planners' number). */
+export function oligosOfFamily(oligos: ReadonlyArray<{ name: string; sequence: string; existing: boolean }>, productName: string): PlanOligo[] {
+  return oligos.map((o) => ({ name: o.existing || !isDefaultPrimerName(o.name) ? o.name : `${productName} ${o.name}`, sequence: o.sequence, existing: o.existing }))
+}
+
 type OpenReader = (entry: StoredOligoTable) => Promise<OligoTableParse | null | string>
 
 /**

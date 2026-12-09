@@ -43,7 +43,7 @@ export interface OligoStepContext {
   /** The name of the chosen list, where one is chosen. */
   listName: string | undefined
   /** What the window calls what it made the oligos for: Custom cloning has a plan, the Design part of the PCR window a design. */
-  subject: 'plan' | 'design'
+  subject: 'plan' | 'design' | 'family'
 }
 
 /**

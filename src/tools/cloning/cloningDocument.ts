@@ -79,6 +79,23 @@ export interface CloningDocument {
   oligoNames: PrimerNames
   /** The plan on screen, or null where none had been made (fewer than two parts, no enzyme, a plan still on its way is waited for before a save). */
   plan: SavedPlan | null
+  /**
+   * The family the window holds (cloningFamily.ts): the constructs of a series that is planned together. The member whose id is `activeId` is THIS document (its `doc` is the document itself, without the family); the others
+   * carry what the window held for them. Absent for a window that is no family: one construct, as a file always was.
+   */
+  family?: CloningFamilyDocument
+}
+
+/** One construct of a family: its id, the name the user sees, and what the window held for it. */
+export interface CloningFamilyMemberDocument {
+  id: string
+  name: string
+  doc: CloningDocument
+}
+
+export interface CloningFamilyDocument {
+  activeId: string
+  members: CloningFamilyMemberDocument[]
 }
 
 // ---- what a plan was made of -------------------------------------------------------------------------------------------------------------------------
@@ -125,6 +142,15 @@ export const NO_LIST_NAMES: ReadonlyMap<string, string> = new Map()
 export function oligoNamesOfPlan(plan: PlanOutcome | null, names: PrimerNames, listNames: ReadonlyMap<string, string> = NO_LIST_NAMES): PrimerNames {
   if (!plan || 'failed' in plan) return {}
   return displayedPrimerNames(applyPrimerNames(plan, names, listNames), defaultPrimerNames(plan))
+}
+
+/**
+ * The names a document holds of its oligos: those of the oligos of its plan where the plan is there (`oligoNamesOfPlan`); where it is not (the plan is on its way, or it fails), `own`, the names the window holds
+ * itself, so that a member of a family that is left before its plan has landed keeps the names it had. `own` is null where a window is no family: it holds nothing then, as it always did.
+ */
+export function oligoNamesHeld(plan: PlanOutcome | null, names: PrimerNames, listNames: ReadonlyMap<string, string>, own: PrimerNames | null): PrimerNames {
+  if (plan && !('failed' in plan)) return oligoNamesOfPlan(plan, names, listNames)
+  return own ?? {}
 }
 
 /**
@@ -227,7 +253,7 @@ const sortedEntries = (r: Record<string, string>): string => JSON.stringify(Obje
  * not as the names: a name is remembered for the oligo's bases in the program's store and the chosen list names the oligos it holds, so the names a plan shows change when the plan lands, without anyone
  * having named anything, and a comparison of the names would call a window that was only opened unsaved.
  */
-export function cloningSnapshotOf(input: { parts: readonly AssemblyPart[]; method: Chemistry; steps: CloningSteps; enzymes: string[] | null; overhangs: Record<string, string>; junctionEnzymes: Record<string, string>; overlapSides?: Record<string, string>; list: CloningListBlock; oligoNamesGiven: number; listChosenHere: boolean }): CloningSnapshot {
+export function cloningSnapshotOf(input: { parts: readonly AssemblyPart[]; method: Chemistry; steps: CloningSteps; enzymes: string[] | null; overhangs: Record<string, string>; junctionEnzymes: Record<string, string>; overlapSides?: Record<string, string>; list: CloningListBlock; oligoNamesGiven: number; listChosenHere: boolean; familyText?: string }): CloningSnapshot {
   return {
     kind: 'cloning',
     parts: input.parts.map((p): PartSnapshot => ({ id: p.id, name: p.name, sig: partSignature(p) })),
@@ -240,6 +266,8 @@ export function cloningSnapshotOf(input: { parts: readonly AssemblyPart[]; metho
     list: listBlockSnapshot(CLONING_LIST_MEMBERS, input.list),
     // the names given in this window, and whether an oligo list was chosen in it (the chosen list then names the oligos it holds, and a file written now holds those names)
     oligoNames: `${input.oligoNamesGiven}${input.listChosenHere ? ' list chosen' : ''}`,
+    // the constructs of the family: who they are and what each holds (cloningFamily.ts familySignature); a window that is no family has none
+    ...(input.familyText ? { family: input.familyText } : {}),
   }
 }
 
@@ -252,12 +280,9 @@ export const cloningEmptyReason = (parts: readonly unknown[]): string | null => 
 
 // ---- the file ----------------------------------------------------------------------------------------------------------------------------------------
 
-interface CloningFile {
-  format: typeof CLONING_DOCUMENT_FORMAT
-  version: typeof CLONING_DOCUMENT_VERSION
-  savedAt: string
+/** What the file holds of ONE construct (the window's own, and each other member of a family): the parts in their stored form and the choices made for them. */
+interface CloningMemberFields {
   parts: unknown
-  sources: StoredSources
   list: CloningListBlock
   method: Chemistry
   steps: CloningSteps
@@ -270,14 +295,25 @@ interface CloningFile {
   plan: SavedPlan | null
 }
 
-export function serializeCloningDocument(doc: CloningDocument): string {
-  const { stored, sources } = storedFormOf(doc.parts)
-  const file: CloningFile = {
-    format: CLONING_DOCUMENT_FORMAT,
-    version: CLONING_DOCUMENT_VERSION,
-    savedAt: new Date().toISOString(),
+/** The family of a window as the file holds it: the member whose id is `activeId` carries nothing but its id and name (it is the top level of the file), the others carry their fields. */
+interface FamilyFile {
+  activeId: string
+  members: ({ id: string; name: string } & Partial<CloningMemberFields>)[]
+}
+
+interface CloningFile extends CloningMemberFields {
+  format: typeof CLONING_DOCUMENT_FORMAT
+  version: typeof CLONING_DOCUMENT_VERSION
+  savedAt: string
+  sources: StoredSources
+  /** Written only by a window that holds a family (cloningFamily.ts): the constructs of the series. A file without it is one construct. */
+  family?: FamilyFile
+}
+
+/** The fields of one construct as the file writes them (the parts in their stored form are handed in: the writer collects the source constructs of every member into ONE block, each once). */
+function memberFieldsOf(doc: CloningDocument, stored: unknown): CloningMemberFields {
+  return {
     parts: stored,
-    sources,
     list: listBlockOf(CLONING_LIST_MEMBERS, doc.list),
     method: doc.method,
     steps: doc.steps,
@@ -287,6 +323,38 @@ export function serializeCloningDocument(doc: CloningDocument): string {
     ...(Object.keys(doc.overlapSides ?? {}).length ? { overlapSides: doc.overlapSides } : {}),
     oligoNames: doc.oligoNames,
     plan: doc.plan,
+  }
+}
+
+export function serializeCloningDocument(doc: CloningDocument): string {
+  // the source constructs of every member, each ONCE (a key is made of the bases, so two members that took a part from the same construct share it)
+  const sources: StoredSources = {}
+  const storedOf = (d: CloningDocument): unknown => {
+    const form = storedFormOf(d.parts)
+    Object.assign(sources, form.sources)
+    return form.stored
+  }
+  const own = memberFieldsOf(doc, storedOf(doc))
+  const family: FamilyFile | undefined = doc.family
+    ? { activeId: doc.family.activeId, members: doc.family.members.map((m) => (m.id === doc.family!.activeId ? { id: m.id, name: m.name } : { id: m.id, name: m.name, ...memberFieldsOf(m.doc, storedOf(m.doc)) })) }
+    : undefined
+  // the order of the keys is the one the file always had (a window that is no family writes the very bytes it wrote before)
+  const file: CloningFile = {
+    format: CLONING_DOCUMENT_FORMAT,
+    version: CLONING_DOCUMENT_VERSION,
+    savedAt: new Date().toISOString(),
+    parts: own.parts,
+    sources,
+    list: own.list,
+    method: own.method,
+    steps: own.steps,
+    enzymes: own.enzymes,
+    overhangs: own.overhangs,
+    junctionEnzymes: own.junctionEnzymes,
+    ...(own.overlapSides ? { overlapSides: own.overlapSides } : {}),
+    oligoNames: own.oligoNames,
+    plan: own.plan,
+    ...(family ? { family } : {}),
   }
   return JSON.stringify(file)
 }
@@ -323,21 +391,9 @@ function planOfFile(raw: unknown, parts: readonly AssemblyPart[]): SavedPlan | n
   return { outcome: outcome as unknown as PlanOutcome, options: raw.options as unknown as PlanOptions, extras: raw.extras as Record<string, unknown>[] }
 }
 
-/**
- * Read a `.seqcloning`. Throws with a sentence naming what was tested when the text is not one: not JSON, not this format, a newer version, a part or a source that is not there.
- */
-export function parseCloningDocument(text: string): CloningDocument {
-  let raw: unknown
-  try {
-    raw = JSON.parse(text)
-  } catch {
-    throw new Error(NOT_A_FILE)
-  }
-  if (!isObject(raw) || raw.format !== CLONING_DOCUMENT_FORMAT) throw new Error(NOT_A_FILE)
-  if (raw.version !== CLONING_DOCUMENT_VERSION) throw new Error(`The Custom cloning file was saved by a newer version (format ${String(raw.version)}).`)
+/** The fields of ONE construct of a file (the top level, or a member of a family), read and checked; `sources` are the source constructs of the whole file. */
+function readMemberFields(raw: Record<string, unknown>, sources: Record<string, unknown>): CloningDocument {
   if (!Array.isArray(raw.parts)) incomplete('parts missing')
-  const sources = raw.sources
-  if (!isObject(sources) || !Object.values(sources).every((s) => isObject(s) && typeof s.sequence === 'string' && typeof s.circular === 'boolean' && (s.name === undefined || typeof s.name === 'string') && (s.genbank === undefined || typeof s.genbank === 'string'))) incomplete('source constructs missing')
   // a part that points at a source construct the file does not hold would lose its PCR template without a word
   for (const p of raw.parts as Record<string, unknown>[]) {
     if (!isObject(p) || typeof p.id !== 'string' || typeof p.name !== 'string' || typeof p.sequence !== 'string' || !/^[A-Za-z]+$/.test(p.sequence)) incomplete('a part has no bases')
@@ -369,6 +425,41 @@ export function parseCloningDocument(text: string): CloningDocument {
     oligoNames: raw.oligoNames,
     plan: planOfFile(raw.plan, parts),
   }
+}
+
+/** The family of a file: at least two members with different ids, one of them the active one, which is the top level of the file (`own`). */
+function readFamily(raw: unknown, sources: Record<string, unknown>, own: CloningDocument): CloningFamilyDocument {
+  if (!isObject(raw) || typeof raw.activeId !== 'string' || !Array.isArray(raw.members)) incomplete('family')
+  // the member that is the window's own is the top level of the file: it has to be one of them, or the others would be read without what they hold
+  if (!raw.members.some((m) => isObject(m) && m.id === raw.activeId)) incomplete('family: the member on screen is not among the members')
+  const ids = new Set<string>()
+  const members = (raw.members as unknown[]).map((m): CloningFamilyMemberDocument => {
+    if (!isObject(m) || typeof m.id !== 'string' || typeof m.name !== 'string') incomplete('a family member has no name')
+    if (ids.has(m.id)) incomplete('two family members have the same id')
+    ids.add(m.id)
+    return { id: m.id, name: m.name, doc: m.id === raw.activeId ? own : readMemberFields(m, sources) }
+  })
+  if (members.length < 2 || !ids.has(raw.activeId)) incomplete('family')
+  return { activeId: raw.activeId, members }
+}
+
+/**
+ * Read a `.seqcloning`. Throws with a sentence naming what was tested when the text is not one: not JSON, not this format, a newer version, a part or a source that is not there.
+ */
+export function parseCloningDocument(text: string): CloningDocument {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error(NOT_A_FILE)
+  }
+  if (!isObject(raw) || raw.format !== CLONING_DOCUMENT_FORMAT) throw new Error(NOT_A_FILE)
+  if (raw.version !== CLONING_DOCUMENT_VERSION) throw new Error(`The Custom cloning file was saved by a newer version (format ${String(raw.version)}).`)
+  if (!Array.isArray(raw.parts)) incomplete('parts missing')
+  const sources = raw.sources
+  if (!isObject(sources) || !Object.values(sources).every((s) => isObject(s) && typeof s.sequence === 'string' && typeof s.circular === 'boolean' && (s.name === undefined || typeof s.name === 'string') && (s.genbank === undefined || typeof s.genbank === 'string'))) incomplete('source constructs missing')
+  const doc = readMemberFields(raw, sources)
+  return raw.family === undefined ? doc : { ...doc, family: readFamily(raw.family, sources, doc) }
 }
 
 /** The document a window was opened from, in the payload the Workspace hands the window; undefined for a window that was opened empty (`{}`). */

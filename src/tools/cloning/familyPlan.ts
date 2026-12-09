@@ -31,6 +31,8 @@ export interface FamilyOligo {
   sequence: string
   /** The members (their places in the family) whose plan uses this oligo. */
   usedBy: number[]
+  /** The oligo is one of the lab's tables (a plan took it as it is): it is not new and is not numbered. */
+  existing: boolean
 }
 
 export interface FamilyMemberPlan {
@@ -394,10 +396,11 @@ export function planFamily(members: readonly FamilyMember[]): FamilyPlan {
     notes.push('the choice of the family gave no fewer oligos than the members have alone: every member keeps its own plan')
   }
   const used = distinctOligos(plans)
+  const existingBases = new Set(plans.flatMap((p) => ('failed' in p ? [] : p.primers.filter((x) => x.existing).map((x) => cleanBases(x.sequence)))))
   const withPlan = plans.filter((p) => !('failed' in p)).length
   return {
     members: members.map((m, i) => ({ name: m.name, plan: plans[i], alone: alone[i], together: together.has(i) })),
-    oligos: [...used].map(([sequence, usedBy]) => ({ sequence, usedBy })),
+    oligos: [...used].map(([sequence, usedBy]) => ({ sequence, usedBy, existing: existingBases.has(sequence) })),
     counts: { alone: distinctOligos(alone).size, family: used.size, sharedByAll: [...used.values()].filter((u) => u.length === withPlan).length },
     notes,
   }

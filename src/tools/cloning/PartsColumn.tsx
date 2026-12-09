@@ -56,9 +56,11 @@ export interface PartsColumnProps {
   onOverlapSide?: (partId: string, side: 'left' | 'right' | null) => void
   /** Whether the side of an overlap can be chosen at all (a Gibson plan only). */
   overlapChoosable?: boolean
+  /** Before the first press (the window is no family yet): "Add family member", beside "Clear". Left out in a family, whose strip has the button. */
+  onAddFamilyMember?: () => void
 }
 
-export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosable, chemistry = 'typeIIS', onePot, rules, onOpenSource, overlapPins, onOverlapSide, overlapChoosable }: PartsColumnProps) {
+export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosable, chemistry = 'typeIIS', onePot, rules, onOpenSource, overlapPins, onOverlapSide, overlapChoosable, onAddFamilyMember }: PartsColumnProps) {
   const confirm = useConfirm()
   const list = useAssemblyList()
   const junctions = junctionsByPart(plan)
@@ -137,6 +139,11 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
         <span style={{ fontWeight: 600 }}>Parts</span>
         <span style={toolMuted}>{parts.length ? `${formatNumber(parts.reduce((s, p) => s + p.sequence.length, 0))} bp in a circle` : ''}</span>
         <span style={{ flex: 1 }} />
+        {onAddFamilyMember && parts.length > 1 && (
+          <button type="button" className={iconButton} title="Keeps this construct as a member and continues with a copy of it" onClick={onAddFamilyMember}>
+            Add family member
+          </button>
+        )}
         {parts.length > 0 && (
           <button type="button" className={iconButton} onClick={() => void clearAll()}>
             Clear
