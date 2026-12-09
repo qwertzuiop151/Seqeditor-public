@@ -1,7 +1,7 @@
 // The right column of the Custom cloning window: what the plan says and what to do with it. Read top to bottom it is the order of the work:
 // does the simulation give the construct, what to run (the steps), what to order (the oligos), what each PCR makes (sizes, gel, PCR check).
 // Nothing here is a verdict about the bench: it is what the simulation of every reaction found on the sequence.
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { genbankTextOfRebuilt } from '../../io/exportSequence'
 import type { useOligoTables } from '../../io/useOligoTables'
 import { formatNumber } from '../../util/formatNumber'
@@ -22,7 +22,7 @@ import { primersOfAmplicon } from './ampliconPrimers'
 import JunctionLines from './JunctionLines'
 import PlanSteps from './PlanSteps'
 import PcrCheckSection from './PcrCheckSection'
-import { addNewOligosToList, numberNewOligos, oligosOfPlan, type PlanOligo } from './oligoListActions'
+import { addNewOligosToList, numberNewOligos, oligosOfPlan } from './oligoListActions'
 import OligoListChooser, { useOwnOligoList } from './OligoListChooser'
 import { OligoListsNotice } from '../../workspace/OligoListsStart'
 import { oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from './oligoStep'
@@ -63,8 +63,8 @@ export default function PlanResult({
   overlapPins,
   onOverlapSide,
   overlapChoosable,
-  afterSteps,
-  family,
+  inFamily,
+  familyDone,
 }: {
   plan: CloningPlan
   input: CloningPart[]
@@ -89,10 +89,10 @@ export default function PlanResult({
   overlapPins?: Record<string, string>
   onOverlapSide?: (partId: string, side: 'left' | 'right' | null) => void
   overlapChoosable?: boolean
-  /** A section the window puts after the steps (the oligos of the family). */
-  afterSteps?: ReactNode
-  /** Where the window is a family: the new oligos of the WHOLE family, which "Number oligos" and "Add to oligo tables" act on (they are the oligos of every member, not only of the construct on screen), and how many of them still have no name of their own. */
-  family?: { newOligos: PlanOligo[]; unnamed: number }
+  /** Where the window is a family: the numbering and the writing of the oligos act on the oligos of every member, so they belong to the page of the family (FamilyPage.tsx), and this page has no buttons for them. */
+  inFamily?: boolean
+  /** Where the window is a family: the family has nothing left to number or to write, which is when "Open product" is the next step. */
+  familyDone?: boolean
 }) {
   const list = useAssemblyList()
   const v = plan.verification
@@ -112,16 +112,16 @@ export default function PlanResult({
   const gaps = useMemo(() => tmGaps(plan), [plan])
   const binding = useMemo(() => bindingLengths(plan, templates), [plan, templates])
   const lowerTm = useMemo(() => lowerTmOligos(plan), [plan])
-  const newOligos = family ? family.newOligos : named.filter((o) => !o.existing)
+  const newOligos = named.filter((o) => !o.existing)
   // Where the window stands on the way Number oligos -> Add to oligo tables (oligoStep.ts): what blocks the two buttons is said beside the list tiles, not only after a click
-  const unnamed = family ? family.unnamed : plan.primers.filter((p) => !p.existing && p.name === (defaultNames.get(p.sequence.toUpperCase()) ?? p.name)).length
+  const unnamed = plan.primers.filter((p) => !p.existing && p.name === (defaultNames.get(p.sequence.toUpperCase()) ?? p.name)).length
   // the oligos written into the chosen list earlier (or by the last press of Add to oligo tables) are in it, although the plan still counts them as new: the list is asked by the bases
   const unwritten = oligosMissingFromList(newOligos, chosen?.parse.oligos).length
   const step = oligoStepOf({ fileLists: fileLists.length, chosen: !!chosen, newOligos: newOligos.length, unnamed, unwritten })
   const listButtonsAct = oligoListButtonsCanAct(step)
   const blue = oligoStepBlue(step)
   // why the two buttons are blocked, or why there is nothing left for them: beside the list tiles and as the tooltip of both buttons
-  const stepLine = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: family ? 'family' : 'plan' })
+  const stepLine = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'plan' })
 
   const copyOligos = async () => {
     try {
@@ -183,7 +183,7 @@ export default function PlanResult({
         </span>
         <span style={{ flex: 1 }} />
         <input className="bp3-input bp3-small" aria-label="Product name" placeholder={listName || 'Product name'} style={{ width: 160 }} value={productName} onChange={(e) => setProductName(e.target.value)} />
-        <button type="button" className={opensAMap(stepButton(blue.done && v.circleEqualsTarget))} disabled={!v.circleEqualsTarget} onClick={openProduct}>
+        <button type="button" className={opensAMap(stepButton((inFamily ? !!familyDone : blue.done) && v.circleEqualsTarget))} disabled={!v.circleEqualsTarget} onClick={openProduct}>
           Open product
         </button>
         {/* Save is a button of the window, not only of the top bar (his wish of 01.12.2026): after the button that carries the product out, before the setting (his order) */}
@@ -207,8 +207,6 @@ export default function PlanResult({
         <PlanSteps plan={plan} parts={parts} />
       </section>
 
-      {afterSteps}
-
       <section>
         <div style={{ ...sectionTitle, marginBottom: 4 }}>Junctions</div>
         <JunctionLines plan={plan} binding={binding} listNames={listNames} onRenamePrimer={onRenamePrimer} parts={parts} overlapPins={overlapPins} onOverlapSide={onOverlapSide} overlapChoosable={overlapChoosable} />
@@ -221,22 +219,30 @@ export default function PlanResult({
             <span style={sectionTitle}>Oligos</span>
           </button>
           <span style={toolMuted}>{plan.primers.length}</span>
-          {/* The three actions stand NEXT TO the title, not at the far edge of a wide window, where they went unseen (03.11.2026). */}
-          <button type="button" className={stepButton(blue.number)} onClick={numberOligos} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
-            Number oligos
-          </button>
-          <button type="button" className={stepButton(false)} onClick={() => void copyOligos()} disabled={!newOligos.length}>
-            Copy
-          </button>
-          <button type="button" className={stepButton(blue.add)} onClick={addToTables} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
-            Add to oligo tables
-          </button>
+          {/* The three actions stand NEXT TO the title, not at the far edge of a wide window, where they went unseen (03.11.2026). In a family they act on the oligos of every member and stand on the page of the family. */}
+          {!inFamily && (
+            <>
+              <button type="button" className={stepButton(blue.number)} onClick={numberOligos} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
+                Number oligos
+              </button>
+              <button type="button" className={stepButton(false)} onClick={() => void copyOligos()} disabled={!newOligos.length}>
+                Copy
+              </button>
+              <button type="button" className={stepButton(blue.add)} onClick={addToTables} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
+                Add to oligo tables
+              </button>
+            </>
+          )}
         </div>
-        <OligoListChooser tables={tables} fileLists={fileLists} chosen={chosen} chooseList={(tileName) => {
-            onChooseList?.()
-            chooseList(tileName)
-          }} standalone step={step} line={stepLine} />
-        <OligoListsNotice api={tables} />
+        {!inFamily && (
+          <>
+            <OligoListChooser tables={tables} fileLists={fileLists} chosen={chosen} chooseList={(tileName) => {
+                onChooseList?.()
+                chooseList(tileName)
+              }} standalone step={step} line={stepLine} />
+            <OligoListsNotice api={tables} />
+          </>
+        )}
         {oligosOpen && (
         <table style={toolTable}>
           <thead>

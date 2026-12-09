@@ -32,7 +32,6 @@ import { useFamilyPlan } from './useFamilyPlan'
 import { OLD_PLAN_OPACITY, PLANNING_NOTE_TEXT, PLANNING_SHOWN_AFTER_MS, useShownAfterDelay } from './planningDisplay'
 import { useRememberedPrimerNames } from '../pcr/useRememberedPrimerNames'
 import { applyPrimerNames, defaultPrimerNames, listNamesByBases, ownPrimerName } from './primerNames'
-import { oligosOfFamily } from './oligoListActions'
 import { oligosMissingFromList } from './primerNames'
 import { useChosenOligoList } from './OligoListChooser'
 import { isFailure, type CloningPart } from './cloningTypes'
@@ -51,8 +50,9 @@ import { segmentButtonClass } from '../../ui/segmentButton'
 import { stepButton } from '../../ui/nextStep'
 import { OnePartSoFar } from './PartsEmptyState'
 import { changedPartIds, documentOfFamily, familyOfDocument, familySnapshot, otherJobIdsOf, otherJobsOf, withMemberAdded, withMemberChosen, withMemberRemoved, withMemberRenamed, withOligoNameGiven, type FamilyState, type LiveConstruct } from './cloningFamily'
-import FamilyOligos from './FamilyOligos'
-import FamilyStrip from './FamilyStrip'
+import FamilyPage from './FamilyPage'
+import FamilyStrip, { type FamilyStripMember, type FamilyView } from './FamilyStrip'
+import { useFamilyOligoActions } from './useFamilyOligoActions'
 
 /** How many of the planners' detail lines a failure shows before the rest is behind "Show all". */
 const FAILURE_DETAILS_SHOWN = 4
@@ -90,6 +90,8 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   const [waiting, setWaiting] = useState(false)
   const [report, setReport] = useState<FamilyReport | null>(null)
   const [renameId, setRenameId] = useState<string | null>(null)
+  // which page is on screen: the page of the construct, or the page of the family. A view, not a part of the document: a file opens on the page of the construct that was on screen.
+  const [view, setView] = useState<FamilyView>('member')
   // the names given to oligos in this window, counted here: the window of a member starts again at 0 whenever it is mounted anew, which is no change of the file
   const [namesGiven, setNamesGiven] = useState(0)
 
@@ -106,15 +108,23 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
     const next = withMemberAdded(family, c)
     setFamily(next)
     setRenameId(next.activeId)
+    setView('member')
     // the copy is the construct on screen already (the list holds its parts); the window starts afresh from the document of the member that is made
     setShown({ key: `m:${next.activeId}`, saved: startOf(next.members.find((m) => m.id === next.activeId)!.doc) })
   }
   const choose = (id: string) => {
+    if (!family) return
+    // the tab of the construct that is on screen already, pressed from the page of the family: its page comes back as it was left
+    if (id === family.activeId) {
+      setView('member')
+      return
+    }
     const c = capture()
-    if (!family || !c || id === family.activeId) return
+    if (!c) return
     const next = withMemberChosen(family, c, id)
     setFamily(next)
     setRenameId(null)
+    setView('member')
     showMember(next.members.find((m) => m.id === id)!.doc, id)
   }
   const remove = async (id: string) => {
@@ -127,7 +137,10 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
     setRenameId(null)
     // the member on screen changes where it was the one taken out; where one construct is left, the window is a plain window again
     if (show.id !== family.activeId || !next) showMember(show.doc, show.id)
-    if (!next) setShown({ key: `single:${show.id}`, saved: startOf(show.doc) })
+    if (!next) {
+      setShown({ key: `single:${show.id}`, saved: startOf(show.doc) })
+      setView('member')
+    }
   }
 
   // What the Workspace saves, opens again and guards (workspace/toolDocuments.ts): this window as a document. ONE registration for the whole life of the window, whichever member is on screen: the construct on
@@ -158,23 +171,34 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   const orderOfJobs = useStableArray(family ? [placeOf(family.activeId), ...otherIds.map(placeOf)] : [])
   const columns = family ? family.members.map((m) => ({ id: m.id, name: m.name, index: m.id === family.activeId ? 0 : otherIds.includes(m.id) ? 1 + otherIds.indexOf(m.id) : -1 })) : []
   const lostListed = useOligosLostToTheList(family ? report : null)
-  const strip = useMemo(() => {
-    if (!family) return null
+  // the constructs as the tabs and the page of the family draw them: each with its parts as they are now (the construct on screen from its window, the others as they were put aside)
+  const members = useMemo<FamilyStripMember[]>(() => {
+    if (!family) return []
     const sized = (parts: readonly AssemblyPart[]) => parts.map((p) => ({ id: p.id, name: p.name, bp: p.sequence.length }))
     const heldParts = family.members.map((m) => (m.id === family.activeId ? liveParts : m.doc.parts))
     const changed = changedPartIds(heldParts.map((parts) => ({ doc: { parts } })))
-    const summary = report?.computing
+    return family.members.map((m, i) => ({ id: m.id, name: m.name, parts: sized(heldParts[i]), changed: changed[i] }))
+  }, [family, liveParts])
+  // what the family needs, said on the page of the family
+  const summary = useMemo(() => {
+    if (!family) return null
+    return report?.computing
       ? 'Planning the family'
       : report
         ? `${family.members.length} constructs, ${report.counts.family} oligos${report.counts.alone > report.counts.family ? `, ${report.counts.alone - report.counts.family} fewer than planned individually` : ''}${lostListed ? `; ${lostListed} oligo${lostListed === 1 ? '' : 's'} in the oligo list ${lostListed === 1 ? 'is' : 'are'} no longer used` : ''}`
         : null
+  }, [family, report, lostListed])
+  const strip = useMemo(() => {
+    if (!family) return null
     return (
       <FamilyStrip
-        members={family.members.map((m, i) => ({ id: m.id, name: m.name, parts: sized(heldParts[i]), changed: changed[i] }))}
+        members={members}
         activeId={family.activeId}
-        summary={summary}
+        view={view}
+        familyNext={!!report && !report.computing && report.chainOpen}
         renameId={renameId}
         onChoose={choose}
+        onShowFamily={() => setView('family')}
         onAdd={add}
         onRename={(id, name) => setFamily((f) => (f ? withMemberRenamed(f, id, name) : f))}
         onRemove={(id) => void remove(id)}
@@ -182,10 +206,13 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
       />
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers read the newest state through the closures of the render that made them
-  }, [family, liveParts, report, renameId, lostListed])
+  }, [family, members, view, renameId, report?.chainOpen, report?.computing])
 
   const handle: FamilyHandle = {
     strip,
+    view,
+    members,
+    summary,
     others,
     orderOfJobs,
     columns,
@@ -350,16 +377,14 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
     () => (familyJob && together.family ? together.family.oligos.map((o) => ({ ...o, shown: ownPrimerName(o.sequence, primerNames, listNames, o.existing ? o.name : undefined) || o.name })) : null),
     [familyJob, together.family, primerNames, listNames],
   )
-  const familyNumbering = useMemo(() => {
-    const news = oligosOfFamily((familyOligos ?? []).map((o) => ({ name: o.shown, sequence: o.sequence, existing: o.existing })), productNameOf(productName, listName, parts.length)).filter((o) => !o.existing)
-    return { newOligos: news, unnamed: (familyOligos ?? []).filter((o) => !o.existing && o.shown === o.name).length }
-  }, [familyOligos, productName, listName, parts.length])
+  // the numbering and the writing of the oligos of the family: ONE state, read by the page of the family (the buttons) and by the page of a construct ("Open product" turns blue when nothing is left to do)
+  const familyActions = useFamilyOligoActions(tables, familyOligos, productNameOf(productName, listName, parts.length), renamePrimer)
   const listedFamilyOligos = useMemo(() => {
     const news = (familyOligos ?? []).filter((o) => !o.existing)
     const missing = new Set(oligosMissingFromList(news, chosenList?.parse.oligos).map((o) => o.sequence))
     return news.filter((o) => !missing.has(o.sequence)).map((o) => o.sequence)
   }, [familyOligos, chosenList])
-  useFamilyReport(family, waitingForPlan, familyJob, familyJob ? together.family : null, together.pending, listedFamilyOligos)
+  useFamilyReport(family, waitingForPlan, familyJob, familyJob ? together.family : null, together.pending, listedFamilyOligos, familyActions.step !== 'done')
   // the notification that the window changed (a control that depends on it is not one poll behind); the registration itself is the holder's
   useToolDocument(null, { serialize: () => '', snapshot: snapshotNow, emptyReason: () => cloningEmptyReason(parts), suggestedBaseName: () => productName.trim() || null }, waitingForPlan)
 
@@ -367,6 +392,13 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
     <AssemblyListContext.Provider value={list}>
     {/* a click or the focus in the window makes its list the one a map's "Add to Custom cloning" adds to */}
     <div style={toolRoot} onPointerDownCapture={() => list.touch()} onFocusCapture={() => list.touch()}>
+      {/* the tabs of the family: a tab for every construct and the tab Family, the one on screen framed */}
+      {family.strip && <div style={{ padding: '0 12px', flex: 'none' }}>{family.strip}</div>}
+
+      {family.strip && family.view === 'family' ? (
+        <FamilyPage members={family.members} columns={family.columns} rows={familyOligos} summary={family.summary} tables={tables} listNames={listNames} actions={familyActions} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} />
+      ) : (
+      <>
       <div style={{ ...toolHeader, flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
         <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Cloning method" data-tour="custom-method">
           {METHODS.map((m) => (
@@ -407,9 +439,6 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
         <WipBadge module="tool:custom-cloning" />
       </div>
 
-      {/* the members of the family: a small ring for each, the one on screen framed */}
-      {family.strip && <div style={{ padding: '0 12px', flex: 'none' }}>{family.strip}</div>}
-
       <div ref={gridRef} style={{ ...toolBody, position: 'relative', display: 'grid', gridTemplateColumns: 'minmax(380px, 540px) minmax(0, 1fr)', gap: 20, overflow: 'hidden' }}>
         {/* the junctions are told apart by the place of the part they follow: a plan that is still on screen from before a part was added, removed or moved is not shown there */}
         <PartsColumn parts={parts} plan={planIsOfThisList(planned?.meta, parts) ? okPlan : null} pins={pins} onPin={overhangChoices.set} overhangsChoosable={chemistry !== 'gibson'} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} chemistry={chemistry} onePot={chemistry === 'typeIIS' && stages === 'one-pot' ? { enzymes, pins: enzymePins, onPin: enzymeChoices.set } : undefined} rules={rules} onOpenSource={openSource} onAddFamilyMember={family.onAddFamilyMember} />
@@ -445,11 +474,13 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
                 )}
               </div>
             )}
-            {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={productParts} api={api} tables={tables} productName={productName} listName={listName} setProductName={setProductName} defaultNames={defaultNames} listNames={listNames} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} saveBlockedReason={cloningEmptyReason(parts)} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} afterSteps={familyOligos && family.columns.length ? <FamilyOligos oligos={familyOligos.map((o) => ({ ...o, name: o.shown }))} columns={family.columns} /> : undefined} family={familyOligos ? familyNumbering : undefined} />}
+            {okPlan && <PlanResult plan={okPlan} input={planned?.job.parts ?? planInput} parts={productParts} api={api} tables={tables} productName={productName} listName={listName} setProductName={setProductName} defaultNames={defaultNames} listNames={listNames} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} saveBlockedReason={cloningEmptyReason(parts)} overlapChoosable={chemistry === 'gibson'} overlapPins={overlapPins} onOverlapSide={overlapChoices.set} inFamily={!!family.strip} familyDone={familyActions.blue.done} />}
           </div>
         </div>
         <JunctionConnector rootRef={gridRef} />
       </div>
+      </>
+      )}
     </div>
     </AssemblyListContext.Provider>
   )

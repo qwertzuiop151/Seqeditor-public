@@ -44,7 +44,18 @@ describe('which button of the oligo chain is blue at each step', () => {
 
 describe('the buttons of the window', () => {
   it('Open product is blue only at the end of the chain and only while the product equals the construct (it is disabled otherwise)', () => {
-    expect(src).toMatch(/className=\{opensAMap\(stepButton\(blue\.done && v\.circleEqualsTarget\)\)\} disabled=\{!v\.circleEqualsTarget\} onClick=\{openProduct\}/) // the blue and the sign that it opens a map (ui/opensAMap.ts)
+    // the end of the chain is the end of the family's chain where the window is a family (27.12.: the numbering and the writing stand on the page of the family, `familyDone` says they are done)
+    expect(src).toMatch(/className=\{opensAMap\(stepButton\(\(inFamily \? !!familyDone : blue\.done\) && v\.circleEqualsTarget\)\)\} disabled=\{!v\.circleEqualsTarget\} onClick=\{openProduct\}/) // the blue and the sign that it opens a map (ui/opensAMap.ts)
+  })
+
+  it('on the page of the family the same three buttons take their blue from the same step of the family, and Copy is never blue', () => {
+    const page = readFileSync(join(__dirname, 'FamilyPage.tsx'), 'utf8')
+    expect(page).toMatch(/className=\{stepButton\(blue\.number\)\} onClick=\{actions\.number\}/)
+    expect(page).toMatch(/className=\{stepButton\(blue\.add\)\} onClick=\{actions\.add\}/)
+    expect(page).toMatch(/className=\{stepButton\(false\)\} onClick=\{\(\) => void actions\.copy\(\)\}/)
+    expect(page).not.toMatch(/bp3-intent-primary/)
+    // a page of a construct in a family has no such buttons (they act on every member), and the chain is the one hook (useFamilyOligoActions.ts)
+    expect(src).toMatch(/\{!inFamily && \(\s*<>\s*<button type="button" className=\{stepButton\(blue\.number\)\}/)
   })
 
   it('Number oligos and Add to oligo tables take their blue from the step; Copy and Open assembly map are never blue', () => {

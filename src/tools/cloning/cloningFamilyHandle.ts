@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } fr
 import type { cloningSnapshotOf } from './cloningDocument'
 import type { CloningFamilyJob, FamilyOutcome } from './cloningFamilyJob'
 import type { LiveConstruct } from './cloningFamily'
+import type { FamilyStripMember, FamilyView } from './FamilyStrip'
 import type { CloningPlanJob } from './cloningPlanJob'
 
 /** How the window of the construct on screen is read by the one that holds the family: what it is as a document, what it is asked, what the unsaved-changes comparison reads. Handed over at every render. */
@@ -23,12 +24,20 @@ export interface FamilyReport {
   listed: string[]
   /** The plan of the family is on its way (what is shown is the one before). */
   computing: boolean
+  /** The next step of the oligo chain (an oligo table to add or to choose, oligos to number or to write) is on the page of the family: the tab Family says so while that page is not on screen. */
+  chainOpen: boolean
 }
 
 /** What the holder of the family gives the window of the construct on screen. */
 export interface FamilyHandle {
-  /** The strip of the members, drawn between the header and the body; null where the window is no family. */
+  /** The tabs of the family (a tab for every construct and the tab "Family"), drawn above the page; null where the window is no family. */
   strip: ReactNode
+  /** Which page is on screen: the page of the construct (the window's own header and body), or the page of the family (FamilyPage.tsx). */
+  view: FamilyView
+  /** The constructs in the order of the strip, with their parts (the rings in the head of the columns of the family page). */
+  members: FamilyStripMember[]
+  /** The line that says what the family needs, or null where it is not known yet. */
+  summary: string | null
   /** What the planners are asked for the other members (cloningFamily.ts `otherJobsOf`), the same array for as long as nothing of them changed. */
   others: CloningPlanJob[]
   /** The place in the strip of the construct on screen and then of each of `others` (the numbers of the new oligos follow it), the same array for as long as the order is the same. */
@@ -47,12 +56,12 @@ export interface FamilyHandle {
 }
 
 /** What the window knows and its holder does not, told to the holder: whether the plan of the construct is still on its way, and what the plan of the family says (null where the window is no family). */
-export function useFamilyReport(family: Pick<FamilyHandle, 'onWaiting' | 'onOutcome'>, waiting: boolean, familyJob: CloningFamilyJob | null, outcome: FamilyOutcome | null, computing: boolean, listed: string[]): void {
+export function useFamilyReport(family: Pick<FamilyHandle, 'onWaiting' | 'onOutcome'>, waiting: boolean, familyJob: CloningFamilyJob | null, outcome: FamilyOutcome | null, computing: boolean, listed: string[], chainOpen: boolean): void {
   const { onWaiting, onOutcome } = family
   useEffect(() => onWaiting(waiting), [onWaiting, waiting])
   useEffect(() => {
-    onOutcome(familyJob ? { counts: outcome?.counts ?? { alone: 0, family: 0, sharedByAll: 0 }, oligos: outcome?.oligos ?? [], listed, computing: computing || !outcome } : null)
-  }, [onOutcome, familyJob, outcome, computing, listed])
+    onOutcome(familyJob ? { counts: outcome?.counts ?? { alone: 0, family: 0, sharedByAll: 0 }, oligos: outcome?.oligos ?? [], listed, computing: computing || !outcome, chainOpen } : null)
+  }, [onOutcome, familyJob, outcome, computing, listed, chainOpen])
 }
 
 /**
