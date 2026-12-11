@@ -18,7 +18,15 @@ import { countUnanimousDifferences, coverageByColumn } from './readAgreement'
 import { COLOR_MATCH, COLOR_REF, ROW_FONT, ROW_H, rowFontMetrics } from './rowText'
 import { nextZoomStep, scrollLeftAfterZoom, wheelZoom } from './zoomSteps'
 import { useDragGesture } from '../../util/useDragGesture'
-import { blockBetween, constructRange, selectedBaseCount, selectionText, type AlignSelection } from './alignSelection'
+import {
+  blockBetween,
+  constructRange,
+  isSameAlignSelection,
+  selectedBaseCount,
+  selectionForFeature,
+  selectionText,
+  type AlignSelection,
+} from './alignSelection'
 import type { AlignBasesSelection } from '../alignSelectionRegistry'
 import { blastQueryAtNcbi } from '../../io/blastAtNcbi'
 
@@ -854,6 +862,18 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
     setTooltip(feat ? { feat, x, y } : null)
   }, [])
 
+  // Issue #231: clicking a feature in the Feature track (or Overview) selects its exact column span
+  // across the reference and every aligned clone; clicking the same feature again clears the selection.
+  const selectFeatureColumns = useCallback((
+    cluster: { collapseKey: string; members: readonly unknown[]; filteredReference: string },
+    feat: Feature,
+  ) => {
+    const next = selectionForFeature(cluster.collapseKey, cluster.members.length, cluster.filteredReference, feat)
+    if (!next) return
+    setSel((cur) => (isSameAlignSelection(cur, next) ? null : next))
+    rootRef.current?.focus({ preventScroll: true })
+  }, [])
+
   const clusterSeqLen = mc?.filteredReference.length ?? seqLen
   // Keyed on the reference row ITSELF: the collapse key is the same string for every alignment
   // ("alignment:0"), so a new alignment without a remount kept the previous ruler (review 2026-11-03).
@@ -1244,8 +1264,13 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                               const shown = feat.label.length > maxChars ? feat.label.slice(0, Math.max(1, maxChars)) + '...' : feat.label
                               // how far the name can move along its bar before it would leave it at the far end
                               const room = Math.max(0, x + w - (primer && feat.strand !== -1 ? ah : 0) - 4 - textX - shown.length * FEAT_CHAR_W)
+                              const featSel = selectionForFeature(cluster.collapseKey, cluster.members.length, cluster.filteredReference, feat)
+                              const featIsSelected = isSameAlignSelection(sel, featSel)
                               return (
                                 <g key={idx} style={{ cursor: 'pointer' }}
+                                  data-aln-feature={feat.label}
+                                  data-aln-feature-selected={featIsSelected ? 'true' : undefined}
+                                  onClick={(e) => { e.stopPropagation(); selectFeatureColumns(cluster, feat) }}
                                   onMouseMove={(e) => setTooltip({ feat, x: e.clientX, y: e.clientY })}
                                   onMouseLeave={() => setTooltip(null)}>
                                   <rect x={x} y={y - 2} width={w} height={H + 4} fill="transparent" />
@@ -1263,11 +1288,15 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                                     )
                                   ) : (
                                     <>
-                                      <rect x={x} y={y} width={w} height={H} fill={color} opacity={0.8} rx={2} />
+                                      <rect x={x} y={y} width={w} height={H} fill={color} opacity={featIsSelected ? 1 : 0.8} rx={2}
+                                        stroke={featIsSelected ? '#ffffff' : undefined} strokeWidth={featIsSelected ? 1.5 : undefined} />
                                       {feat.strand === -1 && w > 12 && (
                                         <polygon points={`${x},${y + H / 2} ${x + 6},${y} ${x + 6},${y + H}`} fill={color} opacity={0.9} />
                                       )}
                                     </>
+                                  )}
+                                  {featIsSelected && primer && (
+                                    <rect x={x} y={y} width={w} height={H} fill="none" stroke="#ffffff" strokeWidth={1.5} rx={1} />
                                   )}
                                   {w > 20 && (
                                     <text className="aln-feat-name" x={textX} data-x={textX} data-room={room} y={y + H / 2} fontSize={8} fill="white"
@@ -1362,6 +1391,7 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
             refFeatures={activeCluster?.refFeatures ?? []}
             height={minimapHeight - 6}
             onFeatureHover={onOverviewFeatureHover}
+            onFeatureClick={mc ? (feat) => selectFeatureColumns(mc, feat) : undefined}
           />
         </div>
       </div>

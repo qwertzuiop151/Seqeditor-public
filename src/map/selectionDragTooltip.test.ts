@@ -1,7 +1,10 @@
 // The selection length beside the pointer while dragging (issue #223, 28.11.2026): shown only during a
 // drag that changed the selection, in the status bar's wording, origin-spanning selections included.
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { dragTooltipExtent, selKey } from './selectionDragTooltipModel'
+import { computeCursorTooltipPosition } from './FeatureTooltip'
 import { selectionExtent } from '../util/rangeGeometry'
 
 describe('dragTooltipExtent', () => {
@@ -50,5 +53,22 @@ describe('selectionExtent (the status bar and the drag tooltip share it)', () =>
   it('none without a range or a sequence', () => {
     expect(selectionExtent(-1, -1, 10)).toBeNull()
     expect(selectionExtent(0, 3, 0)).toBeNull()
+  })
+})
+
+describe('SelectionDragTooltip zero-reflow pointer tracking (#234)', () => {
+  it('flips viewport-clamped cursor tooltip position cleanly near screen edges', () => {
+    expect(computeCursorTooltipPosition(100, 100, 160, 34, 1920, 1080)).toEqual({ left: 114, top: 114 })
+    expect(computeCursorTooltipPosition(1850, 1060, 160, 34, 1920, 1080)).toEqual({ left: 1676, top: 1012 })
+  })
+
+  it('moves the badge via direct GPU translate3d without getBoundingClientRect reflows or React setState on pointermove', () => {
+    const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+    const src = stripComments(readFileSync(resolve(__dirname, 'SelectionDragTooltip.tsx'), 'utf8'))
+    const tip = stripComments(readFileSync(resolve(__dirname, 'FeatureTooltip.tsx'), 'utf8'))
+    expect(src).toContain('translate3d(')
+    expect(src).not.toContain('getBoundingClientRect')
+    expect(src).not.toContain('setPointer')
+    expect(tip).not.toContain('getBoundingClientRect')
   })
 })

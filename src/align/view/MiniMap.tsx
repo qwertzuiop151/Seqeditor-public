@@ -85,12 +85,14 @@ interface Props {
   refFeatures: Feature[]
   height: number
   onFeatureHover: (feat: Feature | null, x: number, y: number) => void
+  onFeatureClick?: (feat: Feature) => void
 }
 
-function MiniMap({ seqLen, CH_PX, scrollRef, clusterReference, clusterMembers, refFeatures, height, onFeatureHover }: Props) {
+function MiniMap({ seqLen, CH_PX, scrollRef, clusterReference, clusterMembers, refFeatures, height, onFeatureHover, onFeatureClick }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const viewportRectRef = useRef<SVGRectElement>(null)
+  const dragMovedRef = useRef(false)
   const [svgWidth, setSvgWidth] = useState(0)
   const [variantTip, setVariantTip] = useState<VariantTip | null>(null)
 
@@ -240,6 +242,8 @@ function MiniMap({ seqLen, CH_PX, scrollRef, clusterReference, clusterMembers, r
             : null
           return (
             <g key={idx} style={{ cursor: 'pointer' }}
+              onMouseDown={(e) => { dragMovedRef.current = false; const sx = e.clientX; const onMv = (ev: MouseEvent) => { if (Math.abs(ev.clientX - sx) >= 3) dragMovedRef.current = true }; const onUp = () => { window.removeEventListener('mousemove', onMv); window.removeEventListener('mouseup', onUp) }; window.addEventListener('mousemove', onMv); window.addEventListener('mouseup', onUp) }}
+              onClick={() => { if (!dragMovedRef.current && onFeatureClick) onFeatureClick(feat) }}
               onMouseMove={e => onFeatureHover(feat, e.clientX, e.clientY)}
               onMouseLeave={() => onFeatureHover(null, 0, 0)}
             >

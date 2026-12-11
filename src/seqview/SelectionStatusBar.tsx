@@ -9,7 +9,9 @@ import type { ReactNode } from 'react'
 import { selectedBases, selectionExtent } from '../util/rangeGeometry'
 import { countAtGc } from './atgcContent'
 import { primerTm } from './primerTm'
-import { useEditorSlice } from './useEditorSlice'
+import { useEditorName } from '../editor/editorNameContext'
+import { useOveSelector } from '../ove/useOveSelector'
+import type { RootState } from '../ove/selectors'
 
 /** Shortest selection that gets a melting temperature in the status bar. */
 export const TM_MIN_BASES = 10
@@ -18,16 +20,18 @@ export const TM_MIN_BASES = 10
 export const NO_SELECTION_HINT = 'No selection: select a region or click a feature; right-click for actions'
 
 export default function SelectionStatusBar() {
-  const { sequenceData, selectionLayer, caretPosition } = useEditorSlice()
-  const sequence = sequenceData?.sequence ?? ''
+  const editorName = useEditorName()
+  const sequence = useOveSelector((r: RootState) => r.VectorEditor?.[editorName]?.sequenceData?.sequence ?? '')
+  const selStart = useOveSelector((r: RootState) => r.VectorEditor?.[editorName]?.selectionLayer?.start ?? -1)
+  const selEnd = useOveSelector((r: RootState) => r.VectorEditor?.[editorName]?.selectionLayer?.end ?? -1)
+  const caret = useOveSelector((r: RootState) => r.VectorEditor?.[editorName]?.caretPosition ?? -1)
   if (!sequence) return null
 
   const total = sequence.length
-  const sel = selectionLayer ?? { start: -1, end: -1 }
+  const sel = { start: selStart, end: selEnd }
   const bases = selectedBases(sequence, sel)
   const hasSelection = bases.length > 0
   const extent = selectionExtent(sel.start, sel.end, total)
-  const caret = caretPosition ?? -1
 
   // Left cluster: selection composition (if a range) or caret position (if a click).
   let left: ReactNode

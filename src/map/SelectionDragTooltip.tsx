@@ -7,13 +7,21 @@
 // the editor holds, so what it says cannot differ between the views or from the status bar
 // (`selectionExtent`, the one wording of "<length> bp (<bounds>)").
 //
-// It appears only when the drag CHANGED the selection: a press that pans the circular map, drags a
-// scrollbar or a window, or just clicks, leaves the selection as it was and shows nothing.
+// Performance (issue #234):
+//   - Pointer movement updates `style.transform = translate3d(...)` directly on the badge DOM node
+//     with ZERO React setState and ZERO getBoundingClientRect() calls during pointermove.
+//   - Previously, calling setPointer() on every pointermove plus CursorTooltip's un-dep'd
+//     useLayoutEffect(getBoundingClientRect + setPos) triggered 2-4 forced synchronous full-page
+//     reflows per pointermove while OVE was mutating Sequence Map DOM rows (causing 130-255 ms
+//     long tasks and dropping pointer rates to 17-24 Hz in issue #259's institute-PC trace).
+//   - Box size is tracked asynchronously via ResizeObserver so viewport edge-flipping stays exact
+//     without ever forcing synchronous layout.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useEditorName } from '../editor/editorNameContext'
-import { useEditorSlice } from '../seqview/useEditorSlice'
+import { useOveSelector } from '../ove/useOveSelector'
+import type { RootState } from '../ove/selectors'
 import { dragTooltipExtent, selKey } from './selectionDragTooltipModel'
-import { CursorTooltip } from './FeatureTooltip'
+import { CURSOR_TOOLTIP_STYLE, computeCursorTooltipPosition } from './FeatureTooltip'
 import { startDragRecording, type DragEnd, type DragMap, type DragRecording } from './dragWatch'
 
 /** Pointer travel (px) below which a press is a click, not a drag. */
@@ -29,20 +37,40 @@ function mapOf(target: Element): DragMap {
 
 export default function SelectionDragTooltip() {
   const editorName = useEditorName()
-  const { sequenceData, selectionLayer } = useEditorSlice()
-  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null)
-  // The selection as it was when the button went down; read through a ref so the listeners need not
-  // be re-attached on every selection change.
+  // Narrow subscription: only re-render when selection bounds or sequence length actually change,
+  // never on unrelated slice updates (caret, hover, annotations, history).
+  const selStart = useOveSelector((r: RootState) => r.VectorEditor?.[editorName]?.selectionLayer?.start ?? -1)
+  const selEnd = useOveSelector((r: RootState) => r.VectorEditor?.[editorName]?.selectionLayer?.end ?? -1)
+  const seqLen = useOveSelector((r: RootState) => r.VectorEditor?.[editorName]?.sequenceData?.sequence?.length ?? 0)
+  const selectionLayer = selStart >= 0 && selEnd >= 0 ? { start: selStart, end: selEnd } : undefined
+
+  const [dragging, setDragging] = useState(false)
+  const pointerRef = useRef<{ x: number; y: number } | null>(null)
+  const badgeRef = useRef<HTMLDivElement>(null)
+  const badgeSizeRef = useRef<{ width: number; height: number }>({ width: 170, height: 34 })
+
   const selNow = useRef<string>('')
   selNow.current = selKey(selectionLayer)
   const selAtPress = useRef<string>('')
-  // Whether the selection has differed from `selAtPress` since this press (issue #234: the badge must not vanish where the selection
-  // comes back to the one held at the press, e.g. a range dragged a second time or a drag that returns to where it began).
   const changedSincePress = useRef(false)
-  // What this drag is recording for the next issue report (src/map/dragWatch.ts); null between drags.
   const recording = useRef<DragRecording | null>(null)
   const seqLenNow = useRef(0)
-  seqLenNow.current = sequenceData?.sequence?.length ?? 0
+  seqLenNow.current = seqLen
+  const hasExtentRef = useRef(false)
+
+  const applyTransform = (x: number, y: number) => {
+    const el = badgeRef.current
+    if (!el) return
+    const { left, top } = computeCursorTooltipPosition(
+      x,
+      y,
+      badgeSizeRef.current.width,
+      badgeSizeRef.current.height,
+      window.innerWidth,
+      window.innerHeight,
+    )
+    el.style.transform = `translate3d(${left}px, ${top}px, 0)`
+  }
 
   useEffect(() => {
     const ownRoot = `.veEditor.${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(editorName) : editorName}`
@@ -58,14 +86,23 @@ export default function SelectionDragTooltip() {
     const onMove = (e: PointerEvent) => {
       if (!press) return
       if (!press.dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_THRESHOLD_PX) return
+      const justStarted = !press.dragging
       press.dragging = true
+      pointerRef.current = { x: e.clientX, y: e.clientY }
       if (!recording.current) recording.current = startDragRecording({ map: press.map, seqLen: seqLenNow.current })
       recording.current.move(e)
-      setPointer({ x: e.clientX, y: e.clientY })
+      if (justStarted) {
+        setDragging(true)
+      } else if (badgeRef.current && hasExtentRef.current) {
+        // Direct GPU-composited move: zero React re-render and zero synchronous layout reflow!
+        applyTransform(e.clientX, e.clientY)
+        recording.current.commit('shown')
+      }
     }
     const finish = (reason: DragEnd) => {
       press = null
-      setPointer(null)
+      pointerRef.current = null
+      setDragging(false)
       recording.current?.end(reason, changedSincePress.current)
       recording.current = null
     }
@@ -89,17 +126,53 @@ export default function SelectionDragTooltip() {
   }, [editorName])
 
   const keyNow = selKey(selectionLayer)
-  if (pointer && keyNow && keyNow !== selAtPress.current) changedSincePress.current = true
-  const extent = dragTooltipExtent(!!pointer, selAtPress.current, selectionLayer, sequenceData?.sequence?.length ?? 0, changedSincePress.current)
-  // after every commit of a drag: was the badge there? (the record of the drag, not a behaviour)
+  if (dragging && keyNow && keyNow !== selAtPress.current) changedSincePress.current = true
+  const extent = dragTooltipExtent(dragging, selAtPress.current, selectionLayer, seqLen, changedSincePress.current)
+  hasExtentRef.current = !!extent
+
+  // Track exact rendered box dimensions asynchronously via ResizeObserver (zero forced reflow).
+  useEffect(() => {
+    const el = badgeRef.current
+    if (!dragging || !extent || !el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[0]?.borderBoxSize?.[0]
+      if (box) {
+        badgeSizeRef.current = { width: box.inlineSize, height: box.blockSize }
+      } else {
+        const cr = entries[0]?.contentRect
+        if (cr) badgeSizeRef.current = { width: cr.width + 22, height: cr.height + 16 }
+      }
+      if (pointerRef.current) applyTransform(pointerRef.current.x, pointerRef.current.y)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [dragging, !!extent])
+
+  // Record React commits (selection text updates) and ensure initial mount is positioned cleanly.
   useLayoutEffect(() => {
-    if (!pointer) return
+    if (!dragging) return
+    if (extent && pointerRef.current) applyTransform(pointerRef.current.x, pointerRef.current.y)
     recording.current?.commit(extent ? 'shown' : changedSincePress.current ? 'missing' : 'none')
-  })
-  if (!pointer || !extent) return null
+  }, [dragging, extent?.length, extent?.bounds])
+
+  if (!dragging || !extent || !pointerRef.current) return null
+  const { left, top } = computeCursorTooltipPosition(
+    pointerRef.current.x,
+    pointerRef.current.y,
+    badgeSizeRef.current.width,
+    badgeSizeRef.current.height,
+    typeof window !== 'undefined' ? window.innerWidth : 1920,
+    typeof window !== 'undefined' ? window.innerHeight : 1080,
+  )
   return (
-    <CursorTooltip clientX={pointer.x} clientY={pointer.y}>
+    <div
+      ref={badgeRef}
+      style={{
+        ...CURSOR_TOOLTIP_STYLE,
+        transform: `translate3d(${left}px, ${top}px, 0)`,
+      }}
+    >
       <span style={{ fontSize: 15, fontWeight: 700 }}>{extent.length} bp</span> ({extent.bounds})
-    </CursorTooltip>
+    </div>
   )
 }

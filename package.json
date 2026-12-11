@@ -1,7 +1,7 @@
 {
   "name": "seqeditor",
   "private": true,
-  "version": "2.17.32",
+  "version": "2.17.33",
   "license": "MIT",
   "type": "module",
   "main": "electron/main.cjs",

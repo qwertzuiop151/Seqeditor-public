@@ -4,6 +4,8 @@
 // canvas since the scroll-performance work of 04.11., so the browser's own text selection has nothing to
 // select, and the panel had no selection of its own. Pure, so what is copied is tested without a DOM.
 
+import { toAlignedIdx } from './feature-utils'
+
 /** A block of the panel's rows (member indices of one group, reference = 0) and columns, inclusive. */
 export interface AlignSelection {
   key: string
@@ -11,6 +13,31 @@ export interface AlignSelection {
   r1: number
   c0: number
   c1: number
+}
+
+/** True when two alignment selections cover the exact same group, rows, and columns. */
+export function isSameAlignSelection(a: AlignSelection | null, b: AlignSelection | null): boolean {
+  if (!a || !b) return false
+  return a.key === b.key && a.r0 === b.r0 && a.r1 === b.r1 && a.c0 === b.c0 && a.c1 === b.c1
+}
+
+/**
+ * Issue #231: select a reference feature's exact nucleotide column span across ALL rows (reference +
+ * every aligned clone) so clone start/end boundaries relative to the feature read at single-base resolution.
+ */
+export function selectionForFeature(
+  key: string,
+  rowCount: number,
+  reference: string,
+  feat: { start: number; end: number },
+): AlignSelection | null {
+  if (rowCount <= 0 || !reference.length) return null
+  const start = Math.max(1, Math.min(feat.start, feat.end))
+  const end = Math.max(start, Math.max(feat.start, feat.end))
+  const c0 = toAlignedIdx(start, reference)
+  const c1 = toAlignedIdx(end, reference)
+  if (c0 < 0 || c1 < c0) return null
+  return { key, r0: 0, r1: rowCount - 1, c0, c1 }
 }
 
 /** The block between an anchor cell and the cell under the pointer, in either direction. */

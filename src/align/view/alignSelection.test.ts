@@ -1,6 +1,8 @@
 // What Copy writes from a block selected in the alignment panel (alignSelection.ts).
 import { describe, expect, it } from 'vitest'
-import { blockBetween, basesIn, constructRange, selectedBaseCount, selectionText } from './alignSelection'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { blockBetween, basesIn, constructRange, isSameAlignSelection, selectedBaseCount, selectionForFeature, selectionText } from './alignSelection'
 
 const reference = 'ACGT---ACGTAC'
 const rows = [
@@ -42,5 +44,24 @@ describe('construct positions of a column range', () => {
     expect(constructRange(reference, 0, 12)).toEqual([1, 10])
     expect(constructRange(reference, 4, 8)).toEqual([5, 6])
     expect(constructRange(reference, 4, 6)).toBeNull()
+  })
+})
+
+describe('feature-click selection across all clones (#231)', () => {
+  it('maps 1-based reference feature bounds across insertion columns and selects reference plus all clones', () => {
+    // reference = 'ACGT---ACGTAC': base 3 ('G') = col 2, base 6 ('C') = col 8 (skipping 3 insertion dashes)
+    const sel = selectionForFeature('cluster:0', 4, reference, { start: 3, end: 6 })
+    expect(sel).toEqual({ key: 'cluster:0', r0: 0, r1: 3, c0: 2, c1: 8 })
+    expect(isSameAlignSelection(sel, { key: 'cluster:0', r0: 0, r1: 3, c0: 2, c1: 8 })).toBe(true)
+    expect(isSameAlignSelection(sel, { key: 'cluster:0', r0: 0, r1: 3, c0: 2, c1: 7 })).toBe(false)
+    expect(selectionForFeature('cluster:0', 0, reference, { start: 3, end: 6 })).toBeNull()
+  })
+
+  it('wires feature click in both the main Feature track and the Overview MiniMap', () => {
+    const panel = readFileSync(resolve(__dirname, 'AlignmentPanel.tsx'), 'utf8')
+    const minimap = readFileSync(resolve(__dirname, 'MiniMap.tsx'), 'utf8')
+    expect(panel).toContain('selectFeatureColumns(cluster, feat)')
+    expect(panel).toContain('onFeatureClick=')
+    expect(minimap).toContain('onFeatureClick(feat)')
   })
 })

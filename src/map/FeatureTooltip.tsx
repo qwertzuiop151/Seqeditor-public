@@ -3,7 +3,7 @@
 // via SequenceMapTooltip (event delegation). One styled component so the hover
 // looks and reads identically everywhere — unlike OVE's native <title>, this can
 // be styled (bigger/bold name) and shows with a short delay.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MapAnnotation } from './annotations'
 
 export interface HoverState {
@@ -51,51 +51,95 @@ export function HoverTooltip({ store }: { store: HoverStore }) {
   return <FeatureTooltip hover={hover} />
 }
 
+/** Shared visual style for cursor-anchored tooltips (feature hover + selection drag badge). */
+export const CURSOR_TOOLTIP_STYLE: React.CSSProperties = {
+  position: 'fixed',
+  left: 0,
+  top: 0,
+  // FB-12: above the MDI DocWindows (topZ climbs unbounded) so the hover tooltip
+  // is never covered by a window.
+  zIndex: 100000,
+  pointerEvents: 'none',
+  maxWidth: 320,
+  padding: '8px 11px',
+  borderRadius: 5,
+  background: 'rgba(24,28,34,0.97)',
+  color: '#f5f7fa',
+  border: '1px solid rgba(255,255,255,0.16)',
+  boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
+  font: '12px/1.4 system-ui, sans-serif',
+  willChange: 'transform',
+}
+
+/** Pure viewport-aware placement (FB-33): below-right of cursor, flipping left/above near edges. */
+export function computeCursorTooltipPosition(
+  clientX: number,
+  clientY: number,
+  width: number,
+  height: number,
+  winW: number,
+  winH: number,
+): { left: number; top: number } {
+  const gap = 14
+  const margin = 8
+  let left = clientX + gap
+  let top = clientY + gap
+  if (left + width + margin > winW) left = clientX - gap - width
+  if (left < margin) left = margin
+  if (top + height + margin > winH) top = clientY - gap - height
+  if (top < margin) top = margin
+  return { left, top }
+}
+
 /**
  * The box every cursor-anchored tooltip of the maps is drawn in: the feature hover tooltip and the
  * selection length while dragging (issue #223) share its look and its placement, so they read the same.
  */
 export function CursorTooltip({ clientX, clientY, children }: { clientX: number; clientY: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
-  // FB-33: viewport-aware placement. Default is below-right of the cursor; when that would
-  // run off the right/bottom edge we flip to the left/above, then clamp to the margin, so
-  // the tooltip is never clipped by the viewport. Measured in useLayoutEffect (before paint)
-  // so the corrected position is the first thing shown — no flash at the naive spot. It runs after
-  // every render because the content's size can change as well as the cursor (a longer number).
-  const [pos, setPos] = useState<{ left: number; top: number }>({ left: -9999, top: -9999 })
-  useLayoutEffect(() => {
+  const sizeRef = useRef<{ width: number; height: number }>({ width: 180, height: 34 })
+
+  // Observe box size asynchronously (ResizeObserver) instead of calling getBoundingClientRect() in
+  // useLayoutEffect on every mousemove, which forced synchronous full-page reflows during drags (#234).
+  useEffect(() => {
     const el = ref.current
-    if (!el) return
-    const { width, height } = el.getBoundingClientRect()
-    const gap = 14
-    const margin = 8
-    let left = clientX + gap
-    let top = clientY + gap
-    if (left + width + margin > window.innerWidth) left = clientX - gap - width
-    if (left < margin) left = margin
-    if (top + height + margin > window.innerHeight) top = clientY - gap - height
-    if (top < margin) top = margin
-    setPos((p) => (p.left === left && p.top === top ? p : { left, top }))
-  })
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[0]?.borderBoxSize?.[0]
+      if (box) {
+        sizeRef.current = { width: box.inlineSize, height: box.blockSize }
+      } else {
+        const cr = entries[0]?.contentRect
+        if (cr) sizeRef.current = { width: cr.width + 22, height: cr.height + 16 }
+      }
+      const { left, top } = computeCursorTooltipPosition(
+        clientX,
+        clientY,
+        sizeRef.current.width,
+        sizeRef.current.height,
+        window.innerWidth,
+        window.innerHeight,
+      )
+      el.style.transform = `translate3d(${left}px, ${top}px, 0)`
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [clientX, clientY])
+
+  const { left, top } = computeCursorTooltipPosition(
+    clientX,
+    clientY,
+    sizeRef.current.width,
+    sizeRef.current.height,
+    typeof window !== 'undefined' ? window.innerWidth : 1920,
+    typeof window !== 'undefined' ? window.innerHeight : 1080,
+  )
   return (
     <div
       ref={ref}
       style={{
-        position: 'fixed',
-        left: pos.left,
-        top: pos.top,
-        // FB-12: above the MDI DocWindows (topZ climbs unbounded) so the hover tooltip
-        // is never covered by a window.
-        zIndex: 100000,
-        pointerEvents: 'none',
-        maxWidth: 320,
-        padding: '8px 11px',
-        borderRadius: 5,
-        background: 'rgba(24,28,34,0.97)',
-        color: '#f5f7fa',
-        border: '1px solid rgba(255,255,255,0.16)',
-        boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
-        font: '12px/1.4 system-ui, sans-serif',
+        ...CURSOR_TOOLTIP_STYLE,
+        transform: `translate3d(${left}px, ${top}px, 0)`,
       }}
     >
       {children}
