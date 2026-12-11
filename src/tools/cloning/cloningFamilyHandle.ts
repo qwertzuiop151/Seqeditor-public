@@ -1,11 +1,12 @@
 // What the holder of a family (CloningView, which keeps the members and the strip of their rings) and the window of the construct on screen (MemberWindow in the same file) give each other. Types, and the one hook that
 // tells the holder what the window knows and the holder does not: whether its plan is still on its way, and what the plan of the family says.
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
+import { registerAssemblyFamilyTarget, type AssemblyList, type FamilyReplaceTarget } from './assemblyList'
 import type { cloningSnapshotOf } from './cloningDocument'
 import type { CloningFamilyJob, FamilyOutcome } from './cloningFamilyJob'
-import type { LiveConstruct } from './cloningFamily'
+import type { FamilyMember, LiveConstruct } from './cloningFamily'
 import type { FamilyStripMember, FamilyView } from './FamilyStrip'
-import type { CloningPlanJob } from './cloningPlanJob'
+import type { Chemistry } from './planCloning'
 
 /** How the window of the construct on screen is read by the one that holds the family: what it is as a document, what it is asked, what the unsaved-changes comparison reads. Handed over at every render. */
 export interface LiveHandle {
@@ -38,12 +39,12 @@ export interface FamilyHandle {
   members: FamilyStripMember[]
   /** The line that says what the family needs, or null where it is not known yet. */
   summary: string | null
-  /** What the planners are asked for the other members (cloningFamily.ts `otherJobsOf`), the same array for as long as nothing of them changed. */
-  others: CloningPlanJob[]
-  /** The place in the strip of the construct on screen and then of each of `others` (the numbers of the new oligos follow it), the same array for as long as the order is the same. */
-  orderOfJobs: number[]
-  /** The constructs in the order of the strip, with the place of each in the family's job (-1: it has nothing to plan): the columns of the list of the family's oligos. */
-  columns: { id: string; name: string; index: number }[]
+  /** The non-active members of the family so `MemberWindow` can build/refresh their jobs against live oligo tables. */
+  otherMembers: FamilyMember[]
+  /** Strip order of all members (`id` and `name`) for computing column indices from live resolved jobs. */
+  memberOrder: { id: string; name: string }[]
+  /** Id of the active member, or null when not a family. */
+  activeMemberId: string | null
   /** A name given to an oligo in this window is given to it in every member (an oligo is its bases): the holder writes it into the documents of the others. */
   onRenamePrimer?: (sequence: string, name: string) => void
   /** The window hands over how it can be read (a ref the holder reads when it saves, compares or changes the member). */
@@ -53,6 +54,10 @@ export interface FamilyHandle {
   onOutcome: (report: FamilyReport | null) => void
   /** Before the first press: the button beside "Clear". Absent in a family (the strip has the button). */
   onAddFamilyMember?: () => void
+  /** The cloning method shared by all members, or 'mixed' when members differ (issue #255). */
+  method?: Chemistry | 'mixed'
+  /** Sets the cloning method for every member of the family at once (issue #255). */
+  onSetMethodAll?: (method: Chemistry) => void
 }
 
 /** What the window knows and its holder does not, told to the holder: whether the plan of the construct is still on its way, and what the plan of the family says (null where the window is no family). */
@@ -83,4 +88,17 @@ export function useOligosLostToTheList(report: FamilyReport | null): number {
     last.current = { listed: report.listed, at: report }
   }, [report])
   return lost
+}
+
+/** Registers the family-aware in-place part-replacement handler for `list` while this window holds a family (issue #256). */
+export function useFamilyReplaceTarget(list: AssemblyList, hasFamily: boolean, targetRef: MutableRefObject<FamilyReplaceTarget>): void {
+  useEffect(() => {
+    if (!hasFamily) return
+    const target: FamilyReplaceTarget = {
+      getMembers: () => targetRef.current.getMembers(),
+      addToMember: (memberId, input) => targetRef.current.addToMember(memberId, input),
+      replaceInMember: (memberId, partId, input) => targetRef.current.replaceInMember(memberId, partId, input),
+    }
+    return registerAssemblyFamilyTarget(list, target)
+  }, [list, hasFamily, targetRef])
 }

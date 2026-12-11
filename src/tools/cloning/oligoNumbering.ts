@@ -52,11 +52,13 @@ export function numberingOf(oligos: readonly Oligo[], alsoTaken: readonly string
  * 200 to 203 counted as taken). Only the others take the next free numbers, one per distinct sequence. null when there is something to number and no oligo name of the list is a
  * prefix followed by a number. `reused` counts the oligos that kept a name. `alsoTaken`: see `numberingOf`.
  */
-export function namesForNew(list: readonly Oligo[], news: ReadonlyArray<{ sequence: string }>, alsoTaken: readonly string[] = []): { names: string[]; reused: number } | null {
-  // the bases of a cell as the app's own reader takes them (5'-...-3', digits, dashes and spaces go, U is T): a list cell and a plan oligo with the same bases are one oligo
+export function namesForNew(list: readonly Oligo[], news: ReadonlyArray<{ sequence: string }>, alsoTaken: readonly string[] = [], otherActiveOligos: readonly Oligo[] = []): { names: string[]; reused: number } | null {
+  // the bases of a cell as the app's own reader takes them (5'-...-3', digits, dashes and spaces go, U is T): a list cell and a plan oligo with the same bases are one oligo.
+  // The chosen list wins if both hold the sequence; any other active loaded oligo table still protects existing oligos from being re-numbered.
   const norm = cleanBases
   const held = new Map<string, string>()
   for (const o of list) if (!held.has(norm(o.sequence))) held.set(norm(o.sequence), o.name)
+  for (const o of otherActiveOligos) if (!held.has(norm(o.sequence))) held.set(norm(o.sequence), o.name)
   const fresh = [...new Set(news.map((n) => norm(n.sequence)).filter((k) => !held.has(k)))]
   const given = new Map<string, string>()
   if (fresh.length) {

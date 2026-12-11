@@ -83,7 +83,19 @@ export function wrapLabel(text: string): string[] {
   return kept
 }
 
-export default function VirtualGel({ lanes, seqLen, dataTour }: { lanes: GelLane[]; seqLen: number; /** The `data-tour` value of the drawing when a tour step points at it (src/tour/tourDefs.ts). */ dataTour?: string }) {
+export default function VirtualGel({
+  lanes,
+  seqLen,
+  dataTour,
+  minLabelLines,
+}: {
+  lanes: GelLane[]
+  seqLen: number
+  /** The `data-tour` value of the drawing when a tour step points at it (src/tour/tourDefs.ts). */
+  dataTour?: string
+  /** Reserve at least this many label lines so switching between 1-line and 2-line lane labels does not shift content below the gel. */
+  minLabelLines?: number
+}) {
   const ladder = LADDER
   const bpMax = Math.max(seqLen * 1.5, LADDER[0])
   const bpMin = 100
@@ -97,7 +109,7 @@ export default function VirtualGel({ lanes, seqLen, dataTour }: { lanes: GelLane
   const brightestBp = Math.max(0, ...lanes.flatMap((l) => l.fragments))
 
   const laneLines = ['Ladder', ...lanes.map((l) => l.label)].map(wrapLabel)
-  const maxLines = Math.max(1, ...laneLines.map((l) => l.length))
+  const maxLines = Math.max(minLabelLines ?? 1, ...laneLines.map((l) => l.length))
   const labelZone = maxLines * LINE_H + 14
   const width = gutter + (lanes.length + 1) * LANE_W + 16
   const height = bandsBottom + labelZone + 8

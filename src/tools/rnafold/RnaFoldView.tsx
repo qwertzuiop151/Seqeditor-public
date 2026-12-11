@@ -4,7 +4,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { ToolResultApi } from '../toolTypes'
-import { useSequenceData } from '../../map/useMapData'
 import { formatNumber } from '../../util/formatNumber'
 import NumberInput from '../../ui/NumberInput'
 import { segmentButtonClass } from '../../ui/segmentButton'
@@ -24,7 +23,7 @@ import { copyFigureImage, saveFigure } from './rnaFoldExport'
 import RnaFigure from './RnaFigure'
 
 export interface RnaFoldPayload {
-  /** The construct when the window was opened; the window follows the live construct and falls back to this one. */
+  /** Static snapshot of the construct when the window was opened (issue #252: never bound live to the source window). */
   sequence: string
   circular: boolean
   docTitle: string
@@ -81,10 +80,7 @@ function readDisplay(): DisplayOptions {
 }
 
 export default function RnaFoldView({ payload }: { payload: RnaFoldPayload; api?: ToolResultApi }) {
-  const { docTitle, editorName } = payload
-  const live = useSequenceData(editorName)
-  const sequence = live?.sequence ?? payload.sequence
-  const circular = live ? !!live.circular : payload.circular
+  const { docTitle, sequence, circular } = payload
   const length = sequence.length
 
   const [from, setFrom] = useState(payload.region?.from ?? 1)

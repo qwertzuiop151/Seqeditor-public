@@ -9,10 +9,13 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import type { ToolResultApi } from '../toolTypes'
 import { optimizeSequence } from './pipeline'
-import { builtinTable, type CodonContext } from './codonTables'
+import { BUILTIN_TABLES, builtinTable, type CodonContext } from './codonTables'
 import { defaultConstraintSet, forbiddenMotifConstraint } from './constraints'
 import AvoidSitesPicker from './AvoidSitesPicker'
 import { labelMap, loadAvoidMotifs, saveAvoidMotifs, type AvoidMotif } from './avoidMotifs'
+import CodonTableFetchPanel from './CodonTableFetchPanel'
+import { removeCustomCodonTable, useCustomCodonTables } from './customCodonTables'
+import { useConfirm } from '../../workspace/confirmService'
 import { DEFAULT_TOP_CAI, type StrategyName } from './strategies'
 import { REPEAT_UNIT } from './analysis'
 import { MAX_OPTIMIZE_BASES } from './maxOptimizeBases'
@@ -41,7 +44,22 @@ export interface CodonPayload {
 }
 
 export default function CodonView({ payload, api }: { payload: CodonPayload; api: ToolResultApi }) {
-  const [context, setContext] = useState<CodonContext>('chloroplast')
+  const confirm = useConfirm()
+  const customTables = useCustomCodonTables()
+  const [hostId, setHostId] = useState<string>('chloroplast')
+  const [fetchOpen, setFetchOpen] = useState(false)
+  const selectedCustom = customTables.find((t) => t.id === hostId) ?? null
+  const builtinContext: CodonContext = BUILTIN_TABLES.some((b) => b.context === hostId) ? (hostId as CodonContext) : 'chloroplast'
+  const effectiveHostId = selectedCustom ? selectedCustom.id : builtinContext
+  // Organelle tables (chloroplast, plastid, mitochondrion) use the wider AT-rich GC window (0.20..0.55); nuclear/genomic tables use 0.25..0.70.
+  const constraintContext = selectedCustom
+    ? selectedCustom.compartment === 'chloroplast' || selectedCustom.compartment === 'plastid'
+      ? 'chloroplast'
+      : selectedCustom.compartment === 'mitochondrion'
+        ? 'plant_mitochondrion'
+        : 'nuclear'
+    : builtinContext
+  const activeTable = useMemo(() => (selectedCustom ? selectedCustom.table : builtinTable(builtinContext)), [selectedCustom, builtinContext])
   // TOP CAI IS THE DEFAULT (2026-08-28: otherwise the same amino-acid sequence always gets
   // the same nucleotide sequence, which can lead to recombination etc.). One best
   // codon per amino acid means one spelling per amino acid, so every repeated dipeptide is a
@@ -73,7 +91,7 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
 
   const result = useMemo(() => {
     try {
-      const base = defaultConstraintSet(context)
+      const base = defaultConstraintSet(constraintContext)
       // The avoid list is an ADDITIONAL positional constraint, so the repair loop treats a forbidden
       // site exactly like a homopolymer or a hairpin: swap synonymous codons until it is gone.
       const constraints = avoid.length
@@ -90,11 +108,11 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
         r: optimizeSequence({
           sequence: payload.inputSequence,
           isProtein: false,
-          table: builtinTable(context),
+          table: activeTable,
           strategy,
           seed: sampled ? debouncedSeed : null,
           constraints,
-          context,
+          context: constraintContext,
           topCai: { ...DEFAULT_TOP_CAI, wMin },
         }),
       }
@@ -102,7 +120,7 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
       return { ok: false as const, error: (e as Error).message }
     }
     // avoidKey stands in for the array identity (the motifs are read from `avoid` above).
-  }, [payload.inputSequence, context, strategy, debouncedSeed, wMin, avoidKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [payload.inputSequence, activeTable, constraintContext, strategy, debouncedSeed, wMin, avoidKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // INDEPENDENT check of the output, not a reading of the optimizer's own bookkeeping. The lesson
   // from the ATA=Met bug (issue #15) is that a self-check sharing the machinery it checks can pass
@@ -183,13 +201,68 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
       </div>
 
       <div style={controls}>
-        <label style={field} title="Expression host; its codon usage determines codon choice" data-tour="codon-host">
+        <div style={field} title="Expression host; its codon usage determines codon choice" data-tour="codon-host">
           <span style={lbl}>Host</span>
-          <select value={context} onChange={(e) => setContext(e.target.value as CodonContext)} style={input}>
-            <option value="chloroplast">Tobacco chloroplast (table 11)</option>
-            <option value="plant_mitochondrion">Tobacco mitochondrion (table 1)</option>
-          </select>
-        </label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <select aria-label="Host" value={effectiveHostId} onChange={(e) => setHostId(e.target.value)} style={input}>
+              {customTables.length > 0 ? (
+                <>
+                  <optgroup label="Built-in">
+                    {BUILTIN_TABLES.map((b) => (
+                      <option key={b.context} value={b.context}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Downloaded">
+                    {customTables.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                BUILTIN_TABLES.map((b) => (
+                  <option key={b.context} value={b.context}>
+                    {b.label}
+                  </option>
+                ))
+              )}
+            </select>
+            <button
+              type="button"
+              className={`bp3-button bp3-small${fetchOpen ? ' bp3-active' : ''}`}
+              aria-expanded={fetchOpen}
+              onClick={() => setFetchOpen((v) => !v)}
+              title="Search and download a codon usage table from FDA CoCoPUTs"
+            >
+              Fetch table…
+            </button>
+            {selectedCustom && (
+              <button
+                type="button"
+                className="bp3-button bp3-small"
+                title={`Remove ${selectedCustom.label} from saved codon tables`}
+                onClick={() => {
+                  void (async () => {
+                    const ok = await confirm({
+                      title: 'Remove codon usage table',
+                      message: `Remove ${selectedCustom.label} from saved codon usage tables?`,
+                      confirmLabel: 'Remove',
+                      danger: true,
+                    })
+                    if (!ok) return
+                    removeCustomCodonTable(selectedCustom.id)
+                    setHostId('chloroplast')
+                  })()
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
         <label style={field} data-tour="codon-strategy">
           <span style={lbl} title="Codon selection per amino acid">Strategy</span>
           <select value={strategy} onChange={(e) => setStrategy(e.target.value as StrategyName)} style={input}>
@@ -220,15 +293,37 @@ export default function CodonView({ payload, api }: { payload: CodonPayload; api
         <AvoidSitesPicker value={avoid} onChange={setAvoidPersisted} dataTour="codon-avoid" />
       </div>
 
+      {fetchOpen && (
+        <CodonTableFetchPanel
+          onAdded={(entry) => {
+            setHostId(entry.id)
+            setFetchOpen(false)
+          }}
+          onClose={() => setFetchOpen(false)}
+        />
+      )}
+
+      {selectedCustom && (
+        <div style={hint} data-codon-custom-provenance="">
+          Source: FDA CoCoPUTs ({selectedCustom.source}, TaxID {selectedCustom.taxid}) · {formatNumber(selectedCustom.nCds)} CDS · {formatNumber(selectedCustom.nCodons)} codons · GC {selectedCustom.gc.toFixed(1)}% · GC3 {selectedCustom.gc3.toFixed(1)}%
+        </div>
+      )}
+
       {strategy === 'top_cai' && (
         <div style={hint}>
           Fewer direct repeats than Max. CAI at a similar CAI.
         </div>
       )}
 
-      {context === 'plant_mitochondrion' && (
+      {effectiveHostId === 'plant_mitochondrion' && (
         <div style={warn}>
           ⚠ C→U RNA editing is not modelled; the input must correspond to the edited protein.
+        </div>
+      )}
+
+      {selectedCustom && selectedCustom.compartment === 'mitochondrion' && (
+        <div style={warn}>
+          ⚠ Uses the standard genetic code (NCBI table 1); C→U RNA editing and non-standard mitochondrial genetic codes are not modelled.
         </div>
       )}
 

@@ -37,7 +37,7 @@ describe('the start screen renders the steps', () => {
     expect(screen).toContain('{quick.hasFolder ? <QuickOpen variant="hero" inputRef={heroInput} /> : <span className="app-start__steplater">Open a construct by name</span>}')
   })
   it('"opened by name" is the recently-opened list', () => {
-    expect(screen).toContain('openedByName: recents.recent.length > 0')
+    expect(screen).toContain('openedByName: recents.recent.some((k) => !isDocumentKey(k))')
   })
 })
 

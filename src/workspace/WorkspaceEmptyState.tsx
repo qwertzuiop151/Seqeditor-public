@@ -30,7 +30,7 @@ import { itemEnabled, runItem, type BarItem, type BarItemCtx } from './barItems'
 import WipBadge from '../ui/WipBadge'
 import ChooseFolderButton from './ChooseFolderButton'
 import DataLinkButton from '../ui/DataLinkButton'
-import { useRecentConstructs } from '../io/recentConstructs'
+import { isDocumentKey, useRecentConstructs } from '../io/recentConstructs'
 import { startSteps, stepsAreNumbered } from './startScreenSteps'
 
 const OPEN_FILE_TITLE = 'Open a single sequence file (GenBank, FASTA, .sbd, SnapGene, .ab1)'
@@ -61,7 +61,7 @@ export default function WorkspaceEmptyState({ items, ctx, onOpenFile, onNewSeque
   const noList = oligos.tables.length === 0
   // A construct opened by name before (the recently-opened list) means the name field is known; that step is done.
   const recents = useRecentConstructs()
-  const steps = quick.supported ? startSteps({ hasFolder: quick.hasFolder, openedByName: recents.recent.length > 0, hasList: !noList }) : []
+  const steps = quick.supported ? startSteps({ hasFolder: quick.hasFolder, openedByName: recents.recent.some((k) => !isDocumentKey(k)), hasList: !noList }) : []
   // The optional oligo-table step, the same in the numbered list and alone (without a number) when it is the only step left.
   const oligoStep = (
     <div className="app-start__step app-start__step--row">

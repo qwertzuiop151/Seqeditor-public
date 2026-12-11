@@ -7,7 +7,7 @@
 // Security: the renderer is our own trusted local app but runs no Node — so
 // nodeIntegration stays off and contextIsolation on (Electron defaults). The app
 // uses only web APIs (File System Access API for Save As, Blob downloads).
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron')
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, net } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { listFolder, readFileBytes } = require('./quickOpenFs.cjs')
@@ -73,6 +73,34 @@ ipcMain.handle('save:dialog', async (_e, suggestedName, extensions) => {
     : undefined
   const res = await dialog.showSaveDialog(mainWindow, { defaultPath: suggestedName || undefined, filters })
   return res.canceled || !res.filePath ? null : allowWrite(res.filePath)
+})
+
+// Live codon-usage lookup against the FDA HIVE-CUTs / CoCoPUTs database (dnahive.fda.gov).
+// Routed through Electron's `net.fetch` in the main process so it respects OS/institute proxies
+// and avoids file:// CORS blocks; strictly allowlisted to `https://dnahive.fda.gov/dna.cgi?...`.
+ipcMain.handle('codon:fetchCocoputs', async (_e, url) => {
+  const s = String(url || '')
+  let parsed
+  try {
+    parsed = new URL(s)
+  } catch {
+    throw new Error('Invalid codon database URL.')
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'dnahive.fda.gov' || parsed.pathname !== '/dna.cgi') {
+    throw new Error('Only FDA CoCoPUTs (dnahive.fda.gov/dna.cgi) requests are permitted.')
+  }
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), 15000)
+  try {
+    const res = await net.fetch(parsed.toString(), { signal: ac.signal })
+    if (!res.ok) throw new Error(`CoCoPUTs returned HTTP ${res.status}.`)
+    return await res.text()
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error('Request to FDA CoCoPUTs timed out after 15 s.')
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
 })
 
 // The `.sbd` SEED: pUC19 carrying a SeqBuilder file's view state, shipped beside this script, which the save path patches

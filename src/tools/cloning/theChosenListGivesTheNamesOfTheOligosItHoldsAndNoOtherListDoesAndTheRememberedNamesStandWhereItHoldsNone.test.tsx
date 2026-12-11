@@ -227,11 +227,11 @@ describe('the windows that cannot be mounted here are wired to the one function'
     expect(view).toMatch(/const chosenListNames = useMemo\(\(\) => listNamesByBases\(chosenList\?\.parse\.oligos\), \[chosenList\]\)/)
     // the names of the chosen list reach the window through useSavedChoices, which keeps a window opened from a file to the names of its file until the user chooses a list in it (cloningDocument.ts namesOfWindow)
     expect(view).toMatch(/names: storedNames,\s*listNames: chosenListNames,/)
-    expect(view).toMatch(/applyPrimerNames\(basePlan, primerNames, listNames\)/)
+    expect(view).toMatch(/applyPrimerNames\(basePlan, primerNames, listNames, activeOligos\)/)
     expect(view).toMatch(/listNames=\{listNames\} onRenamePrimer=\{renamePrimer\}/)
-    // existing first, then the oligo the list names (no field), then the field
-    expect(result).toMatch(/\{p\.existing \? \([\s\S]*?\) : isNamedByList\(p\.sequence, listNames\) \? \(\s*<OligoNameFromList name=\{p\.name\} listName=\{chosen\?\.name\} \/>\s*\) : \(\s*<PrimerNameField/)
-    expect(result).toMatch(/const unwritten = oligosMissingFromList\(newOligos, chosen\?\.parse\.oligos\)\.length/)
+    // existing (when held locally) first, then the oligo the list names (no field), then the field
+    expect(result).toMatch(/\{existingLocal \? \([\s\S]*?\) : isNamedByList\(p\.sequence, listNames\) \? \(\s*<OligoNameFromList name=\{p\.name\} listName=\{chosen\?\.name\} \/>\s*\) : \(\s*<PrimerNameField/)
+    expect(result).toMatch(/const unwritten = oligosMissingFromList\(copyOrAddOligos, chosen\?\.parse\.oligos\)\.length/)
   })
 
   it('the Design part of the PCR window asks the same function for the name of a primer, and shows an oligo the list names read-only', () => {

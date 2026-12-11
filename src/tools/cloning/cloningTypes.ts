@@ -244,7 +244,17 @@ export interface Junction {
   overlapOn?: 'left' | 'right'
   /** Gibson: the amplicons the overlap can be on at this junction (the one it is on included); one entry where the other side has no valid overlap or the lab's rules keep it on one side. */
   canBeOn?: ('left' | 'right')[]
+  /** Gibson: why the overlap cannot be on an amplicon, for each side that is not in `canBeOn` (the reason the switch of the junction gives; absent where the plan failed and only the chosen side is known). */
+  cannotBeOn?: Partial<Record<'left' | 'right', OverlapRefusal>>
+  /** Gibson: the amplicons the overlap can be on only as the best possible one there, which misses what `OverlapRefusal` says (the switch offers them and says so; the plan with such a side is made with the miss labelled). */
+  weakOn?: Partial<Record<'left' | 'right', OverlapRefusal>>
 }
+
+/**
+ * Why no overlap can be made with one amplicon carrying it at a junction: no stretch of up to `upTo` nt at the end holds the G/C of the rule or melts as high as the standard overlap, `tm` C (`tm`), no such stretch of up to `upTo` nt occurs once only (`unique`), or the lab's rule
+ * for a part made by overlap extension keeps the overlap on the other amplicon (`rule`).
+ */
+export type OverlapRefusal = { kind: 'tm'; tm: number; upTo: number } | { kind: 'unique'; upTo: number } | { kind: 'short'; upTo: number } | { kind: 'rule' }
 
 export interface StageInfo {
   stage: number
@@ -301,6 +311,8 @@ export interface CloningPlan {
    */
   amplicons: { name: string; length: number; template: string; /** Id of the molecule (a part, or an earlier reaction's product) the PCR runs on. */ moleculeId: string; stage: number; primers: [string, string]; sequence: string; tube: string; enzyme?: string; /** Not a PCR: made from annealed oligos. */ made?: 'annealed' }[]
   warnings: string[]
+  /** Gibson with the steps on Automatic: the plan has more than one reaction because one reaction was tried first and was not usable; why (the reasons the planner found). Absent where one reaction was made or the user chose the steps. */
+  twoStepsBecause?: string[]
   verification: Verification
   /** The parts that are made from oligos (absent where none is). */
   made?: MadePart[]

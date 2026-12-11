@@ -6,7 +6,7 @@ import { readFolderFile, type QuickOpenFolder } from '../io/quickOpen'
 import { parseSequenceFile } from '../io/parseSequenceFile'
 import { fileErrorText } from '../io/fileErrorText'
 import { selectedBases } from '../util/rangeGeometry'
-import { addPartToAssembly, addPartToBlock, partOfSequenceData, type TakenPart } from '../tools/cloning/addToAssembly'
+import { addPartToAssembly, addPartToBlock, partOfSequenceData, replacePartInAssembly, type TakenPart } from '../tools/cloning/addToAssembly'
 import type { FlatHit, SearchMode } from './librarySearch'
 
 /**
@@ -52,12 +52,17 @@ async function withPartOfHit(folders: QuickOpenFolder[], hit: FlatHit, mode: Sea
   }
 }
 
-/** "Add to Custom cloning" on a result row (into the block that waits for a sequence, where one does). */
-export function addHitToAssembly(folders: QuickOpenFolder[], hit: FlatHit, mode: SearchMode): Promise<void> {
-  return withPartOfHit(folders, hit, mode, addPartToAssembly)
+/** "Add to Custom cloning" on a result row (into the block that waits for a sequence, or the chosen family member where a family is open). */
+export function addHitToAssembly(folders: QuickOpenFolder[], hit: FlatHit, mode: SearchMode, memberId?: string): Promise<void> {
+  return withPartOfHit(folders, hit, mode, (taken) => addPartToAssembly(taken, memberId))
 }
 
 /** "Add to Designer block" on a result row: the block the user chose. */
 export function addHitToBlock(folders: QuickOpenFolder[], hit: FlatHit, mode: SearchMode, designKey: string, blockId: string): Promise<void> {
   return withPartOfHit(folders, hit, mode, (taken) => addPartToBlock(taken, designKey, blockId))
+}
+
+/** "Replace part in Custom cloning" on a result row: replaces the chosen part (or family member's part) in place with this hit's construct source and annotations (issue #256). */
+export function replaceHitInAssembly(folders: QuickOpenFolder[], hit: FlatHit, mode: SearchMode, partId: string, memberId?: string): Promise<void> {
+  return withPartOfHit(folders, hit, mode, (taken) => replacePartInAssembly(taken, partId, memberId))
 }

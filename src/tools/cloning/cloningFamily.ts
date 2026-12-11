@@ -7,9 +7,14 @@
 //
 // Pure: no React, no store.
 import { hash53 } from '../../util/hash53'
+import type { Oligo } from '../../io/oligoMatch'
 import type { CloningSnapshot } from '../../workspace/describeChanges'
 import { cloningSnapshotOf, extrasOfPlannedPart, savedJobOf, type CloningDocument, type CloningFamilyDocument, type SavedPlan } from './cloningDocument'
 import type { CloningPlanJob } from './cloningPlanJob'
+import { withRuleOverrides, type RuleOverrides } from './cloningRuleSettings'
+import { choicesByPart, overlapPinsByIndex, pinsByIndex, planInputOf } from './cloningViewModel'
+import { enzymesOf } from './enzymeChoiceModel'
+import type { Chemistry } from './planCloning'
 import type { PlanFailure } from './cloningTypes'
 import { uniqueName } from './assemblyPartModel'
 import { cleanPrimerName, primerKey } from './primerNames'
@@ -99,6 +104,39 @@ export function withOligoNameGiven(state: FamilyState, sequence: string, name: s
   }
 }
 
+/** The cloning method shared by all members of a family, or 'mixed' when at least two members use different methods (issue #255). */
+export function familyMethodOf(members: readonly { doc: { method: Chemistry } }[]): Chemistry | 'mixed' {
+  if (!members.length) return 'typeIIS'
+  const first = members[0].doc.method
+  return members.every((m) => m.doc.method === first) ? first : 'mixed'
+}
+
+/**
+ * Sets the cloning method for every member of the family at once (issue #255). Steps set to 'one-pot' fall back to 'auto' when leaving Type IIS;
+ * each member's stored plan is cleared and its queued job switches to the chosen chemistry so the family re-plans immediately.
+ */
+export function withMethodForAll(state: FamilyState, live: LiveConstruct, method: Chemistry): FamilyState {
+  const kept = withLive(state, live)
+  return {
+    ...kept,
+    members: kept.members.map((m) => {
+      const steps = method !== 'typeIIS' && m.doc.steps === 'one-pot' ? 'auto' : m.doc.steps
+      const job: CloningPlanJob | null = m.job
+        ? {
+            ...m.job,
+            options: {
+              ...m.job.options,
+              chemistry: method,
+              ...(m.job.options.typeIIS ? { typeIIS: { ...m.job.options.typeIIS, stages: steps } } : {}),
+              ...(m.job.options.gibson ? { gibson: { ...m.job.options.gibson, stages: steps === 'one-pot' ? 'auto' : steps } } : {}),
+            },
+          }
+        : null
+      return { ...m, doc: { ...m.doc, method, steps, plan: null }, job }
+    }),
+  }
+}
+
 /** A member renamed; a name that no member has, an empty one changes nothing. */
 export function withMemberRenamed(state: FamilyState, id: string, name: string): FamilyState {
   const clean = name.trim()
@@ -117,6 +155,39 @@ export function otherJobsOf(state: FamilyState | null): CloningPlanJob[] {
 export function otherJobIdsOf(state: FamilyState | null): string[] {
   if (!state) return []
   return state.members.filter((m) => m.id !== state.activeId && m.job).map((m) => m.id)
+}
+
+/**
+ * Builds or refreshes the planning job for a non-active family member against the currently active oligo tables (`activeOligos`),
+ * so restoring a family (even with `plan: null`) or loading/enabling oligo tables after visiting a member never drops the member
+ * or leaves its primers blind to existing lab oligos.
+ */
+export function memberJobForOligos(
+  member: FamilyMember,
+  activeOligos: readonly Oligo[] | undefined,
+  fallback: { candidates: readonly string[]; ruleOverrides: RuleOverrides },
+): CloningPlanJob | null {
+  const { doc } = member
+  if (doc.parts.length < 2) return null
+  let options = member.job?.options
+  if (!options) {
+    const enzymes = enzymesOf(doc.enzymes, [...fallback.candidates])
+    if (doc.method !== 'gibson' && !enzymes.length) return null
+    const overhangs = pinsByIndex(doc.parts, choicesByPart(doc.overhangs, doc.parts))
+    const overlapOn = overlapPinsByIndex(doc.parts, choicesByPart(doc.overlapSides ?? {}, doc.parts))
+    const onePot = doc.method === 'typeIIS' && doc.steps === 'one-pot'
+    options = withRuleOverrides(
+      {
+        chemistry: doc.method,
+        typeIIS: { stages: doc.steps, enzymes, candidates: doc.enzymes === null, overhangs, junctionEnzymes: onePot ? pinsByIndex(doc.parts, choicesByPart(doc.junctionEnzymes, doc.parts)) : undefined },
+        gibson: { stages: doc.steps === 'one-pot' ? 'auto' : doc.steps, ...(doc.method === 'gibson' && Object.keys(overlapOn).length ? { overlapOn } : {}) },
+        hybrid: { enzymes, overhangs },
+      },
+      fallback.ruleOverrides,
+    )
+  }
+  const parts = activeOligos && activeOligos.length > 0 ? planInputOf(doc.parts, activeOligos) : (member.job?.parts ?? planInputOf(doc.parts, []))
+  return { parts, options }
 }
 
 // ---- what differs from the member before ----

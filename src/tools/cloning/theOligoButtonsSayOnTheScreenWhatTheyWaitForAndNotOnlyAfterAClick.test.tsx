@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import OligoListChooser from './OligoListChooser'
-import { oligoListButtonsCanAct, oligoStepLine, oligoStepOf } from './oligoStep'
+import { oligoAddBlockedLine, oligoAddButtonCanAct, oligoListButtonsCanAct, oligoStepLine, oligoStepOf } from './oligoStep'
 import { listOf, oligoTablesApi } from '../../io/oligoTablesApiForTests'
 
 const read = (rel: string) => readFileSync(join(__dirname, rel), 'utf8').replace(/\r\n/g, '\n')
@@ -37,6 +37,10 @@ describe('the step of the chain Number oligos -> Add to oligo tables', () => {
     expect(oligoStepLine('add-list', ctx)).toBe('An oligo table file is required to number oligos and add them to a table.')
     for (const s of ['number', 'add'] as const) expect(oligoStepLine(s, ctx)).toBeNull()
     expect(['add-list', 'choose-list', 'done', 'number', 'add'].map((s) => oligoListButtonsCanAct(s as never))).toEqual([false, false, false, true, true])
+    // issue #239: Add to oligo tables is blocked while unnumbered default names remain, with an explicit reason
+    expect(['add-list', 'choose-list', 'done', 'number', 'add'].map((s) => oligoAddButtonCanAct(s as never))).toEqual([false, false, false, false, true])
+    expect(oligoAddBlockedLine('number', ctx)).toBe('Number or name the new oligos before adding them to a table.')
+    expect(oligoAddBlockedLine('add', ctx)).toBeNull()
   })
 
   // 29.11.2026: with every new oligo named and in the chosen list both buttons were disabled and said NOTHING, so that the window looked broken
@@ -95,8 +99,8 @@ describe('both windows hand the step to the chooser and block the buttons by it'
     it(`${name}: the two list buttons are disabled by the step and say the line as their tooltip; Copy needs no list`, () => {
       const src = read(file)
       expect(src).toMatch(/onClick=\{numberOligos\} disabled=\{!listButtonsAct \|\| working\} title=\{stepLine \?\? undefined\}/)
-      expect(src).toMatch(/onClick=\{addToTables\} disabled=\{!listButtonsAct \|\| working\} title=\{stepLine \?\? undefined\}/)
-      expect(src).toMatch(/onClick=\{\(\) => void copyOligos\(\)\} disabled=\{!newOligos\.length\}/)
+      expect(src).toMatch(/onClick=\{addToTables\} disabled=\{!canAdd \|\| working\} title=\{addLine \?\? undefined\}/)
+      expect(src).toMatch(/onClick=\{\(\) => void copyOligos\(\)\}/)
       // the sentence is made ONCE from the step, the number of new oligos, the chosen list's name and the word of the window, and stands beside the tiles as well as on the two buttons
       expect(src).toMatch(/const stepLine = oligoStepLine\(step, \{ newOligos: newOligos\.length, listName: chosen\?\.name, subject: ('plan'|'design'|family \? 'family' : 'plan') \}\)/)
       expect(src).toMatch(/step=\{step\} line=\{stepLine\}/)

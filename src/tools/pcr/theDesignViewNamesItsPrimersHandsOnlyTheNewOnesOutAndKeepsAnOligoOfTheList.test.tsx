@@ -122,15 +122,22 @@ describe('two new primers', () => {
     expect(toasts).toEqual(['2 oligos copied.'])
   })
 
-  it('are handed to Number oligos and to Add to oligo tables, each as {name, sequence}, with both flagged as not in the list', async () => {
+  it('are handed to Number oligos and, once named, to Add to oligo tables, each as {name, sequence}, with both flagged as not in the list', async () => {
     await show(view())
     const [fwd, rev] = designRows()
+    // issue #239: Add to oligo tables is disabled while default names remain
+    expect(isDisabled('Add to oligo tables')).toBe(true)
     await click('Number oligos')
-    await click('Add to oligo tables')
     const asNew = [{ name: fwd.name, sequence: fwd.sequence }, { name: rev.name, sequence: rev.sequence }]
     expect((chain.numbered[0] as { newOligos: unknown }).newOligos).toEqual(asNew)
-    expect((chain.added[0] as { newOligos: unknown }).newOligos).toEqual(asNew)
-    expect((chain.added[0] as { primers: unknown }).primers).toEqual(asNew.map((o) => ({ ...o, existing: false })))
+    await settled(() => {
+      void withPrimerName({}, fwd.sequence, 'oNew1')
+      void withPrimerName({}, rev.sequence, 'oNew2')
+    })
+    await click('Add to oligo tables')
+    const asNamed = [{ name: 'oNew1', sequence: fwd.sequence }, { name: 'oNew2', sequence: rev.sequence }]
+    expect((chain.added[0] as { newOligos: unknown }).newOligos).toEqual(asNamed)
+    expect((chain.added[0] as { primers: unknown }).primers).toEqual(asNamed.map((o) => ({ ...o, existing: false })))
   })
 
   it('are handed to the chosen list, which the chain refreshes after it wrote, and Number oligos gets the way to name an oligo in the store the view reads', async () => {
@@ -184,13 +191,14 @@ describe('an oligo of the list that is the primer at an edge', () => {
     expect(written).toEqual([`${rev.name}\t${rev.sequence}`])
     expect(toasts).toEqual(['1 oligo copied.'])
     await click('Number oligos')
+    expect((chain.numbered[0] as { newOligos: unknown }).newOligos).toEqual([{ name: rev.name, sequence: rev.sequence }])
+    await settled(() => void withPrimerName({}, rev.sequence, 'oNewRev'))
     await click('Add to oligo tables')
-    const onlyNew = [{ name: rev.name, sequence: rev.sequence }]
-    expect((chain.numbered[0] as { newOligos: unknown }).newOligos).toEqual(onlyNew)
+    const onlyNew = [{ name: 'oNewRev', sequence: rev.sequence }]
     expect((chain.added[0] as { newOligos: unknown }).newOligos).toEqual(onlyNew)
     expect((chain.added[0] as { primers: unknown }).primers).toEqual([
       { name: 'oEdgeFwd', sequence: EDGE_FWD.sequence, existing: true },
-      { name: rev.name, sequence: rev.sequence, existing: false },
+      { name: 'oNewRev', sequence: rev.sequence, existing: false },
     ])
   })
 
@@ -202,9 +210,9 @@ describe('an oligo of the list that is the primer at an edge', () => {
     expect(['Copy', 'Number oligos', 'Add to oligo tables'].map(isDisabled)).toEqual([true, true, true])
   })
 
-  it('and with a new primer the three buttons are enabled', async () => {
+  it('and with a new unnumbered primer Copy and Number oligos are enabled while Add waits until it is named', async () => {
     await show(view([EDGE_FWD]))
-    expect(['Copy', 'Number oligos', 'Add to oligo tables'].map(isDisabled)).toEqual([false, false, false])
+    expect(['Copy', 'Number oligos', 'Add to oligo tables'].map(isDisabled)).toEqual([false, false, true])
   })
 })
 
@@ -274,10 +282,10 @@ describe('the chosen list gives the names of the oligos it holds', () => {
     expect(designRows()[0].name).toBe('oRemembered')
   })
 
-  it('hands Number oligos and Add to oligo tables the name of the list for the primer it holds, and numbering stays possible while the list lacks the other one', async () => {
+  it('hands Number oligos the name of the list for the primer it holds, and numbering stays possible while the list lacks the other one (Add waits until named)', async () => {
     const [fwd, rev] = await designed()
     await show(view([], { tables: listsHolding([{ name: 'oLab001', sequence: fwd.sequence }]) as never }))
-    expect(['Number oligos', 'Add to oligo tables'].map(isDisabled)).toEqual([false, false])
+    expect(['Number oligos', 'Add to oligo tables'].map(isDisabled)).toEqual([false, true])
     await click('Number oligos')
     expect((chain.numbered[0] as { newOligos: unknown }).newOligos).toEqual([{ name: 'oLab001', sequence: fwd.sequence }, { name: rev.name, sequence: rev.sequence }])
   })
@@ -310,9 +318,9 @@ describe('the chosen list gives the names of the oligos it holds', () => {
     expect(pageText()).toContain(SAID)
   })
 
-  it('a button that can act has no such sentence as its tooltip', async () => {
+  it('a button that can act has no such sentence as its tooltip, and Add explains why it waits while unnumbered', async () => {
     await show(view())
-    expect(['Number oligos', 'Add to oligo tables'].map((l) => button(l).attributes?.title)).toEqual([undefined, undefined])
+    expect(['Number oligos', 'Add to oligo tables'].map((l) => button(l).attributes?.title)).toEqual([undefined, 'Number or name the new oligos before adding them to a table.'])
   })
 })
 

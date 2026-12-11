@@ -11,6 +11,7 @@ import {
   blocksInView,
   grabOffsetOf,
   overviewLabelFits,
+  overviewNeeded,
   overviewWeight,
   scrollToCenter,
   slotsByShare,
@@ -36,11 +37,13 @@ interface Geometry {
   slots: (BarSlot | null)[]
   /** The frame of the view (null where none is in view). */
   frame: BarSlot | null
+  /** False when every block fits on one line without overflow (issue #247: bar is hidden). */
+  visible: boolean
 }
 
-const EMPTY: Geometry = { slots: [], frame: null }
+const EMPTY: Geometry = { slots: [], frame: null, visible: false }
 const same = (a: BarSlot | null, b: BarSlot | null): boolean => (a === null || b === null ? a === b : Math.abs(a.left - b.left) < 1e-4 && Math.abs(a.width - b.width) < 1e-4)
-const sameGeometry = (a: Geometry, b: Geometry): boolean => a.slots.length === b.slots.length && same(a.frame, b.frame) && a.slots.every((s, i) => same(s, b.slots[i]))
+const sameGeometry = (a: Geometry, b: Geometry): boolean => a.visible === b.visible && a.slots.length === b.slots.length && same(a.frame, b.frame) && a.slots.every((s, i) => same(s, b.slots[i]))
 
 export default function DesignOverviewBar({
   boxes,
@@ -72,13 +75,15 @@ export default function DesignOverviewBar({
     if (!track) return EMPTY
     const t = track.getBoundingClientRect()
     const rects = boxes.map((b) => boxRefs.current.get(b.id)?.getBoundingClientRect() ?? null)
+    const visible = overviewNeeded({ wrap, clientWidth: track.clientWidth, scrollWidth: track.scrollWidth, clientHeight: track.clientHeight, scrollHeight: track.scrollHeight, rects })
+    if (!visible) return EMPTY
     if (!wrap) {
       const sw = track.scrollWidth
-      return { slots: slotsOfBlocks(rects.map((r) => (r ? { left: r.left - t.left + track.scrollLeft, width: r.width } : null)), sw), frame: viewportFrame(track.scrollLeft, track.clientWidth, sw) }
+      return { visible: true, slots: slotsOfBlocks(rects.map((r) => (r ? { left: r.left - t.left + track.scrollLeft, width: r.width } : null)), sw), frame: viewportFrame(track.scrollLeft, track.clientWidth, sw) }
     }
     const weights = boxes.map((b) => overviewWeight(b.length, pxPerUnit))
     const range = blocksInView(rects, { left: t.left, top: t.top, right: t.left + track.clientWidth, bottom: t.top + track.clientHeight })
-    return { slots: slotsByShare(weights), frame: viewFrame(weights, range) }
+    return { visible: true, slots: slotsByShare(weights), frame: viewFrame(weights, range) }
   }
   const measureRef = useRef(measure)
   measureRef.current = measure
@@ -89,22 +94,22 @@ export default function DesignOverviewBar({
   useLayoutEffect(update)
   useEffect(() => {
     const track = trackRef.current
+    if (!track) return
     const bar = barRef.current
-    if (!track || !bar) return
-    const onBar = () => {
-      setBarWidth(bar.clientWidth)
+    const onSize = () => {
+      if (barRef.current) setBarWidth(barRef.current.clientWidth)
       update()
     }
-    onBar()
+    onSize()
     track.addEventListener('scroll', update, { passive: true })
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onBar)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onSize)
     ro?.observe(track)
-    ro?.observe(bar)
+    if (bar) ro?.observe(bar)
     return () => {
       track.removeEventListener('scroll', update)
       ro?.disconnect()
     }
-  }, [trackRef, wrap])
+  }, [trackRef, wrap, geo.visible])
 
   const fractionAt = (clientX: number): number => {
     const r = barRef.current?.getBoundingClientRect()
@@ -139,6 +144,8 @@ export default function DesignOverviewBar({
     setDragging(true)
     startDrag(e, { onMove: (_dx, _dy, ev) => navigate(fractionAt(ev.clientX) - (grab ?? 0)), onEnd: () => setDragging(false) })
   }
+
+  if (!geo.visible) return null
 
   return (
     <div ref={barRef} data-design-overview role="group" aria-label="Overview of all blocks" style={{ ...barStyle, cursor: dragging ? 'grabbing' : 'grab' }} onMouseDown={onMouseDown}>

@@ -26,6 +26,8 @@ const LEADER_WIDTH = 1
 const SHORT_MAX = 6
 const isShort = (t: string) => t.length <= SHORT_MAX && !/\s/.test(t)
 const GAP = 14 // clearance between the ring's edge and the letters
+/** Minimum distance from the circle centre for inside labels so they never crash into the centre title (issue #246). */
+const MIN_INNER_LABEL_R = 210
 const CAP = 0.72 // cap height of Helvetica in em
 const TITLE_SIZE = 36, LENGTH_SIZE = 30, LEGEND_SCALE = 2
 const MARGIN = 30
@@ -129,6 +131,7 @@ function place(items: Item[], size: number, maxTrack: number): Placed[] | null {
       const fits = (c: number, near: number) => {
         const span = ((0.5 * size) / near) / DEG
         const [r0, r1] = reach(near)
+        if (!it.outside && r0 < MIN_INNER_LABEL_R) return null
         for (let t = 0; t < taken.length; t++) {
           const [b0, b1] = trackBand(it, size, t)
           if (overlapR(r0, r1, b0, b1) && !free(taken[t], c - span, c + span)) return null
@@ -147,8 +150,8 @@ function place(items: Item[], size: number, maxTrack: number): Placed[] | null {
         cands.sort((x, y) => Math.abs(x - it.mid) - Math.abs(y - it.mid))
         for (const c of cands) { if (Math.abs(c - it.mid) > MAX_SLIDE_DEG) break; got = fits(c, near0); if (got) break }
       }
-      // last resort: radially beyond the outermost track used here (it always fits there, the leader line reaches it)
-      for (let t = 0; !got && t <= taken.length + radialTaken.length + 1; t++) {
+      // last resort: radially beyond the outermost curved track up to `maxTrack` (never stacked unboundedly into spikes or into the centre title, issue #246)
+      for (let t = 0; !got && t <= maxTrack; t++) {
         const [b0, b1] = trackBand(it, size, t)
         got = fits(it.mid, it.outside ? b1 + 2 : b0 - 2)
       }

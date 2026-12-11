@@ -7,6 +7,7 @@ import { type CSSProperties } from 'react'
 import type { useOligoTables } from '../../io/useOligoTables'
 import { CHROME_BG, CHROME_MUTED } from '../../ui/chromeColors'
 import { stepButton } from '../../ui/nextStep'
+import { segmentButtonClass } from '../../ui/segmentButton'
 import { OligoListsNotice } from '../../workspace/OligoListsStart'
 import { TOOL_BODY_PADDING, toolBody, toolMuted, toolStickyBar, toolTable, toolTd, toolTh } from '../toolWindowStyles'
 import FamilyRing from './FamilyRing'
@@ -14,8 +15,15 @@ import type { FamilyStripMember } from './FamilyStrip'
 import OligoListChooser from './OligoListChooser'
 import OligoNameFromList from './OligoNameFromList'
 import PrimerNameField from './PrimerNameField'
-import { isNamedByList } from './primerNames'
+import type { Chemistry } from './planCloning'
+import { findExistingOligoSource, isNamedByList } from './primerNames'
 import type { FamilyOligoActions, FamilyOligoRow } from './useFamilyOligoActions'
+
+const FAMILY_METHODS: { id: Chemistry; label: string }[] = [
+  { id: 'typeIIS', label: 'Type IIS' },
+  { id: 'gibson', label: 'Gibson' },
+  { id: 'hybrid', label: 'Type IIS + Gibson' },
+]
 
 type Tables = ReturnType<typeof useOligoTables>
 
@@ -36,20 +44,24 @@ export interface FamilyPageProps {
   onRenamePrimer: (sequence: string, name: string) => void
   /** The user chose an oligo list tile in this window: a window that came from a file names its oligos by the chosen list from then on. */
   onChooseList: () => void
+  /** The cloning method shared by all constructs of the family, or 'mixed' when they differ (issue #255). */
+  method?: Chemistry | 'mixed'
+  /** Sets the cloning method for every construct in the family at once (issue #255). */
+  onSetMethod?: (method: Chemistry) => void
 }
 
 const sectionTitle: CSSProperties = { fontWeight: 600 }
 const mono: CSSProperties = { fontFamily: 'ui-monospace, monospace', fontSize: 12 }
 const square = (on: boolean): CSSProperties => ({ display: 'inline-block', width: 11, height: 11, border: `2px solid ${CHROME_MUTED}`, borderRadius: 2, boxSizing: 'border-box', background: on ? CHROME_MUTED : 'transparent' })
 
-export default function FamilyPage({ members, columns, rows, summary, tables, listNames, actions, onRenamePrimer, onChooseList }: FamilyPageProps) {
+export default function FamilyPage({ members, columns, rows, summary, tables, listNames, actions, onRenamePrimer, onChooseList, method, onSetMethod }: FamilyPageProps) {
   const withPlan = columns.filter((c) => c.index >= 0).length
   const oligos = rows ?? []
   // the sizes of the groups, the largest first: "In every construct" (all that have a plan), then fewer
   const sizes = [...new Set(oligos.map((o) => o.usedBy.length))].sort((a, b) => b - a)
   const title = (n: number) => (n === withPlan ? 'In every construct' : n === 1 ? 'In one construct only' : `In ${n} constructs`)
   const at = new Map(oligos.map((o, i) => [o.sequence, i]))
-  const { blue, canAct, working, line } = actions
+  const { blue, canAct, canAdd, working, line, addLine } = actions
   return (
     <div data-family-page="" style={{ ...toolBody, gap: 10 }}>
       {/* the heading with the actions stays in view while the list scrolls under it */}
@@ -63,12 +75,32 @@ export default function FamilyPage({ members, columns, rows, summary, tables, li
         <button type="button" className={stepButton(blue.number)} onClick={actions.number} disabled={!canAct || working} title={line ?? undefined}>
           Number oligos
         </button>
-        <button type="button" className={stepButton(false)} onClick={() => void actions.copy()} disabled={!actions.newOligos.length}>
-          Copy
-        </button>
-        <button type="button" className={stepButton(blue.add)} onClick={actions.add} disabled={!canAct || working} title={line ?? undefined}>
+        {actions.newOligos.length > 0 && (
+          <button type="button" className={stepButton(false)} onClick={() => void actions.copy()} title="Copy new oligos (name and sequence)">
+            {actions.named.length > actions.newOligos.length ? 'Copy new' : 'Copy'}
+          </button>
+        )}
+        {actions.named.length > actions.newOligos.length && (
+          <button type="button" className={stepButton(false)} onClick={() => void actions.copyAll()} title="Copy all oligos needed for this family, including existing ones (name and sequence)">
+            Copy all
+          </button>
+        )}
+        <button type="button" className={stepButton(blue.add)} onClick={actions.add} disabled={!canAdd || working} title={addLine ?? undefined}>
           Add to oligo tables
         </button>
+        {onSetMethod && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4, paddingLeft: 12, borderLeft: '1px solid rgba(255,255,255,0.14)' }}>
+            <span style={toolMuted}>Method</span>
+            <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Cloning method for all constructs" data-family-method="">
+              {FAMILY_METHODS.map((m) => (
+                <button key={m.id} type="button" role="radio" aria-checked={method === m.id} className={segmentButtonClass(method === m.id)} onClick={() => onSetMethod(m.id)}>
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            {method === 'mixed' && <span style={toolMuted}>Mixed</span>}
+          </div>
+        )}
       </div>
       <OligoListChooser
         tables={tables}
@@ -111,15 +143,21 @@ export default function FamilyPage({ members, columns, rows, summary, tables, li
                   <tr key={`group${n}`}>
                     <td colSpan={3 + columns.length} style={{ padding: '10px 10px 3px', fontWeight: 600, fontSize: 12, opacity: 0.85 }}>{`${title(n)} (${group.length})`}</td>
                   </tr>,
-                  ...group.map((o) => (
+                  ...group.map((o) => {
+                    const source = o.existing ? findExistingOligoSource(tables.merged.oligos, o.sequence, o.shown) : undefined
+                    const existingLocal = o.existing && (tables.reading || source !== undefined)
+                    return (
                     <tr key={o.sequence}>
                       <td style={{ ...toolTd, whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                        {o.existing ? (
+                        {existingLocal ? (
                           <div style={{ fontWeight: 600 }}>{o.shown}</div>
                         ) : isNamedByList(o.sequence, listNames) ? (
                           <OligoNameFromList name={o.shown} listName={actions.chosen?.name} />
                         ) : (
                           <PrimerNameField value={o.shown} placeholder={o.name} conflict={actions.conflicts.get(actions.named[at.get(o.sequence) ?? 0]?.name)} onCommit={(name) => onRenamePrimer(o.sequence, name)} />
+                        )}
+                        {o.existing && !tables.reading && (
+                          <div style={{ ...toolMuted, fontSize: 11 }}>{source === undefined ? 'from saved file, not in the oligo tables' : source ? `in ${source}` : 'existing oligo'}</div>
                         )}
                       </td>
                       <td style={{ ...toolTd, ...mono, overflowWrap: 'anywhere', verticalAlign: 'middle', minWidth: 300, maxWidth: 560 }}>{o.sequence}</td>
@@ -130,7 +168,8 @@ export default function FamilyPage({ members, columns, rows, summary, tables, li
                         </td>
                       ))}
                     </tr>
-                  )),
+                    )
+                  }),
                 ]
               })}
             </tbody>

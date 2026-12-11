@@ -36,12 +36,15 @@ export function ComparatorResults({
   setOpts,
   hideOptions,
   onOpenInManual,
+  onActiveEnzymesChange,
 }: {
   result: ReturnType<typeof compareDigests>
   opts: DigestOptions
   setOpts: (o: DigestOptions) => void
   hideOptions?: boolean
   onOpenInManual?: (enzymes: string[]) => void
+  /** Reports the enzymes of the currently shown combination so the vector map updates. */
+  onActiveEnzymesChange?: (enzymes: string[]) => void
 }) {
   const { plasmids, matrix, discriminating, combos, rejected, indistinguishable, relaxed } = result
   // Which combination's gel is shown. Default = the top (first) combo; click a table row to view
@@ -52,6 +55,10 @@ export function ComparatorResults({
   const [matrixOpen, setMatrixOpen] = useState(false)
   const selIdx = Math.min(sel, Math.max(0, combos.length - 1))
   const chosen = combos[selIdx]
+  const chosenEnzymes = chosen ? chosen.enzymes : EMPTY_ENZYMES
+  useEffect(() => {
+    onActiveEnzymesChange?.(chosenEnzymes)
+  }, [chosenEnzymes, onActiveEnzymesChange])
   const maxLen = Math.max(1, ...matrix.flatMap((r) => r.perPlasmid.map((p) => p.fragments.reduce((a, b) => a + b, 0))))
   const lanes: GelLane[] = chosen ? chosen.fragSets.map((frags, i) => ({ label: plasmids[i], fragments: frags })) : []
   const anyCompromise = combos.some((c) => hiddenBandCount(c) > 0)
@@ -83,7 +90,7 @@ export function ComparatorResults({
             {/* The heading of the gel with "Open in Manual" stays in view while the table of combinations scrolls under it (30.11.2026, a project rule). It stands in the body, not in the section of the
                 gel: a sticky element stops where its section ends, and the table is the next one. The surface behind it is opaque (the heading itself is dimmed); the negative margin takes back the gap of
                 the body, so that the heading stands as close to its gel as it did. */}
-            <div style={{ ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING), marginBottom: -18 }}>
+            <div style={{ ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING), minHeight: 28, marginBottom: -18 }}>
               <h4 style={{ ...h4, display: 'flex', alignItems: 'center', gap: 10 }}>
                 Gel {chosen ? `#${selIdx + 1}: ${chosen.enzymes.map(enzymeNameWithKitNumber).join(' + ')}` : ''}
                 {chosen && onOpenInManual && (
@@ -98,12 +105,12 @@ export function ComparatorResults({
                 )}
               </h4>
             </div>
-            <section>
+            <section style={{ overflowX: 'auto', maxWidth: '100%' }}>
               <VirtualGel lanes={lanes} seqLen={maxLen} />
               {chosen && <LaneCaveats combo={chosen} plasmids={plasmids} />}
             </section>
 
-            <section>
+            <section style={{ overflowX: 'auto', maxWidth: '100%' }}>
               {/* The one instruction the table needs sits on its heading. The paragraph below the table
                   (selection rule, sort order, excluded count) was removed in the module review
                   2026-10-11: it repeated the header line, the settings and the columns. */}
@@ -114,7 +121,7 @@ export function ComparatorResults({
               <table style={table}>
                 <thead>
                   <tr>
-                    <th style={th}></th>
+                    <th style={{ ...th, width: 26, minWidth: 26, padding: '6px 4px', textAlign: 'center' }}></th>
                     <th style={th}>#</th>
                     <th style={th}>Enzymes</th>
                     {/* The list is ORDERED by band size (issue #85) but SELECTED by discriminability,
@@ -148,7 +155,7 @@ export function ComparatorResults({
                       title="Show this combination's gel"
                       style={{ cursor: 'pointer', background: i === selIdx ? 'rgba(74,144,217,0.28)' : 'transparent' }}
                     >
-                      <td style={{ ...td, color: '#4a90d9', fontWeight: 700 }}>{i === selIdx ? '▶' : ''}</td>
+                      <td style={{ ...td, width: 26, minWidth: 26, padding: '5px 4px', textAlign: 'center', color: '#4a90d9', fontWeight: 700 }}>{i === selIdx ? '▶' : ''}</td>
                       <td style={td}>{i + 1}</td>
                       <td style={{ ...td, fontWeight: 600 }}>
                         {c.enzymes.map(enzymeNameWithKitNumber).join(' + ')}
@@ -250,10 +257,11 @@ function LaneCaveats({ combo, plasmids }: { combo: CompareCombo; plasmids: strin
   )
 }
 
+const EMPTY_ENZYMES: string[] = []
 // Shared tool-window chrome (../toolWindowStyles); the overrides below are this view's own.
 const header = toolHeader
 // Wider gap: this window stacks several distinct blocks rather than one list.
-const body: CSSProperties = { ...toolBody, gap: 18 }
+const body: CSSProperties = { ...toolBody, gap: 18, scrollbarGutter: 'stable' }
 const h4: CSSProperties = { margin: '0 0 6px', fontSize: 13, fontWeight: 600, opacity: 0.85 }
 // the title of a section that can be folded: the look of `h4`, inside a button
 const h4Text: CSSProperties = { fontSize: 13, fontWeight: 600, opacity: 0.85 }

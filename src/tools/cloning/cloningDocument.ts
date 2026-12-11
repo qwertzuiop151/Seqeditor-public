@@ -20,6 +20,7 @@ import type { CloningPlanJob, PlanOutcome } from './cloningPlanJob'
 import { NO_RULE_OVERRIDES, overridesKey, overridesOfOptions, type RuleOverrides } from './cloningRuleSettings'
 import { isFailure, type CloningPart } from './cloningTypes'
 import type { Chemistry, PlanOptions } from './planCloning'
+import type { Oligo } from '../../io/oligoMatch'
 import { applyPrimerNames, defaultPrimerNames, displayedPrimerNames, type PrimerNames } from './primerNames'
 import { choicesByPart, overlapPinsByIndex, pinsByIndex, templateOfPlannerPart } from './cloningViewModel'
 import type { PartSnapshot, CloningSnapshot } from '../../workspace/describeChanges'
@@ -139,17 +140,17 @@ export const NO_LIST_NAMES: ReadonlyMap<string, string> = new Map()
  * ones), as far as they are not the planners' own numbers. This is what the file keeps of the names, so that a file read again names the oligos as the window showed them, whichever oligo lists the PC that reads
  * it has; an oligo of the lab's tables keeps its name in the plan itself.
  */
-export function oligoNamesOfPlan(plan: PlanOutcome | null, names: PrimerNames, listNames: ReadonlyMap<string, string> = NO_LIST_NAMES): PrimerNames {
+export function oligoNamesOfPlan(plan: PlanOutcome | null, names: PrimerNames, listNames: ReadonlyMap<string, string> = NO_LIST_NAMES, activeOligos?: readonly Oligo[]): PrimerNames {
   if (!plan || 'failed' in plan) return {}
-  return displayedPrimerNames(applyPrimerNames(plan, names, listNames), defaultPrimerNames(plan))
+  return displayedPrimerNames(applyPrimerNames(plan, names, listNames, activeOligos), defaultPrimerNames(plan), activeOligos)
 }
 
 /**
  * The names a document holds of its oligos: those of the oligos of its plan where the plan is there (`oligoNamesOfPlan`); where it is not (the plan is on its way, or it fails), `own`, the names the window holds
  * itself, so that a member of a family that is left before its plan has landed keeps the names it had. `own` is null where a window is no family: it holds nothing then, as it always did.
  */
-export function oligoNamesHeld(plan: PlanOutcome | null, names: PrimerNames, listNames: ReadonlyMap<string, string>, own: PrimerNames | null): PrimerNames {
-  if (plan && !('failed' in plan)) return oligoNamesOfPlan(plan, names, listNames)
+export function oligoNamesHeld(plan: PlanOutcome | null, names: PrimerNames, listNames: ReadonlyMap<string, string>, own: PrimerNames | null, activeOligos?: readonly Oligo[]): PrimerNames {
+  if (plan && !('failed' in plan)) return oligoNamesOfPlan(plan, names, listNames, activeOligos)
   return own ?? {}
 }
 

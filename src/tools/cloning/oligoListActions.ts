@@ -68,16 +68,17 @@ export async function numberNewOligos(args: {
   /** The list as the running Excel has it open, or null; the desktop one unless a test hands in another. */
   readOpen?: OpenReader
 }): Promise<ListMessage> {
-  const { entry } = await freshEntry(args.chosen, args.refreshFiles, args.readOpen)
+  const { set, entry } = await freshEntry(args.chosen, args.refreshFiles, args.readOpen)
   if (entry.readError) return { level: 'warning', text: `Nothing numbered. ${entry.name} could not be read: ${entry.readError}` }
-  const result = namesForNew(entry.parse.oligos, args.newOligos, entry.parse.unreadNames)
+  const otherActive = mergeOligoTables(set.filter((t) => t !== entry && isOligoSourceActive(t)).map((t) => t.parse)).oligos
+  const result = namesForNew(entry.parse.oligos, args.newOligos, entry.parse.unreadNames, otherActive)
   if (!result) return { level: 'warning', text: `No oligo of ${entry.name} has a name with a number.` }
   const { names, reused } = result
   args.newOligos.forEach((o, i) => args.rename(o.sequence, names[i]))
   const shown = names.length > 4 ? `${names.slice(0, 3).join(', ')} … ${names[names.length - 1]}` : names.join(', ')
   return {
     level: 'success',
-    text: `${names.length} oligo${names.length === 1 ? '' : 's'} numbered: ${shown}${reused ? `; ${reused} already in ${entry.name} under ${reused === 1 ? 'that name' : 'these names'}` : ''}.`,
+    text: `${names.length} oligo${names.length === 1 ? '' : 's'} numbered: ${shown}${reused ? `; ${reused} already in ${otherActive.length ? 'the oligo tables' : entry.name} under ${reused === 1 ? 'that name' : 'these names'}` : ''}.`,
   }
 }
 

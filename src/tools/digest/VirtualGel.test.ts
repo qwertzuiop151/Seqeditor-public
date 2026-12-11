@@ -173,4 +173,12 @@ describe('lane labels', () => {
     const html = renderToStaticMarkup(createElement(VirtualGel, { lanes: [{ label: 'CaMV 35S promoter', fragments: [861] }], seqLen: 4000 }))
     expect(html).toContain('<title>CaMV 35S promoter</title>')
   })
+
+  it('keeps the gel height constant when minLabelLines reserves room for taller labels', () => {
+    const oneLine = renderToStaticMarkup(createElement(VirtualGel, { lanes: [{ label: 'Alw44I #563', fragments: [2657] }], seqLen: 4400, minLabelLines: 2 }))
+    const twoLine = renderToStaticMarkup(createElement(VirtualGel, { lanes: [{ label: 'BspTI #601 + LguI #581', fragments: [2981] }], seqLen: 4400, minLabelLines: 2 }))
+    const heightOf = (html: string) => Number(html.match(/<svg[^>]*height="(\d+)"/)?.[1] ?? 0)
+    expect(heightOf(oneLine)).toBeGreaterThan(0)
+    expect(heightOf(oneLine)).toBe(heightOf(twoLine))
+  })
 })

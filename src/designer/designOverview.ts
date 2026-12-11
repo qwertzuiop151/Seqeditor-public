@@ -41,6 +41,24 @@ export const MIN_LABEL_WIDTH_PX = 44
 /** Whether a segment `widthPx` wide carries the name of its block. */
 export const overviewLabelFits = (widthPx: number): boolean => widthPx >= MIN_LABEL_WIDTH_PX
 
+/**
+ * Whether the overview bar is needed (issue #247: hide it while every block fits on one line).
+ * Without wrap: only when the strip scrolls sideways (`scrollWidth > clientWidth + 1`).
+ * With wrap: only when blocks sit on more than one row (`maxTop - minTop > 4`) or the strip scrolls vertically.
+ */
+export function overviewNeeded(args: { wrap: boolean; clientWidth: number; scrollWidth: number; clientHeight: number; scrollHeight: number; rects: (Rect | null)[] }): boolean {
+  if (!args.wrap) return args.scrollWidth > args.clientWidth + 1
+  let minTop = Infinity
+  let maxTop = -Infinity
+  for (const r of args.rects) {
+    if (!r) continue
+    if (r.top < minTop) minTop = r.top
+    if (r.top > maxTop) maxTop = r.top
+  }
+  if (minTop < Infinity && maxTop - minTop > 4) return true
+  return args.scrollHeight > args.clientHeight + 1
+}
+
 /** The width (px) of each segment of a bar `barWidthPx` wide, from the shares of the blocks. */
 export function overviewSegmentWidths(weights: number[], barWidthPx: number): number[] {
   const total = weights.reduce((a, w) => a + w, 0)

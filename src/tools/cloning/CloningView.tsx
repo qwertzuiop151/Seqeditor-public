@@ -16,8 +16,8 @@ import { useOligoTables } from '../../io/useOligoTables'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
 import { toolBody, toolHeader, toolMuted, toolNote, toolRoot } from '../toolWindowStyles'
 import type { ToolResultApi } from '../toolTypes'
-import { assemblyListOfWindow, registerAssemblyWindow } from './assemblyList'
-import type { AssemblyPart } from './assemblyParts'
+import { assemblyListOfWindow, registerAssemblyWindow, type FamilyReplaceTarget } from './assemblyList'
+import { partFrom, type AssemblyPart, type AssemblyPartInput } from './assemblyParts'
 import { AssemblyListContext } from './useAssemblyList'
 import { cloningDocumentOfPayload, cloningEmptyReason, listSeedOfPayload, cloningSnapshotOf, oligoNamesHeld, savedPlanOf, serializeCloningDocument, type CloningDocument, type CloningSteps } from './cloningDocument'
 import { useRestoredPlan, useSavedChoices } from './useSavedChoices'
@@ -26,12 +26,12 @@ import { useConfirm } from '../../workspace/confirmService'
 import type { Chemistry } from './planCloning'
 import type { CloningPlanJob, PlanOutcome } from './cloningPlanJob'
 import type { CloningFamilyJob } from './cloningFamilyJob'
-import { useFamilyReport, useOligosLostToTheList, type FamilyHandle, type FamilyReport, type LiveHandle } from './cloningFamilyHandle'
+import { useFamilyReplaceTarget, useFamilyReport, useOligosLostToTheList, type FamilyHandle, type FamilyReport, type LiveHandle } from './cloningFamilyHandle'
 import { useCloningPlan } from './useCloningPlan'
 import { useFamilyPlan } from './useFamilyPlan'
 import { OLD_PLAN_OPACITY, PLANNING_NOTE_TEXT, PLANNING_SHOWN_AFTER_MS, useShownAfterDelay } from './planningDisplay'
 import { useRememberedPrimerNames } from '../pcr/useRememberedPrimerNames'
-import { applyPrimerNames, defaultPrimerNames, listNamesByBases, ownPrimerName } from './primerNames'
+import { applyPrimerNames, defaultPrimerNames, findExistingOligo, listNamesByBases, ownPrimerName } from './primerNames'
 import { oligosMissingFromList } from './primerNames'
 import { useChosenOligoList } from './OligoListChooser'
 import { isFailure, type CloningPart } from './cloningTypes'
@@ -49,7 +49,7 @@ import WipBadge from '../../ui/WipBadge'
 import { segmentButtonClass } from '../../ui/segmentButton'
 import { stepButton } from '../../ui/nextStep'
 import { OnePartSoFar } from './PartsEmptyState'
-import { changedPartIds, documentOfFamily, familyOfDocument, familySnapshot, otherJobIdsOf, otherJobsOf, withMemberAdded, withMemberChosen, withMemberRemoved, withMemberRenamed, withOligoNameGiven, type FamilyState, type LiveConstruct } from './cloningFamily'
+import { changedPartIds, documentOfFamily, familyMethodOf, familyOfDocument, familySnapshot, memberJobForOligos, withLive, withMemberAdded, withMemberChosen, withMemberRemoved, withMemberRenamed, withMethodForAll, withOligoNameGiven, type FamilyState, type LiveConstruct } from './cloningFamily'
 import FamilyPage from './FamilyPage'
 import FamilyStrip, { type FamilyStripMember, type FamilyView } from './FamilyStrip'
 import { useFamilyOligoActions } from './useFamilyOligoActions'
@@ -94,6 +94,94 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
   const [view, setView] = useState<FamilyView>('member')
   // the names given to oligos in this window, counted here: the window of a member starts again at 0 whenever it is mounted anew, which is no change of the file
   const [namesGiven, setNamesGiven] = useState(0)
+  const methodRev = useRef(0)
+
+  // Family-aware add and in-place replace (issue #256): while this window holds a family, right-click on any map or Search library's "Add to" menu lets the user pick WHICH family member to add to or replace in.
+  const addMemberPart = (memberId: string, input: AssemblyPartInput): { memberName: string; fresh: AssemblyPart; count: number } | null => {
+    if (!family) return null
+    const targetMember = family.members.find((m) => m.id === memberId)
+    if (!targetMember) return null
+    if (memberId === family.activeId) {
+      const fresh = list.add(input)
+      setView('member')
+      return { memberName: targetMember.name, fresh, count: list.getParts().length }
+    }
+    const c = capture()
+    if (!c) return null
+    const kept = withLive(family, c)
+    const member = kept.members.find((m) => m.id === memberId)
+    if (!member) return null
+    const fresh = partFrom(input, member.doc.parts, member.doc.list.annotateParts)
+    const nextParts = [...member.doc.parts, fresh]
+    const updatedDoc: CloningDocument = { ...member.doc, parts: nextParts, plan: null }
+    const nextFamily: FamilyState = {
+      activeId: memberId,
+      members: kept.members.map((m) => (m.id === memberId ? { ...m, doc: updatedDoc, job: null } : m)),
+    }
+    setFamily(nextFamily)
+    setRenameId(null)
+    setView('member')
+    showMember(updatedDoc, memberId)
+    return { memberName: member.name, fresh, count: nextParts.length }
+  }
+
+  const replaceMemberPart = (memberId: string, partId: string, input: AssemblyPartInput): { memberName: string; oldName: string; fresh: AssemblyPart } | null => {
+    if (!family) return null
+    const targetMember = family.members.find((m) => m.id === memberId)
+    if (!targetMember) return null
+    if (memberId === family.activeId) {
+      const old = list.getParts().find((p) => p.id === partId)
+      const fresh = list.replacePart(partId, input)
+      if (!fresh) return null
+      setView('member')
+      return { memberName: targetMember.name, oldName: old?.name ?? 'part', fresh }
+    }
+    const c = capture()
+    if (!c) return null
+    const kept = withLive(family, c)
+    const member = kept.members.find((m) => m.id === memberId)
+    if (!member) return null
+    const at = member.doc.parts.findIndex((p) => p.id === partId)
+    if (at < 0) return null
+    const oldName = member.doc.parts[at].name
+    const others = member.doc.parts.filter((p) => p.id !== partId)
+    const fresh = partFrom(input, others, member.doc.list.annotateParts)
+    const nextParts = [...member.doc.parts]
+    nextParts[at] = fresh
+    const updatedDoc: CloningDocument = { ...member.doc, parts: nextParts, plan: null }
+    const nextFamily: FamilyState = {
+      activeId: memberId,
+      members: kept.members.map((m) => (m.id === memberId ? { ...m, doc: updatedDoc, job: null } : m)),
+    }
+    setFamily(nextFamily)
+    setRenameId(null)
+    setView('member')
+    showMember(updatedDoc, memberId)
+    return { memberName: member.name, oldName, fresh }
+  }
+
+  const familyTargetRef = useRef<FamilyReplaceTarget>({
+    getMembers: () => [],
+    addToMember: () => null,
+    replaceInMember: () => null,
+  })
+  familyTargetRef.current = {
+    getMembers: () => (family ? family.members.map((m) => ({ id: m.id, name: m.name, parts: m.id === family.activeId ? list.getParts() : m.doc.parts })) : []),
+    addToMember: addMemberPart,
+    replaceInMember: replaceMemberPart,
+  }
+  useFamilyReplaceTarget(list, !!family, familyTargetRef)
+
+  const setMethodAll = (method: Chemistry) => {
+    if (!family) return
+    const c = capture()
+    if (!c) return
+    const next = withMethodForAll(family, c, method)
+    setFamily(next)
+    const active = next.members.find((m) => m.id === next.activeId)!
+    methodRev.current += 1
+    setShown({ key: `m:${next.activeId}:${methodRev.current}`, saved: startOf(active.doc) })
+  }
 
   /** The construct on screen, read from its window. */
   const capture = (withPlan = true): LiveConstruct | null => live.current?.capture(withPlan) ?? null
@@ -164,12 +252,8 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
     waiting,
   )
 
-  const others = useStableArray(otherJobsOf(family))
-  const otherIds = otherJobIdsOf(family)
-  // the place of each member in the strip: the construct on screen first, then the others as they are asked (the numbers of the new oligos follow the place in the strip, not the member that is on screen)
-  const placeOf = (id: string) => (family ? family.members.findIndex((m) => m.id === id) : -1)
-  const orderOfJobs = useStableArray(family ? [placeOf(family.activeId), ...otherIds.map(placeOf)] : [])
-  const columns = family ? family.members.map((m) => ({ id: m.id, name: m.name, index: m.id === family.activeId ? 0 : otherIds.includes(m.id) ? 1 + otherIds.indexOf(m.id) : -1 })) : []
+  const otherMembers = useStableArray(family ? family.members.filter((m) => m.id !== family.activeId) : [])
+  const memberOrder = useMemo(() => (family ? family.members.map((m) => ({ id: m.id, name: m.name })) : []), [family])
   const lostListed = useOligosLostToTheList(family ? report : null)
   // the constructs as the tabs and the page of the family draw them: each with its parts as they are now (the construct on screen from its window, the others as they were put aside)
   const members = useMemo<FamilyStripMember[]>(() => {
@@ -208,14 +292,20 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers read the newest state through the closures of the render that made them
   }, [family, members, view, renameId, report?.chainOpen, report?.computing])
 
+  const familyMethod = family
+    ? familyMethodOf(
+        family.members.map((m) => (m.id === family.activeId ? { doc: { method: live.current?.capture(false).doc.method ?? m.doc.method } } : m)),
+      )
+    : undefined
+
   const handle: FamilyHandle = {
     strip,
     view,
     members,
     summary,
-    others,
-    orderOfJobs,
-    columns,
+    otherMembers,
+    memberOrder,
+    activeMemberId: family?.activeId ?? null,
     onRenamePrimer: family
       ? (sequence, name) => {
           setNamesGiven((n) => n + 1)
@@ -226,6 +316,8 @@ export default function CloningView({ api, payload }: { api: ToolResultApi; payl
     onWaiting: setWaiting,
     onOutcome: setReport,
     onAddFamilyMember: family ? undefined : add,
+    method: familyMethod,
+    onSetMethodAll: family ? setMethodAll : undefined,
   }
   return <MemberWindow key={shown.key} api={api} payload={payload} saved={shown.saved} family={handle} />
 }
@@ -323,9 +415,32 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
       ),
     }
   }, [planInput, planParts, chemistry, stages, enzymes, enzymeChoice, pins, enzymePins, overlapPins, noEnzyme, ruleOverrides])
-  // A family: the question of every member goes to the planners together, so that the plan of this construct is made with the choices of the family (familyPlan.ts); the members that are not on screen are asked
-  // what they were asked when they were put aside. Without another member with something to ask, the construct is planned alone, as ever.
-  const familyJob = useMemo<CloningFamilyJob | null>(() => (asked && family.others.length ? { members: [asked, ...family.others], order: family.orderOfJobs } : null), [asked, family.others, family.orderOfJobs])
+  // A family: every member's job is refreshed against the live active oligo tables (so restoring a family or enabling an oligo table never leaves inactive members missing or blind to existing lab oligos).
+  const activeOligos = tables.reading ? undefined : tables.merged.oligos
+  const resolvedOthers = useMemo(() => {
+    const out: { id: string; job: CloningPlanJob }[] = []
+    for (const m of family.otherMembers) {
+      const j = memberJobForOligos(m, activeOligos, { candidates, ruleOverrides })
+      if (j) out.push({ id: m.id, job: j })
+    }
+    return out
+  }, [family.otherMembers, activeOligos, candidates, ruleOverrides])
+  const columns = useMemo(() => {
+    const otherIds = resolvedOthers.map((x) => x.id)
+    return family.memberOrder.map((m) => ({
+      id: m.id,
+      name: m.name,
+      index: m.id === family.activeMemberId ? 0 : otherIds.includes(m.id) ? 1 + otherIds.indexOf(m.id) : -1,
+    }))
+  }, [family.memberOrder, family.activeMemberId, resolvedOthers])
+  const familyJob = useMemo<CloningFamilyJob | null>(() => {
+    if (!asked || !resolvedOthers.length || !family.activeMemberId) return null
+    const placeOf = (id: string) => family.memberOrder.findIndex((m) => m.id === id)
+    return {
+      members: [asked, ...resolvedOthers.map((x) => x.job)],
+      order: [placeOf(family.activeMemberId), ...resolvedOthers.map((x) => placeOf(x.id))],
+    }
+  }, [asked, resolvedOthers, family.activeMemberId, family.memberOrder])
   const job = familyJob ? null : asked
   // The plan a saved window came back with is the plan on screen as long as the window is asked what it was asked when the file was saved (cloningDocument.ts): the oligo tables and the enzyme library of
   // this PC may be others, and nothing is planned anew against them. Changing a part, the method, the steps, the enzymes or a choice makes the plan anew, as it always does.
@@ -344,7 +459,8 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
   const plan: PlanOutcome | null = parts.length < 2 ? null : noEnzyme && !restored?.answers ? { failed: true, reason: 'no enzyme is chosen: choose at least one Type IIS enzyme', details: [] } : newest
   const basePlan = plan && !isFailure(plan) ? plan : null
   // The oligos have names of their own where the user gave them: the plan is renamed ONCE and every view below reads the renamed plan.
-  const okPlan = useMemo(() => (basePlan ? applyPrimerNames(basePlan, primerNames, listNames) : null), [basePlan, primerNames, listNames])
+  // Saved-file `existing` oligos that are not in any active table on this PC keep their saved name until edited, and accept user renames (issue #239).
+  const okPlan = useMemo(() => (basePlan ? applyPrimerNames(basePlan, primerNames, listNames, activeOligos) : null), [basePlan, primerNames, listNames, activeOligos])
   const defaultNames = useMemo(() => (basePlan ? defaultPrimerNames(basePlan) : new Map<string, string>()), [basePlan])
 
   // What the Workspace saves, opens again and guards (workspace/toolDocuments.ts): this window as a document, read as it is on screen. A plan that is still on its way is waited for before the file is written
@@ -360,7 +476,7 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
     overlapSides: overlapChoices.byJunction,
     list: { name: listName, annotateParts, productName },
     // (the light reading, which the family's unsaved-changes comparison asks for at every render, needs neither the names nor the plan)
-    oligoNames: withPlan ? oligoNamesHeld(newest, primerNames, listNames, familyJob ? primerNames : null) : {},
+    oligoNames: withPlan ? oligoNamesHeld(newest, primerNames, listNames, familyJob ? primerNames : null, activeOligos) : {},
     plan: waitingForPlan || !withPlan ? null : savedPlanOf(planned, parts),
   })
   const snapshotNow = () =>
@@ -374,8 +490,17 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
   // what the window knows and its holder does not: whether its plan is on its way, and what the plan of the family says
   // the oligos of the family as they are shown (the names given, the list's names), and what "Number oligos" and "Add to oligo tables" act on: every new oligo of the whole family
   const familyOligos = useMemo(
-    () => (familyJob && together.family ? together.family.oligos.map((o) => ({ ...o, shown: ownPrimerName(o.sequence, primerNames, listNames, o.existing ? o.name : undefined) || o.name })) : null),
-    [familyJob, together.family, primerNames, listNames],
+    () =>
+      familyJob && together.family
+        ? together.family.oligos.map((o) => {
+            const tableHit = activeOligos ? findExistingOligo(activeOligos, o.sequence, o.name) : undefined
+            const existing = o.existing || !!tableHit
+            const heldLocally = !o.existing || !activeOligos || tableHit !== undefined
+            const tableName = tableHit ? tableHit.name : (o.existing && heldLocally ? o.name : undefined)
+            return { ...o, existing, shown: ownPrimerName(o.sequence, primerNames, listNames, tableName) || o.name }
+          })
+        : null,
+    [familyJob, together.family, primerNames, listNames, activeOligos],
   )
   // the numbering and the writing of the oligos of the family: ONE state, read by the page of the family (the buttons) and by the page of a construct ("Open product" turns blue when nothing is left to do)
   const familyActions = useFamilyOligoActions(tables, familyOligos, productNameOf(productName, listName, parts.length), renamePrimer)
@@ -396,7 +521,7 @@ function MemberWindow({ api, payload, saved, family }: { api: ToolResultApi; pay
       {family.strip && <div style={{ padding: '0 12px', flex: 'none' }}>{family.strip}</div>}
 
       {family.strip && family.view === 'family' ? (
-        <FamilyPage members={family.members} columns={family.columns} rows={familyOligos} summary={family.summary} tables={tables} listNames={listNames} actions={familyActions} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} />
+        <FamilyPage members={family.members} columns={columns} rows={familyOligos} summary={family.summary} tables={tables} listNames={listNames} actions={familyActions} onRenamePrimer={renamePrimer} onChooseList={chooseListHere} method={family.method} onSetMethod={family.onSetMethodAll} />
       ) : (
       <>
       <div style={{ ...toolHeader, flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>

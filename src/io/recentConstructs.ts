@@ -8,13 +8,17 @@
 // Identity is FOLDER KEY + relative path, not the file name: two folders can hold a `pDC128.gb`, and
 // `folderIdx` cannot be stored because it shifts as soon as a folder is removed from the set.
 //
-// Pure functions here; the React hook is the thin part at the bottom.
-import { useCallback, useState } from 'react'
+// What was opened or saved last is not only a construct: a saved assembly (Custom cloning), Modular cloning window, alignment or design is opened by name from the same field (issues #248 and #249, 10.12.2026), so
+// the list holds DOCUMENTS too, by their path (`documentKey`), told apart by the extension of the file.
+//
+// Pure functions here; the React hook is the thin part at the bottom, over one store that every part of the app writes to (the Workspace when it opens or saves a document, the field when it opens a construct).
+import { useSyncExternalStore } from 'react'
+import { ALIGNMENT_EXT, CLONING_EXT, GOLDEN_GATE_EXT } from './fileTypes'
 
 const RECENT_KEY = 'seqeditor.quickopen.recent.v1'
 
-/** How many opens are remembered (issue #224: 50, was 20). Beyond this the list stops being "recent" and becomes history. */
-export const RECENT_LIMIT = 50
+/** How many opens are remembered (issue #224: 50, was 20; 10.12.2026: 200, constructs and documents together, "make it longer"). Beyond this the list stops being "recent" and becomes history. */
+export const RECENT_LIMIT = 200
 
 /** How many rows the field of Quick-open lists for a typed text. */
 export const TYPED_ROWS = 12
@@ -34,6 +38,29 @@ export function recentKey(folderKey: string, rel: string): string {
   // another one (same escape trick as pinnedBarItems' knownKey).
   return `${folderKey}\u0000${rel}`
 }
+
+const DESIGN_EXT = '.seqdesign'
+/** The documents that are listed beside the constructs: the extension of the file, and what the row calls it. */
+const DOCUMENT_KINDS: readonly { ext: string; label: string }[] = [
+  { ext: CLONING_EXT, label: 'Assembly' },
+  { ext: GOLDEN_GATE_EXT, label: 'Modular cloning' },
+  { ext: ALIGNMENT_EXT, label: 'Alignment' },
+  { ext: DESIGN_EXT, label: 'Design' },
+]
+
+/** What the row of a document calls its kind ("Assembly", "Alignment", "Design", "Modular cloning"), or null where the file is none of these. */
+export function documentKindLabel(path: string): string | null {
+  const p = path.toLowerCase()
+  return DOCUMENT_KINDS.find((k) => p.endsWith(k.ext))?.label ?? null
+}
+
+/** The stored identity of a document: its absolute path, behind a control character no folder key starts with. */
+export function documentKey(path: string): string {
+  return `\u0001doc\u0000${path}`
+}
+export const isDocumentKey = (key: string): boolean => key.startsWith('\u0001doc\u0000')
+/** The path a document key stands for, or null for the key of a construct. */
+export const pathOfDocumentKey = (key: string): string | null => (isDocumentKey(key) ? key.slice('\u0001doc\u0000'.length) : null)
 
 /**
  * Put `key` at the front, drop any earlier occurrence, cap the length.
@@ -97,17 +124,41 @@ export interface RecentApi {
   recent: string[]
   /** Record an open. Called only after the file was actually read, never on a failed open. */
   record: (key: string) => void
+  /** Take a key out (a document that is no longer there). */
+  forget: (key: string) => void
+}
+
+// ONE store for the whole app: the field of Quick-open reads it and the Workspace writes to it where a document is opened or saved, which are not the same component. The array is replaced, never
+// changed, so that what is cached by its identity (the ranking of Quick-open) sees a change.
+let current: string[] | null = null
+const listeners = new Set<() => void>()
+const read = (): string[] => (current ??= readStoredRecent())
+function set(next: string[]): void {
+  current = next
+  writeStoredRecent(next)
+  for (const fn of Array.from(listeners)) fn()
+}
+export function recordRecentKey(key: string): void {
+  set(withRecent(read(), key))
+}
+export function forgetRecentKey(key: string): void {
+  if (read().includes(key)) set(read().filter((k) => k !== key))
+}
+/** A file at `path` was opened or saved: remembered where it is a document (assembly, Modular cloning, alignment, design), ignored where it is anything else (a construct is remembered by its folder). */
+export function noteDocumentFile(path: string | undefined | null): void {
+  if (path && documentKindLabel(path)) recordRecentKey(documentKey(path))
+}
+/** For tests: forget what the store holds in memory and read the storage again. */
+export function resetRecentStoreForTests(): void {
+  current = null
+}
+const subscribe = (fn: () => void): (() => void) => {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
 }
 
 /** The recently-opened list, persisted across sessions. */
 export function useRecentConstructs(): RecentApi {
-  const [recent, setRecent] = useState<string[]>(() => readStoredRecent())
-  const record = useCallback((key: string) => {
-    setRecent((prev) => {
-      const next = withRecent(prev, key)
-      writeStoredRecent(next)
-      return next
-    })
-  }, [])
-  return { recent, record }
+  const recent = useSyncExternalStore(subscribe, read, read)
+  return { recent, record: recordRecentKey, forget: forgetRecentKey }
 }

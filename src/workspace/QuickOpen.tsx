@@ -12,10 +12,10 @@
 // same moment, the folders are read once, and the top bar's focus registration survives the start
 // screen unmounting (two independent instances would have broken all three).
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react'
-import { folderScanProgressText, listAllFolderFiles, readFolderFile, matchFolderFiles, remapFolderFiles, leaf, type QuickOpenFolder, type QuickOpenFile } from '../io/quickOpen'
+import { folderScanProgressText, listAllFolderFiles, readFolderFile, matchFolderFiles, remapFolderFiles, leaf, nativeFolderAt, type QuickOpenFolder, type QuickOpenFile } from '../io/quickOpen'
 import { loadCachedFiles, saveCachedFiles, quickOpenFolderListKey } from '../io/quickOpenFileCache'
 import { useFolderSet, folderKey } from '../io/useFolderSet'
-import { useRecentConstructs, recentKey, recentRank, recentItems, RECENT_LIMIT, rowsToList } from '../io/recentConstructs'
+import { useRecentConstructs, recentKey, recentRank, recentItems, RECENT_LIMIT, rowsToList, documentKey, documentKindLabel, isDocumentKey, pathOfDocumentKey } from '../io/recentConstructs'
 import { useOutsideClose } from './useOutsideClose'
 import { FolderChips, FolderScanStatus, ScanNotice, type ScanNoticeState } from './FolderBar'
 import { NextFieldGo, nextFieldClass } from '../ui/nextStepField'
@@ -37,9 +37,6 @@ interface QuickOpenApi {
   matchesFor: (query: string) => QuickOpenFile[]
   /** How many of the (untyped) matches are the recently-opened run — 0 while a query is typed. */
   recentShown: (matches: QuickOpenFile[], query: string) => number
-  /** The recently opened constructs that are still in the folders, most recent first (at most `RECENT_LIMIT`). Made once per change of the
-   *  files, the folders or the recent list, never by the ranker: the start screen shows them with its field closed (UI prototype F3). */
-  recentFiles: QuickOpenFile[]
   addFolder: () => Promise<void>
   /** Add the folder of a known path without a dialog (UI prototype e: the offer after a single file was opened). */
   addFolderPath: (path: string) => Promise<void>
@@ -64,8 +61,8 @@ interface Listing {
 }
 const NO_LISTING: Listing = { files: [], of: [] }
 const NO_MATCHES: QuickOpenFile[] = []
-/** How many recently opened constructs the start screen lists under its field: all that are remembered (UI prototype F3 listed 8; issue #224 asked for 50). */
-const START_SCREEN_RECENT = RECENT_LIMIT
+/** A row of the list that is a DOCUMENT (an assembly, an alignment, a design) has no folder: its `folderIdx` is `-1 - n`, n being its place in the list of documents, its `folderName` says what kind it is, its `rel` is the file name. */
+const isDocumentRow = (f: QuickOpenFile): boolean => f.folderIdx < 0
 
 export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, opts?: { sourceKey?: string }) => void; children: ReactNode }) {
   const [listing, setListing] = useState<Listing>(NO_LISTING)
@@ -173,6 +170,28 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
   // folder set changes at once when a chip is removed, while the list that fits it arrives a walk later. In between the files are shown
   // through the set as it is now: a removed folder's files are gone, the others carry the index their folder has now.
   const files = useMemo(() => remapFolderFiles(listing.files, listing.of.map(folderKey), folders.map(folderKey)), [listing, folders])
+  // THE DOCUMENTS AMONG THE RECENTLY OPENED (issues #248 and #249, 10.12.2026): assemblies, Modular cloning windows, alignments and designs that were opened or saved are in the list beside the constructs, by name, wherever the file lies.
+  // A document that lies in one of the folders of the field is one of its files already (the walk lists it): its entry is turned into the key of that file, so that it is ONE row, ranked by when it was opened.
+  const recent = useMemo(() => {
+    if (!recents.recent.some(isDocumentKey)) return recents.recent
+    const norm = (p: string): string => p.replace(/[\\]/g, '/').toLowerCase()
+    const prefixes = folders.map((f) => norm(folderKey(f)))
+    const byLower = new Map(files.map((f) => [`${f.folderIdx}\u0000${f.rel.toLowerCase()}`, f] as const))
+    return recents.recent.map((k) => {
+      const p = pathOfDocumentKey(k)
+      if (!p) return k
+      const np = norm(p)
+      for (let i = 0; i < prefixes.length; i++) {
+        if (!np.startsWith(`${prefixes[i]}/`)) continue
+        const f = byLower.get(`${i}\u0000${np.slice(prefixes[i].length + 1)}`)
+        if (f) return recentKey(folderKey(folders[i]), f.rel)
+      }
+      return k
+    })
+  }, [recents.recent, files, folders])
+  const documentPaths = useMemo(() => recent.flatMap((k) => { const p = pathOfDocumentKey(k); return p && documentKindLabel(p) ? [p] : [] }), [recent])
+  const documentRows = useMemo<QuickOpenFile[]>(() => documentPaths.map((p, n) => ({ folderIdx: -1 - n, folderName: '', rel: p.split(/[\\/]/).pop() ?? p })), [documentPaths])
+  const everything = useMemo(() => (documentRows.length ? [...files, ...documentRows] : files), [files, documentRows])
 
   // What the field asks on every render, answered once per (files, recently opened, folders, typed text): whole-app review 22.11.2026. Both
   // fields ranked the whole folder list on every render of the Workspace (a typed base, a window being resized), also with their list closed.
@@ -184,14 +203,15 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
   // folderKey, so "which folder is this" is decided in ONE place (a file's folderIdx shifts as soon
   // as a folder is removed and must never be stored).
   const keyOfFile = (f: QuickOpenFile): string => {
+    if (isDocumentRow(f)) return documentPaths[-1 - f.folderIdx] ? documentKey(documentPaths[-1 - f.folderIdx]) : ''
     const folder = folders[f.folderIdx]
     return folder ? recentKey(folderKey(folder), f.rel) : ''
   }
   const recentFiles = useMemo(
-    () => (ready ? recentItems(files, recents.recent, keyOfFile, START_SCREEN_RECENT) : NO_MATCHES),
-    // keyOfFile reads only `folders`
+    () => (ready ? recentItems(everything, recent, keyOfFile, RECENT_LIMIT) : NO_MATCHES),
+    // keyOfFile reads only `folders` and the paths of the documents
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ready, files, recents.recent, folders],
+    [ready, everything, recent, folders],
   )
 
   const api: QuickOpenApi = {
@@ -205,19 +225,18 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
     matchesFor: (query) => {
       if (!ready) return NO_MATCHES
       let held = ranked.current
-      if (!held || held.files !== files || held.recent !== recents.recent || held.folders !== folders) held = ranked.current = { files, recent: recents.recent, folders, byQuery: new Map() }
+      if (!held || held.files !== everything || held.recent !== recent || held.folders !== folders) held = ranked.current = { files: everything, recent, folders, byQuery: new Map() }
       let rows = held.byQuery.get(query)
       if (!rows) {
         if (held.byQuery.size >= 64) held.byQuery.clear() // every keystroke is a new text; the last ones are what is asked again
-        rows = matchFolderFiles(files, query, rowsToList(query, recentFiles.length), (f) => recentRank(recents.recent, keyOfFile(f)))
+        rows = matchFolderFiles(everything, query, rowsToList(query, recentFiles.length), (f) => recentRank(recent, keyOfFile(f)))
         held.byQuery.set(query, rows)
       }
       return rows
     },
     // Where the recently-opened run ends. They sort to the front, so this is a count, not a scan for
     // stragglers — and it is 0 both when nothing was opened yet and while a query is being typed.
-    recentShown: (matches, query) => (query.trim() === '' ? matches.filter((m) => recents.recent.includes(keyOfFile(m))).length : 0),
-    recentFiles,
+    recentShown: (matches, query) => (query.trim() === '' ? matches.filter((m) => recent.includes(keyOfFile(m))).length : 0),
     // Add a folder to the set (FB-25). The native/web picker navigates anywhere, so any folder
     // — the institute share, a personal DNA-maps folder, an arbitrary subfolder — can be added.
     // The picker guard, de-duplication, persistence and re-listing all live in useFolderSet.
@@ -245,6 +264,22 @@ export function QuickOpenProvider({ onOpen, children }: { onOpen: (file: File, o
       void relist()
     },
     openMatch: async (m) => {
+      if (isDocumentRow(m)) {
+        // a document: read by its own path (the folder of the file need not be one of the folders of the field), routed by the Workspace like a drop; one that is gone leaves the list
+        const path = documentPaths[-1 - m.folderIdx]
+        if (!path) return false
+        const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+        const dir = nativeFolderAt(path.slice(0, cut))
+        try {
+          if (!dir) throw new Error('Native backend unavailable')
+          onOpen(await readFolderFile(dir, path.slice(cut + 1)))
+          return true
+        } catch (err) {
+          recents.forget(documentKey(path))
+          window.toastr?.error(`${m.rel}: ${fileErrorText(err, 'read')} It was taken out of the list.`, 'Open failed')
+          return false
+        }
+      }
       const folder = folders[m.folderIdx]
       if (!folder) return false
       const open = async () => {
@@ -506,9 +541,8 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef, next
           />
         )}
       </div>
-      {/* UI prototype F3 (28.11.2026): the returning user's two answers WITHOUT a click into the field. Which folder is read and
-          which constructs were opened last appeared only in the open list (and the folder name only in a tooltip). The same
-          chips as in the list, and the recent constructs as buttons that open them; the open list still lays itself over this. */}
+      {/* UI prototype F3 (28.11.2026): the returning user's answer WITHOUT a click into the field: which folder is read (the same chips as in the list). The recently opened constructs are NOT shown here
+          (issue #249, 10.12.2026: "bloat", the field shows them when it is clicked); the open list lays itself over this. */}
       {hero && folders.length > 0 && (
         <div className="app-quickopen__rest">
           <div className="app-quickopen__recent">
@@ -521,22 +555,6 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef, next
             </FolderChips>
           </div>
           <ScanNotice scan={scan} />
-          {api.recentFiles.length > 0 && (
-            <div className="app-quickopen__recent" aria-label="Recently opened">
-              <span className="app-quickopen__recenthead">Recently opened</span>
-              {api.recentFiles.map((m) => (
-                <button
-                  key={idOfFile(m.folderIdx, m.rel)}
-                  type="button"
-                  className="bp3-button bp3-small bp3-icon-document"
-                  title={multi ? `${m.folderName}/${m.rel}` : m.rel}
-                  onClick={() => void openMatch(m)}
-                >
-                  {leaf(m.rel)}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       )}
       {/* Open whenever showList is set — NOT gated on folder count, so removing the last pill
@@ -587,11 +605,12 @@ export default function QuickOpen({ variant = 'bar', inputRef: externalRef, next
                 }}
                 // Show the filename; the full path (folder-qualified when >1 folder) is the tooltip
                 // so same-named constructs in different folders/sub-folders can be told apart.
-                title={multi ? `${m.folderName}/${m.rel}` : m.rel}
+                title={isDocumentRow(m) ? `${documentKindLabel(m.rel) ?? ''}: ${m.rel}` : multi ? `${m.folderName}/${m.rel}` : m.rel}
                 style={{ ...rowStyle, background: i === highlight ? 'rgba(74,144,217,0.35)' : 'transparent' }}
               >
                 {leaf(m.rel)}
-                {multi && <span style={folderTagStyle}>{m.folderName}</span>}
+                {multi && !isDocumentRow(m) && <span style={folderTagStyle}>{m.folderName}</span>}
+                {documentKindLabel(m.rel) && <span style={folderTagStyle}>{documentKindLabel(m.rel)}</span>}
               </div>
             </div>
           ))}
@@ -641,6 +660,7 @@ export function useQuickOpenState(): { supported: boolean; hasFolder: boolean; r
 
 const inputStyle: CSSProperties = { width: 250, fontSize: 13 }
 const restChipsStyle: CSSProperties = { padding: 0, borderBottom: 'none' }
+// The box keeps its size and SCROLLS (10.12.2026: the recent bucket got more items, 200, so that one scrolls further; a taller box made a short list look as if it could not scroll)
 const dropdownStyle: CSSProperties = { position: 'absolute', top: '100%', left: 0, marginTop: 2, minWidth: 220, maxHeight: 320, overflowY: 'auto', zIndex: 100000 }
 const heroDropdownStyle: CSSProperties = { ...dropdownStyle, right: 0, marginTop: 4, maxHeight: 380 }
 const rowStyle: CSSProperties = { padding: '4px 10px', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap', borderRadius: 3, display: 'flex', justifyContent: 'space-between', gap: 12 }

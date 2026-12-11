@@ -31,13 +31,27 @@ describe('one look for every button', () => {
   it('it has a hover, a pressed and a disabled state of its own (a look without them reads as a label)', () => {
     expect(ruleOf(`${SEL}:hover`)).toMatch(/--button-bg-hover/)
     expect(ruleOf(`${SEL}:active`)).toMatch(/--button-bg-active/)
-    expect(ruleOf(`${SEL}:disabled`)).toMatch(/background-color: rgba\(57, 75, 89, 0\.5\) !important/)
+    expect(ruleOf(`${SEL}:disabled`)).toMatch(/background-color: var\(--button-bg-off\) !important/)
+    expect(ruleOf(`${SEL}:disabled`)).toMatch(/outline: 1px dashed var\(--button-dash-off\) !important/)
   })
 
   it('the values are those of the ordinary dark button, named once', () => {
     expect(css).toMatch(/--button-bg: #394b59;/)
     expect(css).toMatch(/--button-bg-hover: #30404d;/)
     expect(css).toMatch(/--button-bg-active: #202b33;/)
+  })
+
+  it('pressable buttons have a subtle neutral dark-grey edge (never blue) and off-white text, disabled buttons are flat, dim and dashed, and Tools-menu pin toggles stay unoutlined', () => {
+    expect(css).toMatch(/--button-edge: inset 0 0 0 1px #636d78/)
+    expect(css).toMatch(/--button-text: #eef2f6;/)
+    const PLAIN = ".bp3-dark .bp3-button:not(.bp3-minimal):not([class*='bp3-intent-']):not(.app-data-link):not(.bp3-dialog-close-button):not(.app-bar-library__pin):not(:disabled):not(.bp3-disabled)"
+    expect(ruleOf(PLAIN)).toMatch(/box-shadow: var\(--button-edge\) !important/)
+    const OFF = ".bp3-dark .bp3-button:not(.bp3-minimal):not([class*='bp3-intent-']):not(.app-data-link):not(.bp3-dialog-close-button):disabled"
+    expect(ruleOf(OFF)).toMatch(/outline: 1px dashed var\(--button-dash-off\) !important/)
+    // a state is never told by colour alone: the greyed button is dashed
+    expect(ruleOf(OFF)).toMatch(/dashed/)
+    // Tools-menu pin buttons must NOT inherit the button edge box-shadow
+    expect(ruleOf('.bp3-dark .bp3-button.app-bar-library__pin.is-pinned')).toMatch(/box-shadow: none/)
   })
 
   it('a button with an intent keeps its own look (blue is the main action) and so does the close cross of a dialog', () => {

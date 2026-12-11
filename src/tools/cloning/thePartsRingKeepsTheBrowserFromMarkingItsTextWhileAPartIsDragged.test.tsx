@@ -29,9 +29,9 @@ const drawing = () =>
   )
 
 describe('the ring of the parts', () => {
-  it('draws the names of its parts, so the guard has text to protect', () => {
+  it('draws the labels of its parts, so the guard has text to protect', () => {
     const markup = drawing()
-    for (const part of parts) expect(markup).toContain(part.name)
+    parts.forEach((_, i) => expect(markup).toContain(`PCR ${i + 1}`))
   })
 
   it('takes no text selection, because a part is dragged along it', () => {

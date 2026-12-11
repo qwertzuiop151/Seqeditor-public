@@ -3,6 +3,7 @@
 import { segmentButtonClass } from '../../ui/segmentButton'
 import { CHROME_MUTED } from '../../ui/chromeColors'
 import type { Junction } from './cloningTypes'
+import { overlapRefusalText, overlapWeakSideText } from './overlapRefusalText'
 
 const CHOSEN = '#e4a15c'
 const iconButton = 'bp3-button bp3-minimal bp3-small'
@@ -15,7 +16,7 @@ export default function OverlapSideSwitch({
   onChoose,
 }: {
   /** What the plan made at this junction (`overlapOn`, `canBeOn`), or only the side that was chosen where the plan failed. */
-  junction: Pick<Junction, 'overlapOn' | 'canBeOn'>
+  junction: Pick<Junction, 'overlapOn' | 'canBeOn' | 'cannotBeOn' | 'weakOn'>
   leftLabel: string
   rightLabel: string
   /** The side the user fixed (undefined: the plan chose it). */
@@ -30,7 +31,8 @@ export default function OverlapSideSwitch({
       <span className="bp3-button-group bp3-small">
         {(['left', 'right'] as const).map((side) => {
           const on = junction.overlapOn === side
-          const open = !junction.canBeOn || junction.canBeOn.includes(side)
+          const weak = junction.weakOn?.[side]
+          const open = !junction.canBeOn || junction.canBeOn.includes(side) || !!weak
           return (
             <button
               key={side}
@@ -40,7 +42,7 @@ export default function OverlapSideSwitch({
               disabled={!on && !open}
               className={segmentButtonClass(on)}
               style={{ borderColor: on && chosen ? CHOSEN : undefined }}
-              title={on ? `The overlap is on the primer of ${labels[side]}` : open ? `Put the overlap on the primer of ${labels[side]}` : `The overlap cannot be on the primer of ${labels[side]} here`}
+              title={on ? `The overlap is on the primer of ${labels[side]}` : weak ? overlapWeakSideText(side, labels, weak) : open ? `Put the overlap on the primer of ${labels[side]}` : overlapRefusalText(side, labels, junction.cannotBeOn?.[side])}
               onClick={() => {
                 if (!on) onChoose(side)
               }}

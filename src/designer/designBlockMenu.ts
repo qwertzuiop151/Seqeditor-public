@@ -2,6 +2,7 @@
 // Built at the moment the menu opens, from the designs that are open then, so a menu never offers a block that is gone. Pure apart from the registry it reads
 // (designBlockTargets).
 import { openDesigns, waitingBlockNames } from './designBlockTargets'
+import { familyTargetOf, openTargetAssemblyList } from '../tools/cloning/assemblyParts'
 
 /** The entry that takes a range to Custom cloning: outside the window the entry names it (a reader cannot know that "assembly" is that window). */
 export const ADD_TO_CUSTOM_CLONING_LABEL = 'Add to Custom cloning'
@@ -39,7 +40,18 @@ export function designBlockMenuItems(pick: (designKey: string, blockId: string) 
   return [{ text: ADD_TO_BLOCK_LABEL, submenu }]
 }
 
-/** Both entries of a range, in the order they stand in the menu: the list (or the waiting block) first, then the blocks. */
-export function addToMenuItems(addToCustomCloning: () => void, pick: (designKey: string, blockId: string) => void): BlockMenuItem[] {
-  return [{ text: addToCustomCloningLabel(), onClick: addToCustomCloning }, ...designBlockMenuItems(pick)]
+/** Both entries of a range, in the order they stand in the menu: the list (or the waiting block, or each member of an open Custom cloning family) first, then the Designer blocks. */
+export function addToMenuItems(addToCustomCloning: (memberId?: string) => void, pick: (designKey: string, blockId: string) => void): BlockMenuItem[] {
+  const waiting = waitingBlockNames()
+  const open = !waiting ? openTargetAssemblyList() : null
+  const fam = open ? familyTargetOf(open) : null
+  const members = fam ? fam.getMembers() : []
+  const cloningEntry: BlockMenuItem =
+    members.length > 0
+      ? {
+          text: ADD_TO_CUSTOM_CLONING_LABEL,
+          submenu: members.map((m) => ({ text: m.name, onClick: () => addToCustomCloning(m.id) })),
+        }
+      : { text: addToCustomCloningLabel(), onClick: () => addToCustomCloning() }
+  return [cloningEntry, ...designBlockMenuItems(pick)]
 }

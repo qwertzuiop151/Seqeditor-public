@@ -10,6 +10,7 @@
 //
 // SAVE-04 still holds here: a write only ever touches a location the USER picked in a dialog.
 import { downloadText } from './download'
+import { noteDocumentFile } from './recentConstructs'
 import { isDialogOnItsWay, watchDialog } from './dialogWatch'
 import { fileErrorText } from './fileErrorText'
 
@@ -68,7 +69,15 @@ export async function saveBytesNative(
 export function nativeSave(): NativeSaveBridge | undefined {
   if (typeof window === 'undefined') return undefined
   const nb = (window as unknown as { seqEditorNative?: Partial<NativeSaveBridge> }).seqEditorNative
-  return nb && typeof nb.saveDialog === 'function' && typeof nb.writeFile === 'function' ? (nb as NativeSaveBridge) : undefined
+  if (!(nb && typeof nb.saveDialog === 'function' && typeof nb.writeFile === 'function')) return undefined
+  const bridge = nb as NativeSaveBridge
+  // Every text a window writes goes through here: a document that was written (an assembly, a Modular cloning window, an alignment, a design) is one that was worked on, and goes to the top of the list of Quick-open
+  // (issue #248); a file of any other kind is not noted (`noteDocumentFile`).
+  return { ...bridge, writeFile: async (filePath, text) => {
+    const written = await bridge.writeFile(filePath, text)
+    if (written) noteDocumentFile(filePath)
+    return written
+  } }
 }
 
 /** A native absolute path (Electron) we can silently rewrite to. */

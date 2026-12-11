@@ -1,6 +1,6 @@
 // Issue #95 — with nothing typed, Quick-open leads with the constructs opened last.
 import { describe, it, expect } from 'vitest'
-import { withRecent, recentRank, recentKey, RECENT_LIMIT, recentItems, rowsToList, TYPED_ROWS } from './recentConstructs'
+import { withRecent, recentRank, recentKey, RECENT_LIMIT, recentItems, rowsToList, TYPED_ROWS, documentKey, documentKindLabel, isDocumentKey, pathOfDocumentKey, noteDocumentFile, recordRecentKey, forgetRecentKey, resetRecentStoreForTests } from './recentConstructs'
 import { matchFolderFiles, type QuickOpenFile } from './quickOpen'
 
 describe('recent list', () => {
@@ -81,15 +81,15 @@ describe('recentItems', () => {
   })
 })
 
-// Issue #224 (03.12.2026): the list of recently opened constructs holds 50 (was 20), the start screen lists all of them (was 8), and the field with nothing typed lists all of them (was 12 rows).
+// Issue #224 (03.12.2026): 50 (was 20), the field with nothing typed lists all of them (was 12 rows); 10.12.2026: 200, constructs and documents together, and the start screen lists none of them (issue #249: "bloat", the field shows them).
 describe('the length of the list of recently opened constructs', () => {
-  it('remembers the last 50 opens', () => {
-    expect(RECENT_LIMIT).toBe(50)
+  it('remembers the last 200 opens', () => {
+    expect(RECENT_LIMIT).toBe(200)
     let r: string[] = []
-    for (let i = 0; i < 60; i++) r = withRecent(r, `k${i}`)
-    expect(r).toHaveLength(50)
-    expect(r[0]).toBe('k59')
-    expect(r[49]).toBe('k10')
+    for (let i = 0; i < 230; i++) r = withRecent(r, `k${i}`)
+    expect(r).toHaveLength(200)
+    expect(r[0]).toBe('k229')
+    expect(r[199]).toBe('k30')
   })
 
   it('lists as many rows as there are recent constructs when nothing is typed, and never fewer than the rows of a typed text', () => {
@@ -112,5 +112,49 @@ describe('the length of the list of recently opened constructs', () => {
     expect(rows.map((f) => f.rel)).toEqual(opened)
     // control: with the old fixed 12 the same field shows 12
     expect(matchFolderFiles(many, '', TYPED_ROWS, (f) => recentRank(opened, f.rel))).toHaveLength(12)
+  })
+})
+
+// Issues #248 and #249 (10.12.2026): an assembly, a Modular cloning window, an alignment and a design that was opened or saved is in the list beside the constructs.
+describe('documents in the list of recently opened', () => {
+  const store = (): string[] => JSON.parse(localStorage.getItem('seqeditor.quickopen.recent.v1') ?? '[]')
+  const memory = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v), removeItem: (k: string) => void memory.delete(k) } })
+
+  it('tells a document by the extension of its file, and says what the row calls it', () => {
+    expect(documentKindLabel('C:\\plans\\OS.seqcloning')).toBe('Assembly')
+    expect(documentKindLabel('/home/a/gg.seqgoldengate')).toBe('Modular cloning')
+    expect(documentKindLabel('reads.SEQALN')).toBe('Alignment')
+    expect(documentKindLabel('D:/x/PlanB.seqdesign')).toBe('Design')
+    expect(documentKindLabel('pDC128.gb')).toBeNull()
+    expect(documentKindLabel('notes.txt')).toBeNull()
+  })
+
+  it('has a key that is its path and can never be the key of a construct (a folder key plus a path)', () => {
+    const k = documentKey('C:/plans/OS.seqcloning')
+    expect(isDocumentKey(k)).toBe(true)
+    expect(pathOfDocumentKey(k)).toBe('C:/plans/OS.seqcloning')
+    expect(isDocumentKey(recentKey('C:/plasmids', 'pDC128.gb'))).toBe(false)
+    expect(pathOfDocumentKey(recentKey('C:/plasmids', 'pDC128.gb'))).toBeNull()
+  })
+
+  it('is noted when a file of one of the four kinds is opened or saved, and not for anything else; the newest is first, a second open moves it up', () => {
+    memory.clear()
+    resetRecentStoreForTests()
+    noteDocumentFile('C:/plans/A.seqcloning')
+    noteDocumentFile('C:/plans/B.seqaln')
+    noteDocumentFile('C:/plasmids/pDC128.gb') // a construct: the field that opened it remembers it by its folder
+    noteDocumentFile(undefined)
+    noteDocumentFile('C:/plans/A.seqcloning')
+    expect(store()).toEqual([documentKey('C:/plans/A.seqcloning'), documentKey('C:/plans/B.seqaln')])
+  })
+
+  it('leaves the list when its file is gone, and a construct next to it stays', () => {
+    memory.clear()
+    resetRecentStoreForTests()
+    recordRecentKey(recentKey('C:/plasmids', 'pDC128.gb'))
+    noteDocumentFile('C:/plans/Gone.seqdesign')
+    forgetRecentKey(documentKey('C:/plans/Gone.seqdesign'))
+    expect(store()).toEqual([recentKey('C:/plasmids', 'pDC128.gb')])
   })
 })

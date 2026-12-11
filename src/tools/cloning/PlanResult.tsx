@@ -6,8 +6,6 @@ import { genbankTextOfRebuilt } from '../../io/exportSequence'
 import type { useOligoTables } from '../../io/useOligoTables'
 import { formatNumber } from '../../util/formatNumber'
 import { storedKey } from '../../util/storedKey'
-import { CHROME_MUTED } from '../../ui/chromeColors'
-import VirtualGel from '../digest/VirtualGel'
 import type { PcrPayload } from '../pcr/PcrWorkbenchView'
 import type { ToolResultApi } from '../toolTypes'
 import { toolMuted, toolNote, toolStickyBar, toolTable, toolTd, toolTh } from '../toolWindowStyles'
@@ -22,15 +20,17 @@ import { primersOfAmplicon } from './ampliconPrimers'
 import JunctionLines from './JunctionLines'
 import PlanSteps from './PlanSteps'
 import PcrCheckSection from './PcrCheckSection'
+import PcrSection from './PcrSection'
+import { pcrCopyText, pcrRowsOfPlan } from './pcrTable'
 import { addNewOligosToList, numberNewOligos, oligosOfPlan } from './oligoListActions'
 import OligoListChooser, { useOwnOligoList } from './OligoListChooser'
 import { OligoListsNotice } from '../../workspace/OligoListsStart'
-import { oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from './oligoStep'
+import { oligoAddBlockedLine, oligoAddButtonCanAct, oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from './oligoStep'
 import { stepButton } from '../../ui/nextStep'
 import PrimerNameField from './PrimerNameField'
 import OligoNameFromList from './OligoNameFromList'
-import { isNamedByList, nameConflicts, oligosMissingFromList } from './primerNames'
-import { productNameOf, bindingLengths, lowerTmOligos, oligoKey, pairedBases, templateLabel, tmGaps } from './cloningViewModel'
+import { existingOligoPurpose, findExistingOligoSource, isNamedByList, nameConflicts, oligosMissingFromList } from './primerNames'
+import { productNameOf, bindingLengths, lowerTmOligos, oligoKey, pairedBases, tmGaps } from './cloningViewModel'
 import { planTemplates } from './planTemplates'
 import { enzymesOfPlan } from './planEnzymes'
 import SaveWindowButton from '../../ui/SaveWindowButton'
@@ -112,21 +112,51 @@ export default function PlanResult({
   const gaps = useMemo(() => tmGaps(plan), [plan])
   const binding = useMemo(() => bindingLengths(plan, templates), [plan, templates])
   const lowerTm = useMemo(() => lowerTmOligos(plan), [plan])
+  const existingSources = useMemo(
+    () => plan.primers.map((p) => (p.existing ? findExistingOligoSource(tables.merged.oligos, p.sequence, p.name) : undefined)),
+    [plan.primers, tables.merged.oligos],
+  )
+  const renamedMissing = (i: number) =>
+    !!plan.primers[i]?.existing && !tables.reading && existingSources[i] === undefined && plan.primers[i].name !== (defaultNames.get(plan.primers[i].sequence.toUpperCase()) ?? plan.primers[i].name)
   const newOligos = named.filter((o) => !o.existing)
+  // Saved-file `existing` oligos not in any local table keep their name until edited; once renamed by the user they can be copied and added to the chosen table too (issue #239).
+  const copyOrAddOligos = named.filter((o, i) => !o.existing || renamedMissing(i))
   // Where the window stands on the way Number oligos -> Add to oligo tables (oligoStep.ts): what blocks the two buttons is said beside the list tiles, not only after a click
   const unnamed = plan.primers.filter((p) => !p.existing && p.name === (defaultNames.get(p.sequence.toUpperCase()) ?? p.name)).length
   // the oligos written into the chosen list earlier (or by the last press of Add to oligo tables) are in it, although the plan still counts them as new: the list is asked by the bases
-  const unwritten = oligosMissingFromList(newOligos, chosen?.parse.oligos).length
-  const step = oligoStepOf({ fileLists: fileLists.length, chosen: !!chosen, newOligos: newOligos.length, unnamed, unwritten })
+  const unwritten = oligosMissingFromList(copyOrAddOligos, chosen?.parse.oligos).length
+  const step = oligoStepOf({ fileLists: fileLists.length, chosen: !!chosen, newOligos: copyOrAddOligos.length, unnamed, unwritten })
   const listButtonsAct = oligoListButtonsCanAct(step)
+  const canAdd = oligoAddButtonCanAct(step)
   const blue = oligoStepBlue(step)
   // why the two buttons are blocked, or why there is nothing left for them: beside the list tiles and as the tooltip of both buttons
   const stepLine = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'plan' })
+  const addLine = oligoAddBlockedLine(step, { newOligos: copyOrAddOligos.length, listName: chosen?.name, subject: 'plan' })
 
   const copyOligos = async () => {
     try {
-      await navigator.clipboard.writeText(newOligos.map((x) => `${x.name}\t${x.sequence}`).join('\n'))
-      window.toastr?.success(`${newOligos.length} oligos copied.`, 'Custom cloning')
+      await navigator.clipboard.writeText(copyOrAddOligos.map((x) => `${x.name}\t${x.sequence}`).join('\n'))
+      window.toastr?.success(`${copyOrAddOligos.length} ${copyOrAddOligos.length === 1 ? 'oligo' : 'oligos'} copied.`, 'Custom cloning')
+    } catch {
+      window.toastr?.warning('The clipboard is not available.', 'Custom cloning')
+    }
+  }
+  // issue #251: copy EVERY oligo needed for the assembly (existing + new) when the plan mixes both or uses only existing oligos
+  const copyAllOligos = async () => {
+    try {
+      await navigator.clipboard.writeText(named.map((x) => `${x.name}\t${x.sequence}`).join('\n'))
+      window.toastr?.success(`${named.length} ${named.length === 1 ? 'oligo' : 'oligos'} copied.`, 'Custom cloning')
+    } catch {
+      window.toastr?.warning('The clipboard is not available.', 'Custom cloning')
+    }
+  }
+  const hasExistingOligos = named.length > copyOrAddOligos.length
+  // the PCRs as one table (pcrTable.ts), and the same rows as text for a spreadsheet: one line per PCR, the oligos under the names they get in the oligo tables
+  const pcrRows = useMemo(() => pcrRowsOfPlan(plan, parts), [plan, parts])
+  const copyPcrTable = async () => {
+    try {
+      await navigator.clipboard.writeText(pcrCopyText(plan, pcrRows, named))
+      window.toastr?.success(`${pcrRows.length} ${pcrRows.length === 1 ? 'PCR' : 'PCRs'} copied.`, 'Custom cloning')
     } catch {
       window.toastr?.warning('The clipboard is not available.', 'Custom cloning')
     }
@@ -134,7 +164,7 @@ export default function PlanResult({
   // What the two buttons do is in oligoListActions.ts (it runs without this view, so it is tested end to end); here they are only pressed and their sentence is shown.
   // THE FILE IS THE TRUTH: both read the chosen list's file again before they decide anything from it.
   const numberOligos = () => run(() => numberNewOligos({ chosen: chosen!, refreshFiles: tables.refreshFiles, newOligos, rename: onRenamePrimer }))
-  const addToTables = () => run(() => addNewOligosToList({ chosen: chosen!, refreshFiles: tables.refreshFiles, newOligos }))
+  const addToTables = () => run(() => addNewOligosToList({ chosen: chosen!, refreshFiles: tables.refreshFiles, newOligos: copyOrAddOligos }))
   const openProduct = () => {
     // both maps open with the enzymes of the plan ticked: their cut sites are shown at once (30.11.2026)
     api.openFile(`${name}.gb`, genbankTextOfRebuilt({ ...productOfPlan(plan, name, named, parts) }), { enzymes: enzymesOfPlan(plan) })
@@ -225,10 +255,17 @@ export default function PlanResult({
               <button type="button" className={stepButton(blue.number)} onClick={numberOligos} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
                 Number oligos
               </button>
-              <button type="button" className={stepButton(false)} onClick={() => void copyOligos()} disabled={!newOligos.length}>
-                Copy
-              </button>
-              <button type="button" className={stepButton(blue.add)} onClick={addToTables} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
+              {copyOrAddOligos.length > 0 && (
+                <button type="button" className={stepButton(false)} onClick={() => void copyOligos()} title="Copy new oligos (name and sequence)">
+                  {hasExistingOligos ? 'Copy new' : 'Copy'}
+                </button>
+              )}
+              {hasExistingOligos && (
+                <button type="button" className={stepButton(false)} onClick={() => void copyAllOligos()} title="Copy all oligos needed for this assembly, including existing ones (name and sequence)">
+                  Copy all
+                </button>
+              )}
+              <button type="button" className={stepButton(blue.add)} onClick={addToTables} disabled={!canAdd || working} title={addLine ?? undefined}>
                 Add to oligo tables
               </button>
             </>
@@ -257,17 +294,20 @@ export default function PlanResult({
             </tr>
           </thead>
           <tbody>
-            {plan.primers.map((p, at) => (
+            {plan.primers.map((p, at) => {
+              const source = existingSources[at]
+              const existingLocal = p.existing && (tables.reading || source !== undefined)
+              return (
               <tr key={p.sequence}>
                 <td style={{ ...toolTd, whiteSpace: 'nowrap', verticalAlign: 'top' }}>
-                  {p.existing ? (
+                  {existingLocal ? (
                     <div style={{ fontWeight: 600 }}>{p.name}</div>
                   ) : isNamedByList(p.sequence, listNames) ? (
                     <OligoNameFromList name={p.name} listName={chosen?.name} />
                   ) : (
                     <PrimerNameField value={p.name} placeholder={defaultNames.get(p.sequence.toUpperCase()) ?? p.name} conflict={conflicts.get(named[at].name)} onCommit={(n) => onRenamePrimer(p.sequence, n)} />
                   )}
-                  <div style={{ ...toolMuted, fontSize: 11 }}>{p.purpose}</div>
+                  <div style={{ ...toolMuted, fontSize: 11 }}>{p.existing ? existingOligoPurpose(p.purpose, source, tables.reading) : p.purpose}</div>
                 </td>
                 <td style={{ ...toolTd, ...mono, overflowWrap: 'anywhere', verticalAlign: 'top' }}>
                   {p.sequence.slice(0, p.sequence.length - pairedBases(binding, p))}
@@ -286,7 +326,8 @@ export default function PlanResult({
                   {p.annealingGc} ({p.clampGc})
                 </td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
         )}
@@ -297,45 +338,13 @@ export default function PlanResult({
         ))}
       </section>
 
-      <section>
-        <div style={{ ...sectionTitle, marginBottom: 4 }}>PCRs</div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <table style={toolTable}>
-            <thead>
-              <tr>
-                <th style={toolTh}>Product</th>
-                <th style={toolTh}>Template</th>
-                <th style={toolTh}>Primers</th>
-                <th style={{ ...toolTh, textAlign: 'right' }}>bp</th>
-                <th style={toolTh} />
-              </tr>
-            </thead>
-            <tbody>
-              {plan.amplicons.map((a, i) => (
-                <tr key={i}>
-                  <td style={toolTd}>{a.name}</td>
-                  <td style={{ ...toolTd, color: CHROME_MUTED }}>{templateLabel(plan, parts, a)}</td>
-                  <td style={{ ...toolTd, whiteSpace: 'nowrap' }}>{a.primers.join(' + ')}</td>
-                  <td style={{ ...toolTd, textAlign: 'right' }}>{formatNumber(a.length)}</td>
-                  <td style={{ ...toolTd, whiteSpace: 'nowrap' }}>
-                    {/* the duplex of annealed oligos is no PCR: there is nothing to check in the PCR window */}
-                    {!a.made && (
-                      <button type="button" className={iconButton} onClick={() => setChecks((c) => (c.includes(i) ? c : [...c, i]))}>
-                        PCR check
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {lanes.length > 0 && (
-            <div>
-              <VirtualGel lanes={lanes} seqLen={gelLen} />
-            </div>
-          )}
-        </div>
-      </section>
+      <PcrSection
+        rows={pcrRows}
+        lanes={lanes}
+        gelLength={gelLen}
+        onCheck={(i) => setChecks((c) => (c.includes(i) ? c : [...c, i]))}
+        onCopy={() => void copyPcrTable()}
+      />
 
       {openChecks.map(({ index, a, pcr }) => (
         <PcrCheckSection

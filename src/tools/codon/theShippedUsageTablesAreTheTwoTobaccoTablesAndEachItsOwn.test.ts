@@ -9,6 +9,7 @@ import { weights } from './usageTable'
 
 interface Expected {
   tableId: number
+  species: string
   compartment: string
   accession: string
   genes: number
@@ -24,6 +25,7 @@ interface Expected {
 const EXPECTED: Record<CodonContext, Expected> = {
   chloroplast: {
     tableId: 11,
+    species: 'Nicotiana tabacum',
     compartment: 'chloroplast',
     accession: 'NC_001879.2 (plastome)',
     genes: 57,
@@ -34,6 +36,7 @@ const EXPECTED: Record<CodonContext, Expected> = {
   },
   plant_mitochondrion: {
     tableId: 1,
+    species: 'Nicotiana tabacum',
     compartment: 'plant_mitochondrion',
     accession: 'NC_006581 (curated modern annotation)',
     genes: 42,
@@ -41,6 +44,17 @@ const EXPECTED: Record<CodonContext, Expected> = {
     thirdPositionGc: 4243,
     counts: { TTA: 288, GGT: 255, GGA: 295, ATG: 296, TAA: 20 },
     best: { L: 'TTA', G: 'GGA', V: 'GTT', R: 'AGA' },
+  },
+  porphyridium_nuclear: {
+    tableId: 1,
+    species: 'Porphyridium purpureum',
+    compartment: 'nuclear',
+    accession: 'GCA_008690995.1',
+    genes: 9898,
+    total: 5119555,
+    thirdPositionGc: 3243317,
+    counts: { CTG: 152461, GGC: 142664, GTG: 175961, CGC: 133965, ATG: 128734, TAA: 2929, TGA: 4241 },
+    best: { L: 'CTG', G: 'GGC', V: 'GTG', R: 'CGC' },
   },
 }
 const HOSTS = Object.keys(EXPECTED) as CodonContext[]
@@ -55,7 +69,7 @@ describe('each shipped usage table is the table of its own organelle', () => {
       expect(t.provenance.compartment).toBe(want.compartment)
       expect(t.provenance.accession).toBe(want.accession)
       expect(t.provenance.nGenes).toBe(want.genes)
-      expect(t.provenance.species).toBe('Nicotiana tabacum')
+      expect(t.provenance.species).toBe(want.species)
     })
 
     it(`${host}: the sum of the counts, those of codons ending in G or C, and single counts`, () => {

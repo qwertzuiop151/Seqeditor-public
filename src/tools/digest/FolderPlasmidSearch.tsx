@@ -9,6 +9,7 @@ import { useOutsideClose } from '../../workspace/useOutsideClose'
 import { FolderScanStatus, ScanNotice } from '../../workspace/FolderBar'
 import { useQuickOpenApi } from '../../workspace/QuickOpen'
 import { parseSequenceFile } from '../../io/openFile'
+import { applyAppearanceScheme } from '../../editor/appearance'
 import type { PlasmidInput } from './comparator'
 import { fileErrorText } from '../../io/fileErrorText'
 import { idOfFile } from '../../search/librarySearch'
@@ -61,10 +62,11 @@ export default function FolderPlasmidSearch({ onAdd }: { onAdd: (p: PlasmidInput
       const file = await readFolderFile(h, m.rel)
       const seq = await parseSequenceFile(file)
       if (!seq.sequence) throw new Error('The file contains no sequence.')
+      applyAppearanceScheme(seq as { features?: unknown; primers?: unknown })
       // #74: always assume circular (plasmids) — linear is never the silent default.
       // which file this is, and the name that tells it from another file called the same (the tooltip of its row, below)
       const folderFile = { id: `${folderKey(h)}:${m.rel}`, pathTitle: multi ? `${m.folderName}/${m.rel}` : m.rel }
-      onAdd({ title: leaf(m.rel), sequence: seq.sequence, circular: true, folderFile })
+      onAdd({ title: leaf(m.rel), sequence: seq.sequence, circular: true, folderFile, sequenceData: seq })
       setQuery('')
       setShowList(false)
     } catch (err) {

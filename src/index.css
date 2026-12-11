@@ -26,9 +26,16 @@
   --button-bg-hover: #30404d;
   --button-bg-active: #202b33;
   --button-sheen: linear-gradient(to bottom, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0));
-  --button-edge: 0 0 0 1px rgba(16, 22, 26, 0.4);
-  --button-edge-active: 0 0 0 1px rgba(16, 22, 26, 0.6), inset 0 1px 2px rgba(16, 22, 26, 0.2);
-  --button-text: #f5f8fa;
+  /* NEUTRAL GREY BUTTON EDGE (10.12.2026, revised after live review): pressable buttons carry a subtle neutral
+     dark-grey edge and crisp off-white text so they stand out cleanly against dark panels without using blue
+     (blue stays reserved for the one primary/next-step action, a project rule). Disabled buttons stay flat, dim
+     and DASHED (never colour alone). */
+  --button-edge: inset 0 0 0 1px #636d78, 0 0 0 1px rgba(16, 22, 26, 0.5);
+  --button-edge-active: inset 0 0 0 1px #525b65, 0 0 0 1px rgba(16, 22, 26, 0.65), inset 0 1px 2px rgba(16, 22, 26, 0.35);
+  --button-text: #eef2f6;
+  --button-bg-off: #1d2128;
+  --button-text-off: #67707c;
+  --button-dash-off: #4a5563;
 
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
@@ -378,8 +385,21 @@ body {
   margin: 0;
   font-size: 16px;
 }
+.bp3-dark .bp3-button.app-bar-library__pin.is-pinned {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  color: var(--app-text);
+}
+.bp3-dark .bp3-button.app-bar-library__pin.is-pinned:hover {
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: none;
+}
 .bp3-dark .bp3-button.app-bar-library__pin:not(.is-pinned):not(:hover) {
   background: none;
+  box-shadow: none;
+}
+.bp3-dark .bp3-button.app-bar-library__pin:not(.is-pinned):hover {
+  background: rgba(255, 255, 255, 0.08);
   box-shadow: none;
 }
 .bp3-dark .bp3-button.app-bar-library__pin:not(.is-pinned)::before {
@@ -1798,10 +1818,33 @@ body {
 }
 .bp3-dark .bp3-button.bp3-minimal:not([class*='bp3-intent-']):not(.bp3-dialog-close-button):disabled,
 .bp3-dark .bp3-button.bp3-minimal.bp3-disabled:not([class*='bp3-intent-']):not(.bp3-dialog-close-button) {
-  background-color: rgba(57, 75, 89, 0.5) !important;
+  background-color: var(--button-bg-off) !important;
   background-image: none !important;
   box-shadow: none !important;
-  color: rgba(167, 182, 194, 0.6) !important;
+  outline: 1px dashed var(--button-dash-off) !important;
+  outline-offset: -1px !important;
+  color: var(--button-text-off) !important;
+}
+
+/* Neutral dark-grey edge for buttons that are NOT `bp3-minimal` (ordinary Blueprint buttons, segmented controls,
+   dialog buttons): the same crisp grey edge and off-white text at rest, and the same flat dashed look when disabled.
+   Buttons with an intent (blue primary/next step), gold data-link buttons, dialog close crosses and Tools-menu pin
+   toggles keep their own look without the button outline. */
+.bp3-dark .bp3-button:not(.bp3-minimal):not([class*='bp3-intent-']):not(.app-data-link):not(.bp3-dialog-close-button):not(.app-bar-library__pin):not(:disabled):not(.bp3-disabled) {
+  box-shadow: var(--button-edge) !important;
+  color: var(--button-text) !important;
+}
+.bp3-dark .bp3-button:not(.bp3-minimal):not([class*='bp3-intent-']):not(.app-data-link):not(.bp3-dialog-close-button):not(.app-bar-library__pin):not(:disabled):not(.bp3-disabled):active {
+  box-shadow: var(--button-edge-active) !important;
+}
+.bp3-dark .bp3-button:not(.bp3-minimal):not([class*='bp3-intent-']):not(.app-data-link):not(.bp3-dialog-close-button):disabled,
+.bp3-dark .bp3-button:not(.bp3-minimal):not([class*='bp3-intent-']):not(.app-data-link):not(.bp3-dialog-close-button).bp3-disabled {
+  background-color: var(--button-bg-off) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  outline: 1px dashed var(--button-dash-off) !important;
+  outline-offset: -1px !important;
+  color: var(--button-text-off) !important;
 }
 
 /* UI prototype R61 (28.11.2026): the chosen option of a segmented row (src/ui/segmentButton.ts) is the PRESSED button with a heavier
@@ -1821,7 +1864,7 @@ body {
 .bp3-dark .bp3-button.app-data-link:not([class*='bp3-intent-']) {
   background-color: #c9952c !important;
   background-image: var(--button-sheen) !important;
-  box-shadow: var(--button-edge) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 0 0 1px rgba(16, 22, 26, 0.45) !important;
   color: #1f1606 !important;
 }
 .bp3-dark .bp3-button.app-data-link:not([class*='bp3-intent-'])::before {

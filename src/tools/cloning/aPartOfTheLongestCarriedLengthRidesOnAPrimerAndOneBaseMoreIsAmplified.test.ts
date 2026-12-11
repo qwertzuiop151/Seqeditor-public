@@ -11,7 +11,9 @@ import { DEFAULT_RULES, isFailure, type CloningPart } from './cloningTypes'
 describe('a part of the longest carried length', () => {
   const where = { 'in the middle': (x: CloningPart) => [part('A', 600, 1), x, part('B', 600, 3), part('C', 600, 4)], 'first in the list': (x: CloningPart) => [x, part('A', 600, 1), part('B', 600, 3), part('C', 600, 4)], 'last in the list': (x: CloningPart) => [part('A', 600, 1), part('B', 600, 3), part('C', 600, 4), x] }
   const carriedOf = (place: keyof typeof where, len: number, chemistry: 'typeIIS' | 'gibson') => {
-    const plan = planCloning(where[place](part('X', len, 2)), { chemistry, typeIIS: { stages: 'single' }, gibson: { stages: 'single' } })
+    // the part is A/T only: its ends take no primer (no length has the G/C and none reaches the melting temperature of the standard annealing part, a project rule), so that it is carried whenever it can be; a part with
+    // ends a primer can anneal to is amplified, as every part is, and says nothing about the length that may ride on a primer
+    const plan = planCloning(where[place](part('X', len, 2, 0)), { chemistry, typeIIS: { stages: 'single' }, gibson: { stages: 'single' } })
     if (isFailure(plan)) throw new Error(`no plan: ${plan.reason} | ${plan.details.join(' | ')}`)
     const x = plan.parts.flatMap((p) => p.members ?? []).find((m) => m.id === 'X')
     return { carried: x?.carried, amplicons: plan.amplicons.length }

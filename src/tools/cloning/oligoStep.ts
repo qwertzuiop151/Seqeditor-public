@@ -64,5 +64,17 @@ export function oligoStepLine(step: OligoStep, ctx: OligoStepContext): string | 
  */
 export const oligoStepBlue = (step: OligoStep): { number: boolean; add: boolean; done: boolean } => ({ number: step === 'number', add: step === 'add', done: step === 'done' })
 
-/** Whether the two buttons that write into a list can act: a list is chosen and there is something to write. */
+/** Whether "Number oligos" can act: a list is chosen and there is something to number or write. */
 export const oligoListButtonsCanAct = (step: OligoStep): boolean => step === 'number' || step === 'add'
+
+/**
+ * Whether "Add to oligo tables" can act: only once every new oligo has been numbered or named (issue #239: allowing Add during step 'number' wrote unnumbered "<product> Primer N" rows into
+ * the lab's Excel list, which then showed up as "(existing oligo)" in later assemblies).
+ */
+export const oligoAddButtonCanAct = (step: OligoStep): boolean => step === 'add'
+
+/** Tooltip for "Add to oligo tables" when blocked, or null while it can act. */
+export function oligoAddBlockedLine(step: OligoStep, ctx: OligoStepContext): string | null {
+  if (step === 'number') return 'Number or name the new oligos before adding them to a table.'
+  return oligoStepLine(step, ctx)
+}

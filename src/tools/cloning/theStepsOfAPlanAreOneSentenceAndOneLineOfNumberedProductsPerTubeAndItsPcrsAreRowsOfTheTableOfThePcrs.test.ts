@@ -1,4 +1,5 @@
-// The section "Steps" as one sentence per tube, the products that go into it as numbered chips, and the PCRs behind a button (issue #244, variant C of four drawn variants, 08.12.2026).
+// The section "Steps" as one sentence per tube and the products that go into it as numbered chips (issue #244, variant C of four drawn variants, 08.12.2026). The PCRs of a tube were behind a button of the section until 10.12.2026; they are the rows
+// of the table of the PCRs now (pcrTable.ts, his idea of that day), and the model keeps their rows: the table reads its labels and its click from them.
 //
 // The model (planTubeSteps.ts) reads the STRUCTURE of the plan: the products of the reactions, the amplicons and the parts. What it says is checked here against the OTHER description of the same plan that the planners
 // write, the lines of the steps as text (`plan.stages[].reactions[]`), read by plain string splitting: how many PCRs a tube has, which part each PCR is of, which two oligos it takes, and which molecules the reaction
@@ -8,7 +9,7 @@ import { planCloning } from './planCloning'
 import { planHybrid } from './hybridPlan'
 import { part, partsOfLength } from './cloningTestSequences'
 import { isFailure, type CloningPart, type CloningPlan } from './cloningTypes'
-import { productLabelOfTube, rowsLabelOfTube, sentenceOfTube, tubeStepsOfPlan } from './planTubeSteps'
+import { productLabelOfTube, sentenceOfTube, tubeStepsOfPlan } from './planTubeSteps'
 import { formatNumber } from '../../util/formatNumber'
 
 const planOf = (parts: CloningPart[], options: Parameters<typeof planCloning>[1]): CloningPlan => {
@@ -50,11 +51,10 @@ describe('a Gibson plan of five parts (one tube)', () => {
     expect(t.length).toBe(plan.verification.productLength)
   })
 
-  it('has the words of the variant that was chosen: "5 PCRs, then Gibson assembly of the 5 products into a circle of N bp", "Gibson, circle of N bp", "the 5 PCRs"', () => {
+  it('has the words of the variant that was chosen: "5 PCRs, then Gibson assembly of the 5 products into a circle of N bp" and "Gibson, circle of N bp"', () => {
     const t = steps![0]
     expect(sentenceOfTube(t, false)).toBe(`5 PCRs, then Gibson assembly of the 5 products into a circle of ${formatNumber(t.length)} bp`)
     expect(productLabelOfTube(t)).toBe(`Gibson, circle of ${formatNumber(t.length)} bp`)
-    expect(rowsLabelOfTube(t)).toBe('the 5 PCRs')
   })
 
   it('says the same as the line of the steps: the same five parts in the same order, each with the same two oligos', () => {
@@ -141,7 +141,6 @@ describe('parts that are not a PCR of their own', () => {
     expect(t.inputs).toEqual(['1', '2', '3', '4', '5'])
     expect(t.rows.find((r) => r.annealed)?.chip).toBe('2')
     expect(sentenceOfTube(t, false)).toMatch(/^4 PCRs and 1 annealed oligo pair, then .* of the 5 products into a circle of [\d,]+ bp$/)
-    expect(rowsLabelOfTube(t)).toBe('the 5 parts')
   })
 
   it('a short part that rides on the primer of its neighbour is not a chip of its own: the molecule shows the numbers of both ("2+3")', () => {

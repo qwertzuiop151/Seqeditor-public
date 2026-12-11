@@ -38,5 +38,24 @@ export function ringTextRun(m: RingMeasures, a0: number, a1: number): string {
 /** How many letters of `fontPx` fit along the stretch from `a0` to `a1`. */
 export const ringTextRoom = (m: RingMeasures, a0: number, a1: number, fontPx: number): number => Math.floor((m.rMid * (a1 - a0)) / (fontPx * 0.62))
 
+/**
+ * The labels of the arcs of ONE ring ("PCR 1" ... "PCR 5"), all told the same way: whole at the largest type, down to `leastPx`, at which every arc that can tell its number at all holds its label; where that does
+ * not reach, every arc tells its number alone ("1" ... "5"), likewise in the largest type that fits them all. An arc that cannot hold even its number gets no text and does not decide for the others. A label is never
+ * cut, because its number is what tells one arc from the next. `roomAt[i](px)` is the number of letters of that type the arc `i` holds.
+ */
+export function fitLabels(labels: readonly string[], fontPx: number, roomAt: readonly ((px: number) => number)[], leastPx = 11): { text: string; px: number }[] {
+  const least = Math.min(leastPx, fontPx)
+  const sizes: number[] = []
+  for (let px = fontPx; px > least; px--) sizes.push(px)
+  sizes.push(least)
+  const numbers = labels.map((l) => l.split(' ').pop() ?? l)
+  const shows = numbers.map((n, i) => n.length <= roomAt[i](least))
+  const common = (texts: readonly string[]) => sizes.find((px) => texts.every((t, i) => !shows[i] || t.length <= roomAt[i](px)))
+  const whole = common(labels)
+  if (whole !== undefined) return labels.map((t, i) => ({ text: shows[i] ? t : '', px: whole }))
+  const px = common(numbers) ?? least
+  return numbers.map((n, i) => ({ text: shows[i] ? n : '', px }))
+}
+
 /** The name as far as it fits: whole, cut with an ellipsis, or nothing where fewer than `least` letters fit. */
 export const fitText = (full: string, room: number, least = 4): string => (full.length <= room ? full : room >= least ? `${full.slice(0, room - 1)}…` : '')

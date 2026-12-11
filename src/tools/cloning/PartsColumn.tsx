@@ -97,7 +97,7 @@ export default function PartsColumn({ parts, plan, pins, onPin, overhangsChoosab
   }
 
   const model = partsRingOf(
-    parts.map((p) => ({ id: p.id, name: p.name, bp: p.sequence.length, reversed: p.reversed })),
+    parts.map((p) => ({ id: p.id, name: p.name, bp: p.sequence.length, reversed: p.reversed, madeBy: p.madeBy })),
     (i) => junctions.get(i),
     new Set(carried.keys()),
     (i) => pins[parts[i].id],
@@ -238,7 +238,7 @@ export function PartCard({ part, index, count, host, chemistry, rules, selected 
         <span style={{ ...toolMuted, minWidth: 14, textAlign: 'right', whiteSpace: 'nowrap' }}>{partLabel(index, { madeBy: part.madeBy, carried: !!host })}</span>
         <input
           key={part.name}
-          className="bp3-input bp3-small field-bare"
+          className="bp3-input bp3-small"
           aria-label={`Name of part ${index + 1}`}
           title={part.name}
           style={{ flex: 1, minWidth: 0, fontWeight: 600, textOverflow: 'ellipsis' }}
@@ -282,11 +282,11 @@ export function PartCard({ part, index, count, host, chemistry, rules, selected 
         </label>
       </div>
       <MadeByChoice partName={part.name} length={part.sequence.length} chemistry={chemistry} current={part.madeBy} onChoose={(way) => list.setMadeBy(part.id, way)} rules={rules} style={{ padding: '2px 0' }} />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 'auto' }}>
-        <button type="button" className="bp3-button bp3-small" aria-label={`Move ${part.name} earlier`} disabled={index === 0} onClick={() => list.move(part.id, -1)}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 'auto', flexWrap: 'wrap' }}>
+        <button type="button" className="bp3-button bp3-small" aria-label={`Move ${part.name} earlier`} disabled={index === 0} title={index === 0 ? 'Already the first part' : undefined} onClick={() => list.move(part.id, -1)}>
           ◀ Earlier
         </button>
-        <button type="button" className="bp3-button bp3-small" aria-label={`Move ${part.name} later`} disabled={index === count - 1} onClick={() => list.move(part.id, 1)}>
+        <button type="button" className="bp3-button bp3-small" aria-label={`Move ${part.name} later`} disabled={index === count - 1} title={index === count - 1 ? 'Already the last part' : undefined} onClick={() => list.move(part.id, 1)}>
           Later ▶
         </button>
         <span style={{ flex: 1 }} />
@@ -355,7 +355,7 @@ export function JunctionControls({ junction, pin, choosable, onPin, onePot, over
         junction && <span>{junction.kind === 'overhang' ? enzymeNameWithKitNumber(junction.enzyme ?? '') : `overlap, ${junction.gc} G/C`}</span>
       )}
       {overlap && junction?.kind === 'overlap' && <OverlapSideSwitch junction={junction} leftLabel={overlap.leftLabel} rightLabel={overlap.rightLabel} chosen={overlap.chosen} onChoose={overlap.onChoose} />}
-      {overlap && !junction && overlap.chosen && <OverlapSideSwitch junction={{ overlapOn: overlap.chosen, canBeOn: [overlap.chosen] }} leftLabel={overlap.leftLabel} rightLabel={overlap.rightLabel} chosen={overlap.chosen} onChoose={overlap.onChoose} />}
+      {overlap && !junction && overlap.chosen && <OverlapSideSwitch junction={{ overlapOn: overlap.chosen }} leftLabel={overlap.leftLabel} rightLabel={overlap.rightLabel} chosen={overlap.chosen} onChoose={overlap.onChoose} />}
       {onePot?.pin && (
         <button type="button" className={iconButton} aria-label="Release the chosen enzyme" title="Let the plan choose this enzyme again" onClick={() => onePot.onPin(null)}>
           ×

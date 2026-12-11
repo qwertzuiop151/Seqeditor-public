@@ -94,16 +94,19 @@ describe('a plan the rules refuse is made with the misses named', () => {
     expect(p.warnings.join(' ')).toMatch(/Junction .* \| .*: the overlap carries \d+ G\/C \(minimum 10\)/)
   })
 
-  it('stays a failure when a hard rule is what stops it (no unique overlap at all), with the misses allowed as without', () => {
+  it('is made even where no unique overlap exists at all: the best possible overlap, labelled with its copies, and the simulation names the problem', () => {
     const repeat = randomDna(200, 41, ALL_SITES)
-    // the same 200 bp as two parts: every overlap between them occurs twice in the pool
+    // the same 200 bp as two parts: every overlap between them occurs twice in the pool (a requirement revised 10.12.2026: this was a refusal, "no unique overlap up to 60 nt")
     const parts = [{ id: 'a', name: 'a', sequence: repeat }, { id: 'b', name: 'b', sequence: repeat }, part('v', 900, 42)]
     for (const allowRuleMisses of [false, true]) {
       const p = planCloning(parts, { chemistry: 'gibson', gibson: { stages: 'single', rules: { allowRuleMisses } } })
-      expect(isFailure(p), `allowRuleMisses ${allowRuleMisses}`).toBe(true)
-      if (isFailure(p)) {
-        expect(p.reason).toBe('no Gibson plan reproduces the construct')
-        expect(p.details).toEqual(['no overlap at a | b (last bases of a: no unique overlap up to 60 nt; first bases of b: no unique overlap up to 60 nt)'])
+      expect(isFailure(p), `allowRuleMisses ${allowRuleMisses}`).toBe(false)
+      if (!isFailure(p)) {
+        expect(p.warnings.join(' ')).toMatch(/Junction a \| b: the overlap occurs 2 times in the construct/)
+        expect(p.verification.problems.join(' ')).toMatch(/the overlap between a and b \(\d+ nt\) occurs 2 times/)
+        // the junction offers both sides to the switch, as the best possible ones, and says what they lack
+        const j = p.junctions.find((x) => x.leftPart === 'a' && x.rightPart === 'b')!
+        expect(j.weakOn).toEqual({ left: { kind: 'unique', upTo: 60 }, right: { kind: 'unique', upTo: 60 } })
       }
     }
   })

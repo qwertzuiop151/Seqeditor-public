@@ -29,7 +29,7 @@ import { annotationMouseProps, selectionDragEnded } from './mapInteraction'
 import { setMapSelection } from './selection'
 import { useNonPassiveWheel } from './useNonPassiveWheel'
 import { useEditorName } from '../editor/editorNameContext'
-import { shapeKindFor, ringThicknessForShape, ringOffsetForThickness, fitLabel, cutsiteColor, ringTickStep } from './shapes'
+import { shapeKindFor, ringThicknessForShape, ringOffsetForThickness, fitLabel, cutsiteColor } from './shapes'
 import { HoverTooltip, useHoverStore } from './FeatureTooltip'
 import {
   clusterCutsites,
@@ -39,6 +39,16 @@ import {
   CUT_LABEL_TIERS,
   CUT_TIER_HEIGHT,
 } from './cutsiteLabels'
+import {
+  RING_ELBOW_OFFSET,
+  RING_LABEL_OFFSET,
+  buildTicks,
+  inkOn,
+  packRadialCallouts,
+  pointsToPath,
+  polar,
+} from './ringTrackLayout'
+import { CutCalloutPill, MAP_INK, n2, pillSpecForMarker } from './mapCutCallouts'
 import {
   CIRC_ZOOM_K,
   CIRC_ZOOM_MAX,
@@ -93,9 +103,11 @@ export default function CircularMap() {
   const h = size.height
   const cx = w / 2 + pan.x
   const cy = h / 2 + pan.y
-  // Fit radius: leave room for the outward feature rings.
+  // Fit radius: reserve room for outward feature rings and (when cut sites are shown) two-column callout pills.
+  const usePillCallouts = clustered.length > 0 && clustered.length <= 24
   const ringsThickness = Math.max(rowCount, 1) * (RING_H + RING_GAP) + BACKBONE_GAP
-  const fitRadius = Math.max(20, Math.min(w, h) / 2 - ringsThickness - 16)
+  const sideReserve = usePillCallouts ? Math.min(110, Math.max(64, w * 0.16)) : 16
+  const fitRadius = Math.max(24, Math.min(w / 2 - ringsThickness - sideReserve, h / 2 - ringsThickness - 26))
   const backboneR = fitRadius * zoom
 
   const onWheel = (e: WheelEvent) => {
@@ -198,25 +210,74 @@ export default function CircularMap() {
   const cutClusters = clustered
     .map((cluster) => {
       const raw = bpToAngle(cluster.position, seqLen, rotation)
-      const TAU = Math.PI * 2
-      return { cluster, angle: ((raw % TAU) + TAU) % TAU }
+      return { cluster, angle: ((raw % TAU) + TAU) % TAU, clockAngle: (cluster.position / seqLen) * TAU + rotation }
     })
     .sort((a, b) => a.angle - b.angle)
-  // Packed along the label circle, with the room each name needs where it stands (its width near 12
-  // and 6 o'clock, its line height near 3 and 9) and with no seam (cutsiteLabels.circularLabelTiers).
-  const cutTiers = circularLabelTiers(
-    cutClusters.map(({ cluster, angle }) => ({ angle, text: cluster.label })),
-    cutLabelR,
-    CUT_FONT_SIZE,
-    CUT_LABEL_TIERS,
-  )
+  // Packed along the label circle for dense genome displays (>24 cut sites); for <=24 cut sites
+  // we use the unified anti-collision two-column callout pills shared with the Digest vector map.
+  const cutTiers = usePillCallouts
+    ? []
+    : circularLabelTiers(
+        cutClusters.map(({ cluster, angle }) => ({ angle, text: cluster.label })),
+        cutLabelR,
+        CUT_FONT_SIZE,
+        CUT_LABEL_TIERS,
+      )
 
-  // Backbone tick marks at ROUND positions (`ringTickStep`: 1-2-5 steps, at most 12 labels).
-  // Twelve equal divisions printed 373, 746, 1,119 … on a 4,477 bp plasmid, which read as random
-  // (newcomer audit 2026-10-10). A last tick crowding the origin is dropped.
-  const tickStep = ringTickStep(seqLen)
-  const ticks: number[] = []
-  for (let t = 0; t < seqLen - tickStep * 0.4; t += tickStep) ticks.push(t)
+  // Precision double-hairline backbone graduation (major + minor ticks + origin triangle, unified with PlasmidMapView).
+  const tickSet = buildTicks(seqLen, (TAU * backboneR) / seqLen, 48, 5, false)
+  let minorTickD = ''
+  let majorTickD = ''
+  for (const t of tickSet.minor) {
+    const a = (t / seqLen) * TAU + rotation
+    const p0 = polar(cx, cy, backboneR, a)
+    const p1 = polar(cx, cy, backboneR - 3.5, a)
+    minorTickD += `M${n2(p0.x)} ${n2(p0.y)}L${n2(p1.x)} ${n2(p1.y)}`
+  }
+  for (const t of tickSet.major) {
+    if (t === 0) continue
+    const a = (t / seqLen) * TAU + rotation
+    const p0 = polar(cx, cy, backboneR, a)
+    const p1 = polar(cx, cy, backboneR - 6.5, a)
+    majorTickD += `M${n2(p0.x)} ${n2(p0.y)}L${n2(p1.x)} ${n2(p1.y)}`
+  }
+  const aOrigin = rotation
+  const originWedge = 3.4 / Math.max(10, backboneR)
+  const originD = `${pointsToPath([
+    polar(cx, cy, backboneR - 4, aOrigin),
+    polar(cx, cy, backboneR - 10, aOrigin + originWedge),
+    polar(cx, cy, backboneR - 10, aOrigin - originWedge),
+  ])}Z`
+
+  // Clean straight cut lines + non-overlapping callout pills (only enzyme name + optional ×N count).
+  const rTracksOuter = ringInner(Math.max(rowCount, 1)) - RING_GAP
+  const rCutEnd = rTracksOuter + 6
+  const pillMaxW = Math.max(64, sideReserve - 10)
+  const pillSpecs = usePillCallouts
+    ? cutClusters.map(({ cluster }) => pillSpecForMarker({ label: cluster.label, count: cluster.cuts }, pillMaxW))
+    : []
+  const packedCallouts = usePillCallouts
+    ? packRadialCallouts(
+        cutClusters.map(({ cluster, clockAngle }, i) => ({
+          id: cluster.id,
+          angle: clockAngle,
+          width: pillSpecs[i]?.width ?? 0,
+        })),
+        {
+          cx,
+          cy,
+          rPinTip: rCutEnd,
+          rElbow: rTracksOuter + RING_ELBOW_OFFSET,
+          rLabel: rTracksOuter + RING_LABEL_OFFSET,
+          viewWidth: w,
+          viewHeight: h,
+          padX: 6,
+          padY: 6,
+          slotHeight: 16,
+          minSlotHeight: 12.5,
+        },
+      )
+    : null
 
   return (
     <div
@@ -231,37 +292,35 @@ export default function CircularMap() {
       }}
     >
       <svg data-map="circular" width={w} height={h} style={{ display: 'block' }}>
-        {/* Backbone ring. */}
-        <circle
-          cx={cx}
-          cy={cy}
-          r={backboneR}
-          fill="none"
-          stroke="rgba(255,255,255,0.35)"
-          strokeWidth={2}
-        />
-        {/* Ticks. */}
-        {ticks.map((bp) => {
-          const ang = bpToAngle(bp, seqLen, rotation)
-          const p0 = pointOnCircle(cx, cy, backboneR - 4, ang)
-          const p1 = pointOnCircle(cx, cy, backboneR + 4, ang)
-          const lp = pointOnCircle(cx, cy, backboneR - 14, ang)
-          return (
-            <g key={bp}>
-              <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} stroke="rgba(255,255,255,0.4)" />
-              <text
-                x={lp.x}
-                y={lp.y}
-                fill="rgba(255,255,255,0.5)"
-                fontSize={9}
-                textAnchor="middle"
-                dominantBaseline="middle"
-              >
-                {formatNumber(bp)}
-              </text>
-            </g>
-          )
-        })}
+        {/* Precision double-hairline backbone ring + graduation + origin triangle (unified with PlasmidMapView). */}
+        <g pointerEvents="none" fill="none">
+          <circle cx={cx} cy={cy} r={Math.max(4, backboneR - 3.5)} stroke={MAP_INK.hairDim} strokeWidth={1} />
+          <circle cx={cx} cy={cy} r={backboneR} stroke={MAP_INK.hair} strokeWidth={1.2} />
+          {minorTickD ? <path d={minorTickD} stroke={MAP_INK.hairDim} strokeWidth={1} /> : null}
+          {majorTickD ? <path d={majorTickD} stroke={MAP_INK.hair} strokeWidth={1} /> : null}
+          <path d={originD} fill={MAP_INK.line} />
+          {backboneR >= 74 &&
+            tickSet.major.map((bp) => {
+              if (bp > 0 && seqLen - bp < tickSet.step * 0.55) return null
+              const a = (bp / seqLen) * TAU + rotation
+              const lp = polar(cx, cy, backboneR - 16, a)
+              return (
+                <text
+                  key={bp}
+                  x={n2(lp.x)}
+                  y={n2(lp.y)}
+                  fill={MAP_INK.muted}
+                  fillOpacity={0.8}
+                  fontSize={9}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {formatNumber(Math.round(bp))}
+                </text>
+              )
+            })}
+        </g>
 
         {/* Selection band across all rings. */}
         {selection && selection.start >= 0 && selection.end >= 0 && (
@@ -284,27 +343,20 @@ export default function CircularMap() {
           />
         )}
 
-        {/* Feature/primer rings + the feature NAME curving inside the band (#20 / a project rule:
-            same in-feature label as the linear + sequence maps), truncated to arc length. */}
+        {/* Feature/primer rings + high-contrast curved feature names. */}
         {annotations.map((ann, i) => {
           const inner = ringInner(rows[i])
           const a0 = bpToAngle(ann.start, seqLen, rotation)
           const a1 = bpToAngle(arcEndBp(ann, seqLen), seqLen, rotation)
-          // Per-type thickness: block-arrow fills the ring; thin variants
-          // (source line, primer bar) are thinner arcs centered in the band.
           const kind = shapeKindFor(ann)
           const thickness = ringThicknessForShape(kind, RING_H)
           const rInner = inner + ringOffsetForThickness(RING_H, thickness)
-          const rMid = inner + RING_H / 2 // band centerline — where the curved label sits
-          // Truncate the name to what the arc at rMid can hold (arc length = r * angle).
+          const rMid = inner + RING_H / 2
           const arcLen = rMid * (a1 - a0)
           const label = ann.name ? fitLabel(ann.name, arcLen) : ''
           const textId = `${uid}-arc-${i}`
           const arc = label ? arcPathForText(cx, cy, rMid, a0, a1) : null
-          // issue #43: give primers/features a directional arrowhead like the linear + sequence
-          // maps. The thin `source` line stays a plain centered arc.
-          // issue #88: the three orientation states, from the shared model so the linear map and
-          // the Sequence Map draw the same thing. A `source` line stays a plain arc.
+          const ink = inkOn(ann.color)
           const body =
             kind === 'thin-line' || ann.directionality === 'none'
               ? describeAnnularSector(cx, cy, rInner, rInner + thickness, a0, a1)
@@ -325,8 +377,9 @@ export default function CircularMap() {
               <path
                 d={body}
                 fill={ann.color}
-                stroke="rgba(0,0,0,0.4)"
-                strokeWidth={0.5}
+                fillOpacity={0.92}
+                stroke="rgba(255,255,255,0.22)"
+                strokeWidth={0.7}
                 style={{ cursor: 'pointer' }}
                 {...annotationMouseProps(ann, editorName, setHover)}
               />
@@ -338,9 +391,9 @@ export default function CircularMap() {
                   <text
                     fontSize={Math.min(11, RING_H - 2)}
                     fontWeight={600}
-                    fill="#fff"
-                    stroke="rgba(0,0,0,0.55)"
-                    strokeWidth={2}
+                    fill={ink.fill}
+                    stroke={ink.halo ? MAP_INK.kerf : 'none'}
+                    strokeWidth={ink.halo ? 2 : 0}
                     paintOrder="stroke"
                     dominantBaseline="middle"
                     style={{ pointerEvents: 'none' }}
@@ -355,59 +408,102 @@ export default function CircularMap() {
           )
         })}
 
-        {/* FB-39: restriction cut sites — a short radial tick just outside the outermost ring
-            at the cut position, with the enzyme name beyond it. Colour by cut multiplicity,
-            matching the Sequence Map's displayed set. */}
-        {cutClusters.map(({ cluster, angle }, i) => {
-          const tier = cutTiers[i] ?? 0
-          const rOut = cutTickR + 9
-          const rLabel = cutLabelR + tier * CUT_TIER_HEIGHT
-          const p0 = pointOnCircle(cx, cy, cutTickR, angle)
-          const p1 = pointOnCircle(cx, cy, rOut, angle)
-          // A label pushed outward needs its own tick extended, or it reads as belonging to the
-          // neighbour it was moved away from.
-          const pLead = pointOnCircle(cx, cy, rLabel - 3, angle)
-          const lp = pointOnCircle(cx, cy, rLabel, angle)
-          const color = cutsiteColor(cluster.cuts)
-          return (
-            <g key={cluster.id}>
-              <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} stroke={color} strokeWidth={1.5} style={{ pointerEvents: 'none' }} />
-              {tier > 0 && (
-                <line
-                  x1={p1.x}
-                  y1={p1.y}
-                  x2={pLead.x}
-                  y2={pLead.y}
-                  stroke={color}
-                  strokeWidth={0.75}
-                  opacity={0.45}
-                  style={{ pointerEvents: 'none' }}
+        {/* Unified restriction cut sites: clean straight line through the ring + non-overlapping enzyme pills
+            (falls back to radial tiers when >24 cut sites are displayed on a large genome). */}
+        {usePillCallouts && packedCallouts ? (
+          <>
+            {cutClusters.map(({ cluster, clockAngle }) => {
+              const color = cutsiteColor(cluster.cuts)
+              const pIn = polar(cx, cy, backboneR - 6, clockAngle)
+              const pOut = polar(cx, cy, rCutEnd, clockAngle)
+              return (
+                <g key={cluster.id} pointerEvents="none">
+                  <line x1={n2(pIn.x)} y1={n2(pIn.y)} x2={n2(pOut.x)} y2={n2(pOut.y)} stroke={MAP_INK.kerf} strokeWidth={2.8} strokeLinecap="round" />
+                  <line x1={n2(pIn.x)} y1={n2(pIn.y)} x2={n2(pOut.x)} y2={n2(pOut.y)} stroke={color} strokeWidth={1.35} strokeLinecap="round" />
+                </g>
+              )
+            })}
+            {packedCallouts.callouts.map((c) => {
+              const idx = cutClusters.findIndex((x) => x.cluster.id === c.id)
+              if (idx < 0) return null
+              const color = cutsiteColor(cutClusters[idx]!.cluster.cuts)
+              const d = pointsToPath(c.leader)
+              return (
+                <g key={`ld-${c.id}`} pointerEvents="none" fill="none" strokeLinejoin="round">
+                  <path d={d} stroke={MAP_INK.kerf} strokeWidth={2.6} opacity={0.9} />
+                  <path d={d} stroke={color} strokeOpacity={0.72} strokeWidth={1.1} />
+                </g>
+              )
+            })}
+            {packedCallouts.callouts.map((c) => {
+              const idx = cutClusters.findIndex((x) => x.cluster.id === c.id)
+              if (idx < 0) return null
+              const { cluster } = cutClusters[idx]!
+              const spec = pillSpecs[idx]!
+              return (
+                <CutCalloutPill
+                  key={`pl-${c.id}`}
+                  x0={c.x0}
+                  y={c.y}
+                  height={packedCallouts.slotHeight - 2}
+                  spec={spec}
+                  color={cutsiteColor(cluster.cuts)}
+                  title={cutsiteTitle(cluster)}
                 />
-              )}
-              <text
-                x={lp.x}
-                y={lp.y}
-                fill={color}
-                fontSize={CUT_FONT_SIZE}
-                textAnchor={lp.x >= cx ? 'start' : 'end'}
-                dominantBaseline="middle"
-              >
-                {/* The "+n" is a truncation, so the hidden names must stay reachable. */}
-                <title>{cutsiteTitle(cluster)}</title>
-                {cluster.label}
-              </text>
-            </g>
-          )
-        })}
+              )
+            })}
+          </>
+        ) : (
+          cutClusters.map(({ cluster, angle }, i) => {
+            const tier = cutTiers[i] ?? 0
+            const rOut = cutTickR + 9
+            const rLabel = cutLabelR + tier * CUT_TIER_HEIGHT
+            const p0 = pointOnCircle(cx, cy, cutTickR, angle)
+            const p1 = pointOnCircle(cx, cy, rOut, angle)
+            const pLead = pointOnCircle(cx, cy, rLabel - 3, angle)
+            const lp = pointOnCircle(cx, cy, rLabel, angle)
+            const color = cutsiteColor(cluster.cuts)
+            return (
+              <g key={cluster.id}>
+                <line x1={p0.x} y1={p0.y} x2={p1.x} y2={p1.y} stroke={color} strokeWidth={1.5} style={{ pointerEvents: 'none' }} />
+                {tier > 0 && (
+                  <line
+                    x1={p1.x}
+                    y1={p1.y}
+                    x2={pLead.x}
+                    y2={pLead.y}
+                    stroke={color}
+                    strokeWidth={0.75}
+                    opacity={0.45}
+                    style={{ pointerEvents: 'none' }}
+                  />
+                )}
+                <text
+                  x={lp.x}
+                  y={lp.y}
+                  fill={color}
+                  fontSize={CUT_FONT_SIZE}
+                  textAnchor={lp.x >= cx ? 'start' : 'end'}
+                  dominantBaseline="middle"
+                >
+                  <title>{cutsiteTitle(cluster)}</title>
+                  {cluster.label}
+                </text>
+              </g>
+            )
+          })
+        )}
 
         {/* Center caption: length. */}
         <text
           x={cx}
           y={cy}
-          fill="rgba(255,255,255,0.6)"
+          fill={MAP_INK.muted}
           fontSize={13}
+          fontWeight={500}
           textAnchor="middle"
           dominantBaseline="middle"
+          style={{ fontVariantNumeric: 'tabular-nums' }}
         >
           {formatBp(seqLen)}
         </text>
@@ -421,7 +517,7 @@ const panelStyle: React.CSSProperties = {
   width: '100%',
   height: '100%',
   overflow: 'hidden',
-  background: '#151a21',
+  background: MAP_INK.bg,
   position: 'relative',
   userSelect: 'none',
 }

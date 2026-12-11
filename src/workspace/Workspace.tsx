@@ -17,7 +17,8 @@ import { getEditorNames, getSeqData, getSelectionRange, sliceHasSelectionRange }
 import { useOveSelector } from '../ove/useOveSelector'
 import { EditorNameContext } from '../editor/editorNameContext'
 import { openFile } from '../io/openFile'
-import { subscribeToExternalOpens } from '../io/openExternalPaths'
+import { readPathAsFile, subscribeToExternalOpens } from '../io/openExternalPaths'
+import { buildWorkspaceSession, readWorkspaceSession, saveWorkspaceSession } from './workspaceSession'
 import { isEditableTarget } from '../util/dom'
 import { claimsFileDrop, isFileDrag } from './fileDropClaim'
 import { OPEN_ACCEPT, SUPPORTED_EXTS_BARE, isSupportedFile, unsupportedFileMessage } from '../io/fileTypes'
@@ -75,6 +76,7 @@ import { useDocWindows, initialDocWindowState, coveredWindowIds, hiddenWhilePick
 import { usePrompt } from './promptService'
 import { withoutIds } from '../editor/invalidatedPrimers'
 import { planReplacement } from '../tools/replaceRangeRules'
+import { DEFAULT_UI_SCALE, UI_SCALE_STEP, applyUiScale, readUiScale, setUiScale, stepUiScale } from '../ui/uiScale'
 import DocWindow from './DocWindow'
 import DocPane from './DocPane'
 import ErrorBoundary from './ErrorBoundary'
@@ -88,6 +90,7 @@ import FitToContent from './FitToContent'
 import type { ToolContext, ToolDef, ToolResultApi } from '../tools/toolTypes'
 import { UNDOABLE_EDIT } from '../editor/undoableEdit'
 import { identityOfPath, openIdentityOf, sourcePathOf } from '../io/openIdentity'
+import { noteDocumentFile } from '../io/recentConstructs'
 import { parseAlignSession, ALIGN_SESSION_EXT } from '../align/alignSession'
 import { onAlignSessionRegistered } from '../align/alignSessionRegistry'
 import { isToolDocumentKind, onToolDocumentRegistered, subscribeToolDocumentChanges, toolDocumentFileOfKind, toolDocumentFileOfName, toolDocumentOf } from './toolDocuments'
@@ -370,6 +373,7 @@ export default function Workspace() {
       },
       () => forceClose(id),
     )
+    return id
   }
 
   /**
@@ -390,9 +394,10 @@ export default function Workspace() {
       window.toastr?.warning(unsupportedFileMessage(file.name), 'Cannot open this file')
       return
     }
+    // an assembly, a Modular cloning window, an alignment or a design that is opened goes to the top of the list of Quick-open (issue #248); a construct is remembered by the field that opened it
+    noteDocumentFile(sourcePathOf(file))
     if (file.name.toLowerCase().endsWith(SEQDESIGN_EXT)) {
-      void openDesignFile(file) // a design has no base coordinates to select
-      return
+      return openDesignFile(file) // a design has no base coordinates to select
     }
     const key = openIdentityOf(file, opts?.sourceKey)
     if (file.name.toLowerCase().endsWith(`.${ALIGN_SESSION_EXT}`)) {
@@ -400,8 +405,9 @@ export default function Workspace() {
       if (open) {
         focus(open)
         window.toastr?.info(`${file.name} is already open.`, 'Already open')
-      } else void openAlignmentFile(file, key)
-      return
+        return open
+      }
+      return openAlignmentFile(file, key)
     }
     // A saved Custom cloning or Golden Gate window opens as the window it was saved from; one window per file, as for an alignment.
     const savedWindow = toolDocumentFileOfName(file.name)
@@ -410,8 +416,9 @@ export default function Workspace() {
       if (open) {
         focus(open)
         window.toastr?.info(`${file.name} is already open.`, 'Already open')
-      } else void openSavedWindowFile(file, key, savedWindow.kind)
-      return
+        return open
+      }
+      return openSavedWindowFile(file, key, savedWindow.kind)
     }
     // A FASTQ file is READS, not a construct: it opens as the reads window (reads/FastqReadsView.tsx),
     // where a read is chosen and can be opened as a sequence of its own. One window per file, as above.
@@ -421,8 +428,9 @@ export default function Workspace() {
         if (docsRef.current.find((d) => d.id === open)?.minimized) patch(open, { minimized: false })
         focus(open)
         window.toastr?.info(`${file.name} is already open.`, 'Already open')
-      } else void openFastqFile(file, key)
-      return
+        return open
+      }
+      return openFastqFile(file, key)
     }
     // The KEY MAP is what is asked, not the window list: several files picked in one dialog are
     // opened in a single tick, and `docs` (a render's copy, and state) does not yet contain the
@@ -436,9 +444,9 @@ export default function Workspace() {
       // Say why no window appeared — but only on a plain open. Clicking through search hits in one
       // construct would otherwise raise a toast per click for behaviour that is already visible.
       else window.toastr?.info(`${file.name} is already open.`, 'Already open')
-      return
+      return existingId
     }
-    openInNewWindow(file, opts)
+    return openInNewWindow(file, opts)
   }
 
   // Open a design window seeded with `design` (a fresh one, or a loaded .seqdesign). A fresh one starts with its title in rename
@@ -459,6 +467,7 @@ export default function Workspace() {
         ...initialDocWindowState(ds.length),
       },
     ])
+    return id
   }
 
   const newDesign = () => openDesignWindow(createNewDesign(), UNTITLED_DESIGN, true)
@@ -519,6 +528,11 @@ export default function Workspace() {
   //  Ctrl+E / Ctrl+Shift+D  swallowed: commands removed from the interface whose keys still fired.
   // Assigned further down, right after doRedo is declared — the listener below is registered once
   // and always calls the current closure (the same idiom hasUnsavedRef / newSequenceRef use).
+  // Issue #254: restore saved global UI scaling on startup.
+  useEffect(() => {
+    applyUiScale(readUiScale())
+  }, [])
+
   const doRedoRef = useRef<() => void>(() => {})
   //  Ctrl+S / Ctrl+Shift+S  save in a window whose keys OVE does not own (a design window): the
   //                same doSave / doSaveAs as the top bar (workspace/saveShortcut.ts). Answered while a
@@ -538,6 +552,24 @@ export default function Workspace() {
         return
       }
       const k = e.key.toLowerCase()
+      if (k === '+' || k === '=' || e.code === 'NumpadAdd') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        stepUiScale(UI_SCALE_STEP)
+        return
+      }
+      if (!e.shiftKey && (k === '-' || e.code === 'NumpadSubtract')) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        stepUiScale(-UI_SCALE_STEP)
+        return
+      }
+      if (!e.shiftKey && (k === '0' || e.code === 'Numpad0')) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        setUiScale(DEFAULT_UI_SCALE)
+        return
+      }
       if (e.shiftKey && k === 'p') {
         // Fires even while a field has focus: it is how the module search is REACHED, and the
         // module menu focuses its own input the moment it opens.
@@ -838,6 +870,7 @@ export default function Workspace() {
       docOpenKey.current[id] = key
       const src = sourcePathOf(file)
       if (src) toolDocSaveTarget.current[id] = src
+      return id
     } catch (err) {
       window.toastr?.error(fileErrorText(err, 'read'), 'Open failed')
     }
@@ -857,6 +890,7 @@ export default function Workspace() {
       docOpenKey.current[id] = key
       const src = sourcePathOf(file)
       if (src) toolDocSaveTarget.current[id] = src
+      return id
     } catch (err) {
       window.toastr?.error(fileErrorText(err, 'read'), 'Open failed')
     }
@@ -872,7 +906,10 @@ export default function Workspace() {
       // onChange from overwriting the window title back to the default on mount.
       const base = file.name.replace(new RegExp(`\\${SEQDESIGN_EXT}$`, 'i'), '').trim()
       if (base && (!design.title || design.title === UNTITLED_DESIGN)) design.title = base
-      openDesignWindow(design, design.title || base || file.name)
+      const id = openDesignWindow(design, design.title || base || file.name)
+      const src = sourcePathOf(file)
+      if (src) docSourcePath.current[id] = src
+      return id
     } catch (err) {
       window.toastr?.error(fileErrorText(err, 'read'), 'Open failed')
     }
@@ -894,6 +931,9 @@ export default function Workspace() {
       const payload: FastqReadsPayload = { fileName: file.name, records }
       const id = openToolWindow(FASTQ_READS_KIND, payload, file.name)
       docOpenKey.current[id] = key
+      const src = sourcePathOf(file)
+      if (src) docSourcePath.current[id] = src
+      return id
     } catch (err) {
       window.toastr?.error(fileErrorText(err, 'read'), 'Open failed')
     } finally {
@@ -982,9 +1022,100 @@ export default function Workspace() {
   // the effect from re-subscribing on every render without going stale.
   const openAnyFileRef = useRef(openAnyFile)
   openAnyFileRef.current = openAnyFile
+  const focusedIdRef = useRef(focusedId)
+  focusedIdRef.current = focusedId
+  const restoringSession = useRef(true)
+  const externalOpenedOnStart = useRef(false)
+
+  const persistSessionRef = useRef<() => void>(() => undefined)
+  persistSessionRef.current = () => {
+    const session = buildWorkspaceSession(docsRef.current, focusedIdRef.current, {
+      filePathOf: (id) => toolDocSaveTarget.current[id] || docSourcePath.current[id],
+      cloningDraftOf: (id) => {
+        try {
+          return toolDocumentOf(toolPayloads.current[id])?.serialize() ?? null
+        } catch {
+          return null
+        }
+      },
+      designOf: (id) => designs.current[id],
+    })
+    saveWorkspaceSession(session)
+  }
+
+  const restoreDraftRef = useRef<(entry: ReturnType<typeof readWorkspaceSession>['entries'][number]) => Promise<string | undefined>>(async () => undefined)
+  restoreDraftRef.current = async (entry) => {
+    if (entry.kind === 'file') {
+      try {
+        const file = await readPathAsFile(entry.path)
+        return await openAnyFileRef.current(file)
+      } catch {
+        return undefined
+      }
+    }
+    if (entry.kind === 'custom-cloning-draft') {
+      try {
+        const doc = parseCloningDocument(entry.text)
+        return openToolWindow('custom-cloning', { document: doc }, entry.title)
+      } catch {
+        return openToolWindow('custom-cloning', {}, entry.title)
+      }
+    }
+    if (entry.kind === 'custom-cloning-open') {
+      return openToolWindow('custom-cloning', {}, entry.title)
+    }
+    if (entry.kind === 'design-draft') {
+      return openDesignWindow(entry.design, entry.title, false)
+    }
+    return undefined
+  }
+  const focusRef = useRef(focus)
+  focusRef.current = focus
+
   useEffect(() => {
-    subscribeToExternalOpens((file) => openAnyFileRef.current(file))
+    subscribeToExternalOpens((file) => {
+      externalOpenedOnStart.current = true
+      void openAnyFileRef.current(file)
+    })
+    let cancelled = false
+    const session = readWorkspaceSession()
+    if (!session.entries.length) {
+      restoringSession.current = false
+    } else {
+      void (async () => {
+        let activeRestoredId: string | undefined
+        try {
+          for (let i = 0; i < session.entries.length; i++) {
+            if (cancelled) return
+            const id = await restoreDraftRef.current(session.entries[i])
+            if (i === session.activeIndex && id) activeRestoredId = id
+          }
+          if (!cancelled && activeRestoredId && !externalOpenedOnStart.current) {
+            focusRef.current(activeRestoredId)
+          }
+        } finally {
+          if (!cancelled) {
+            restoringSession.current = false
+            persistSessionRef.current()
+          }
+        }
+      })()
+    }
+    const flush = () => {
+      if (!restoringSession.current) persistSessionRef.current()
+    }
+    window.addEventListener('beforeunload', flush)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      cancelled = true
+      window.removeEventListener('beforeunload', flush)
+      window.removeEventListener('pagehide', flush)
+    }
   }, [])
+
+  useEffect(() => {
+    if (!restoringSession.current) persistSessionRef.current()
+  }, [docs, focusedId])
 
   // FB-21: keep the global undo/redo buttons in sync with the focused SEQUENCE window's
   // OVE history. Selecting the past/future-length signature via the dock's subscription

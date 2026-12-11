@@ -28,8 +28,33 @@ describe('the actions of the Oligos section', () => {
     expect(from).toBeGreaterThan(-1)
     expect(to).toBeGreaterThan(from)
     const header = src.slice(from, to)
-    for (const label of ['Number oligos\n', 'Copy\n']) expect(header, label).toContain(label)
+    for (const label of ['Number oligos\n', "'Copy new' : 'Copy'", 'Copy all\n']) expect(header, label).toContain(label)
     expect(header).not.toMatch(/flex: 1 \}\} \/>/)
+    expect(header).not.toMatch(/marginLeft:\s*['"]auto['"]/)
+  })
+
+  it('the Family page action bar keeps oligo buttons and the Method selector clustered together with no far-right spacer', () => {
+    const familyPage = readFileSync(join(__dirname, 'FamilyPage.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    const from = familyPage.indexOf('<span style={sectionTitle}>Family oligos</span>')
+    const to = familyPage.indexOf('<OligoListChooser', from)
+    expect(from).toBeGreaterThan(-1)
+    expect(to).toBeGreaterThan(from)
+    const bar = familyPage.slice(from, to)
+    for (const label of ['Number oligos\n', 'Add to oligo tables\n', 'data-family-method=""']) expect(bar, label).toContain(label)
+    expect(bar).not.toMatch(/flex:\s*1/)
+    expect(bar).not.toMatch(/marginLeft:\s*['"]auto['"]/)
+  })
+
+  // the section PCRs (10.12.2026, his idea: one table, copied for a spreadsheet): its button is an ordinary one beside the title, like Copy of the Oligos section; blue is only the one next required step
+  it('Copy table, in the title row of the section PCRs, is an ordinary button next to the title: not blue, not minimal, no spacer', () => {
+    const section = readFileSync(join(__dirname, 'PcrSection.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    expect(section).toMatch(/className=\{stepButton\(false\)\} onClick=\{onCopy\}/)
+    expect(section).not.toMatch(/bp3-intent-primary/)
+    const from = section.indexOf('<span style={sectionTitle}>PCRs</span>')
+    const to = section.indexOf('Copy table\n', from)
+    expect(from).toBeGreaterThan(-1)
+    expect(to).toBeGreaterThan(from)
+    expect(section.slice(from, to)).not.toMatch(/flex: 1/)
   })
 
   it('starts folded: it is open only where its store says "1", and it holds no copy of that in state', () => {
@@ -72,7 +97,7 @@ describe('the actions of the Oligos section', () => {
     // what the buttons do moved to oligoListActions.ts on 12.11.2026 (tested there by running it: oligoListActions.test.ts); the view hands the CHOSEN list to both
     expect(src).toMatch(/numberNewOligos\(\{ chosen: chosen!, refreshFiles: tables\.refreshFiles, newOligos, rename: onRenamePrimer \}\)/)
     // (the name-clash check reads the names the oligos are WRITTEN under, `newOligos`: the call no longer hands over the plan's own list of oligos, package 6 cui1-05)
-    expect(src).toMatch(/addNewOligosToList\(\{ chosen: chosen!, refreshFiles: tables.refreshFiles, newOligos \}\)/)
+    expect(src).toMatch(/addNewOligosToList\(\{ chosen: chosen!, refreshFiles: tables.refreshFiles, newOligos: copyOrAddOligos \}\)/)
     expect(src).not.toMatch(/writeOligosIntoTable|namesForNew/) // the view decides nothing of the chain itself
     expect(src).not.toMatch(/tables\.addOligos\(chosen\.name/) // and not first into a copy of the app's own
     expect(src).not.toMatch(/Custom cloning oligos/) // the old fixed entry
@@ -104,6 +129,7 @@ describe('the actions of the Oligos section', () => {
       const header = design.slice(from, to)
       for (const label of ['Number oligos\n', 'Copy\n']) expect(header, label).toContain(label)
       expect(header).not.toMatch(/flex: 1 \}\} \/>/)
+      expect(header).not.toMatch(/marginLeft:\s*['"]auto['"]/)
     })
 
     it('the oligos are named and entered by the functions of Custom cloning, into the CHOSEN list, and the view decides nothing of the chain itself', () => {
@@ -139,5 +165,6 @@ describe('the Open product button of the Golden Gate window', () => {
     expect(from).toBeGreaterThan(0)
     expect(header.length).toBeGreaterThan(0)
     expect(header).not.toMatch(/flex: 1 \}\} \/>/)
+    expect(header).not.toMatch(/marginLeft:\s*['"]auto['"]/)
   })
 })

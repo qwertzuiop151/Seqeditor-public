@@ -52,8 +52,15 @@ export function openFind(editorName: string): void {
  * draws exactly the layers handed to it here (`searchLayersSelector` returns the temporary layers
  * alone when there is no search text). `matchNumber` still picks the emphasised one.
  */
-export function showMatches(editorName: string, matches: UnifiedMatch[]): void {
-  store.dispatch(oveActions.updateSearchText('', { editorName }))
+export function showMatches(editorName: string, matches: UnifiedMatch[], opts?: { keepPosition?: boolean }): void {
+  // Only clear OVE's own searchText when it is non-empty: dispatching updateSearchText('') unconditionally resets matchNumber to 0,
+  // which makes RowView jump to the first match at the top of the map whenever the document changes while Find is open (issue #253).
+  if (getSlice(editorName).findTool?.searchText) {
+    store.dispatch(oveActions.updateSearchText('', { editorName }))
+  }
+  if (opts?.keepPosition) {
+    store.dispatch(oveActions.updateMatchNumber(-1, { editorName }))
+  }
   const searchLayers = matches
     .filter((m) => m.kind === 'sequence')
     .map((m) => ({

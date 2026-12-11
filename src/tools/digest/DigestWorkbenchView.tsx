@@ -15,7 +15,7 @@
 // What the single window adds: the comparison can be run on linear molecules, a second plasmid can
 // be added to a digest planned for one, and a suggested digest opens under Manual with its enzymes
 // ticked, where one can be added or dropped.
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PlasmidPicker, { usePlasmidSelection } from './PlasmidPicker'
 import { plasmidShapeOf, type CompareResult, type PlasmidInput } from './comparator'
 import type { DigestJob } from './digestJob'
@@ -23,6 +23,7 @@ import { useDigestJob } from './useDigestJob'
 import { ComparatorResults } from './ComparatorResults'
 import OptimalDigestBody, { useOptimalDigestPlan } from './OptimalDigestBody'
 import ManualDigestPanel from './ManualDigestPanel'
+import DigestVectorMap from './DigestVectorMap'
 import DigestOptionsControls, { OptionsField } from './DigestOptionsControls'
 import { DEFAULT_DIGEST_OPTIONS, cutPositionsByEnzyme, type DigestOptions } from './digestModel'
 import { fastDigestEnzymeDefs } from './fastDigestSet'
@@ -30,6 +31,7 @@ import { manualNamesFor, plasmidSummary, plasmidsButtonLabel, suggestionKind, ty
 import TopologyToggle from '../TopologyToggle'
 // R61: the chosen source is pressed, not blue; blue is the one next step (Use selection, Restore defaults).
 import { segmentButtonClass } from '../../ui/segmentButton'
+import SplitHandle, { useStoredShare } from '../../ui/SplitHandle'
 import { useEnzymeDefs } from '../../enzymes/useEnzymeUniverse'
 import { useLiveCandidates, withLiveSequence } from './useLiveCandidates'
 import { useUniverseCutsitesReadyFor } from '../../enzymes/universeCutsites'
@@ -63,11 +65,23 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
   const [chosen, setChosen] = useState<string[]>([])
   // the count of cutting enzymes and combinations of the suggested digests, shown at the end of the settings row
   const [summary, setSummary] = useState('')
+  // Issue #245 (Variant B): active enzymes for the right-hand vector map + draggable split share.
+  const [suggestedEnzymes, setSuggestedEnzymes] = useState<string[]>([])
+  const [mapShare, setMapShare] = useStoredShare('seqeditor.digest.mapSplit.v1', 0.58)
+  const splitRef = useRef<HTMLDivElement>(null)
+  const onSuggestedEnzymes = useCallback((next: string[]) => setSuggestedEnzymes(next), [])
 
   const plasmids = useMemo(() => applied.map((p) => ({ ...withLiveSequence(p, candidates), circular })), [applied, candidates, circular])
   // subscribed, so a suggestion opens under Manual with the names of the enzyme set in force (whole-app review packet 3)
   const library = useEnzymeDefs()
   const kind = suggestionKind(plasmids.length)
+  const mapEnzymes = source === 'manual' ? chosen : suggestedEnzymes
+  const mapEmptyHint =
+    source === 'manual'
+      ? 'Select enzymes to show cut sites.'
+      : kind === 'resolution'
+        ? 'Click a digest row to show cut sites.'
+        : 'Select a digest combination to show cut sites.'
 
   const openInManual = (enzymes: string[]) => {
     setChosen(manualNamesFor(enzymes, library))
@@ -151,14 +165,50 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
 
       {plasmids.length === 0 ? (
         <div style={{ ...toolBody, opacity: 0.6 }}>No plasmid selected.</div>
-      ) : source === 'manual' ? (
-        <div style={toolBody} data-fit-scroll>
-          <ManualDigestPanel plasmids={plasmids} chosen={chosen} onChosenChange={setChosen} />
-        </div>
-      ) : kind === 'resolution' ? (
-        <SuggestedForOne plasmid={plasmids[0]} opts={opts} onOpenInManual={openInManual} onSummary={setSummary} onRestoreDefaults={() => setOpts(DEFAULT_DIGEST_OPTIONS)} />
       ) : (
-        <SuggestedForSeveral plasmids={plasmids} opts={opts} setOpts={setOpts} onOpenInManual={openInManual} />
+        <div ref={splitRef} style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
+          <div style={{ flex: `0 0 ${mapShare * 100}%`, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            {source === 'manual' ? (
+              <div style={toolBody} data-fit-scroll>
+                <ManualDigestPanel plasmids={plasmids} chosen={chosen} onChosenChange={setChosen} />
+              </div>
+            ) : kind === 'resolution' ? (
+              <SuggestedForOne
+                plasmid={plasmids[0]}
+                opts={opts}
+                onOpenInManual={openInManual}
+                onSummary={setSummary}
+                onRestoreDefaults={() => setOpts(DEFAULT_DIGEST_OPTIONS)}
+                onActiveEnzymesChange={onSuggestedEnzymes}
+              />
+            ) : (
+              <SuggestedForSeveral
+                plasmids={plasmids}
+                opts={opts}
+                setOpts={setOpts}
+                onOpenInManual={openInManual}
+                onActiveEnzymesChange={onSuggestedEnzymes}
+              />
+            )}
+          </div>
+          <SplitHandle
+            direction="col"
+            share={mapShare}
+            onShare={setMapShare}
+            containerRef={splitRef}
+            resetShare={0.58}
+            label="digest results and vector map"
+          />
+          <div style={{ flex: '1 1 0', minWidth: 240, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <DigestVectorMap
+              plasmids={plasmids}
+              enzymes={mapEnzymes}
+              circular={circular}
+              library={library}
+              emptyHint={mapEmptyHint}
+            />
+          </div>
+        </div>
       )}
     </div>
   )
@@ -174,6 +224,7 @@ function SuggestedForOne({
   onOpenInManual,
   onSummary,
   onRestoreDefaults,
+  onActiveEnzymesChange,
 }: {
   plasmid: PlasmidInput
   opts: DigestOptions
@@ -182,11 +233,12 @@ function SuggestedForOne({
   onRestoreDefaults: () => void
   /** The count of cutting enzymes and combinations, shown at the end of the settings row (it was a row of its own above the gel). */
   onSummary: (text: string) => void
+  onActiveEnzymesChange: (enzymes: string[]) => void
 }) {
   const planned = useOptimalDigestPlan(plasmid.sequence, plasmid.circular, opts)
   const text = planned ? `${formatNumber(planned.cutters.length)} cutting enzymes · ${formatNumber(planned.combos.length)} combinations` : ''
   useEffect(() => onSummary(text), [text, onSummary])
-  return <OptimalDigestBody planned={planned} onOpenInManual={onOpenInManual} opts={opts} onRestoreDefaults={onRestoreDefaults} />
+  return <OptimalDigestBody planned={planned} onOpenInManual={onOpenInManual} opts={opts} onRestoreDefaults={onRestoreDefaults} onActiveEnzymesChange={onActiveEnzymesChange} />
 }
 
 /** Two or more plasmids: the digests that give each of them a distinct band pattern. */
@@ -195,11 +247,13 @@ function SuggestedForSeveral({
   opts,
   setOpts,
   onOpenInManual,
+  onActiveEnzymesChange,
 }: {
   plasmids: PlasmidInput[]
   opts: DigestOptions
   setOpts: (o: DigestOptions) => void
   onOpenInManual: (enzymes: string[]) => void
+  onActiveEnzymesChange: (enzymes: string[]) => void
 }) {
   // The comparison reads each plasmid's cut sites from the shared cache; until the background scan
   // has filled it (a plasmid added from the folder was never open), the result area shows a spinner.
@@ -216,5 +270,5 @@ function SuggestedForSeveral({
   )
   const result = useDigestJob<CompareResult>(job)
   if (!result) return <CutsitesPending />
-  return <ComparatorResults result={result} opts={opts} setOpts={setOpts} hideOptions onOpenInManual={onOpenInManual} />
+  return <ComparatorResults result={result} opts={opts} setOpts={setOpts} hideOptions onOpenInManual={onOpenInManual} onActiveEnzymesChange={onActiveEnzymesChange} />
 }

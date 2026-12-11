@@ -14,7 +14,7 @@ import { describePair } from './overhangPairing'
 import { enzymeGeometry, type EnzymeGeometry } from './enzymeGeometry'
 import { type TubeDesign } from './typeIISDesign'
 import type { Tpl } from './primerDesign'
-import type { CloningPlan, DesignedPrimer, EnzymeReport, Junction, MadeBy, MadePart, PartTemplate, StageInfo } from './cloningTypes'
+import type { CloningPlan, DesignedPrimer, EnzymeReport, Junction, MadeBy, MadePart, OverlapRefusal, PartTemplate, StageInfo } from './cloningTypes'
 import { indicesOf } from '../../util/dna'
 
 export interface PreparedParts {
@@ -46,6 +46,10 @@ export interface OverlapChoice {
   notes?: string[]
   /** The amplicons the overlap can be on at this junction (`overlapOnOf` of every carrier that has a valid overlap and that the lab's rules allow): what the switch of the junction offers. */
   canBeOn?: ('left' | 'right')[]
+  /** Why the overlap cannot be on each amplicon that is not in `canBeOn` (`Junction.cannotBeOn`). */
+  cannotBeOn?: Partial<Record<'left' | 'right', OverlapRefusal>>
+  /** The amplicons the overlap can be on only as the best possible one there (`Junction.weakOn`). */
+  weakOn?: Partial<Record<'left' | 'right', OverlapRefusal>>
 }
 
 /**
@@ -402,7 +406,7 @@ function junctionsOfTube(prepared: PreparedParts, tube: PlannedTube, firstIndex:
       const right = tube.molecules[(i + 1) % tube.molecules.length]
       const where = j.carrier === 'left' ? `last ${j.length} bases of ${left.name}, carried by the forward primer of ${right.name}` : `first ${j.length} bases of ${right.name}, carried by the reverse primer of ${left.name}`
       for (const note of j.notes ?? []) warnings.push(`Junction ${left.name} | ${right.name}: ${note}`)
-      out.push({ index: firstIndex + out.length, leftPart: left.name, rightPart: right.name, kind: 'overlap', sequence: j.sequence, stage: tube.stage, start: j.start, gc: j.gc, where, afterPart: userIndexEndingAt(prepared, left.start + left.length), overlapOn: overlapOnOf(j.carrier), ...(j.canBeOn ? { canBeOn: j.canBeOn } : {}) })
+      out.push({ index: firstIndex + out.length, leftPart: left.name, rightPart: right.name, kind: 'overlap', sequence: j.sequence, stage: tube.stage, start: j.start, gc: j.gc, where, afterPart: userIndexEndingAt(prepared, left.start + left.length), overlapOn: overlapOnOf(j.carrier), ...(j.canBeOn ? { canBeOn: j.canBeOn } : {}), ...(j.cannotBeOn ? { cannotBeOn: j.cannotBeOn } : {}), ...(j.weakOn ? { weakOn: j.weakOn } : {}) })
     }
   }
   return out

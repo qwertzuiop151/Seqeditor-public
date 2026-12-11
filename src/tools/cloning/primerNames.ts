@@ -67,24 +67,74 @@ export function oligosMissingFromList<T extends { sequence: string }>(newOligos:
 }
 
 /**
+ * Matches an oligo by normalized bases in `oligos` (preferring a row with the same name when several rows share bases).
+ * Returns `undefined` when no loaded active table holds those bases.
+ */
+export function findExistingOligo(oligos: readonly Oligo[], sequence: string, name?: string): Oligo | undefined {
+  const target = primerBases(sequence)
+  if (!target) return undefined
+  let first: Oligo | undefined
+  const want = name ? cleanPrimerName(name).toLowerCase() : ''
+  for (const o of oligos) {
+    if (primerBases(o.sequence) !== target) continue
+    if (!first) first = o
+    if (want && cleanPrimerName(o.name).toLowerCase() === want) return o
+  }
+  return first
+}
+
+/**
+ * Where an existing oligo lives in this PC's active oligo tables (`Oligo.source`, or `''` when matched against a table whose entries carry no source label), matched by bases
+ * (preferring a row with the same name when several rows share bases). Returns `undefined` when the oligo is not in any active table on this PC (e.g. a saved `.seqcloning` opened
+ * on another PC, issue #239).
+ */
+export function findExistingOligoSource(oligos: readonly Oligo[], sequence: string, name?: string): string | undefined {
+  const hit = findExistingOligo(oligos, sequence, name)
+  return hit ? (hit.source ?? '') : undefined
+}
+
+/**
+ * Formats the purpose subtitle of an existing oligo so the user sees WHICH table it came from, or that it came from a saved file and is not in this PC's active tables (issue #239).
+ */
+export function existingOligoPurpose(purpose: string, source: string | undefined, tablesReading: boolean): string {
+  if (tablesReading) return purpose
+  if (source === undefined) {
+    return purpose.includes('(existing oligo)') ? purpose.replace('(existing oligo)', '(from saved file, not in the oligo tables)') : `${purpose} (from saved file, not in the oligo tables)`
+  }
+  if (!source) return purpose
+  return purpose.includes('(existing oligo)') ? purpose.replace('(existing oligo)', `(existing oligo in ${source})`) : `${purpose} (in ${source})`
+}
+
+/**
  * The plan with every oligo that has a name of its own under that name, in the oligo list, in the PCRs that name it, in the steps and in the warnings.
  * Every oligo is named by `ownPrimerName`: by the chosen list (`listNames`, listNamesByBases) where that holds it; an existing oligo (one of the lab's tables) otherwise keeps the name it has
- * there; a new one otherwise has its remembered name. Without any name of its own the plan itself is returned.
+ * there — EXCEPT when `activeOligos` is supplied and that existing oligo is not in any active table on this PC (saved file from another PC, issue #239), in which case user renames in `names`
+ * apply while its saved name stands if not renamed; a new one otherwise has its remembered name. Without any name of its own the plan itself is returned.
  */
-export function applyPrimerNames(plan: CloningPlan, names: PrimerNames, listNames: ReadonlyMap<string, string> = new Map()): CloningPlan {
+export function applyPrimerNames(plan: CloningPlan, names: PrimerNames, listNames: ReadonlyMap<string, string> = new Map(), activeOligos?: readonly Oligo[]): CloningPlan {
   const rename = new Map<string, string>()
+  const promoted = new Set<string>()
   for (const p of plan.primers) {
-    const own = ownPrimerName(p.sequence, names, listNames, p.existing ? p.name : undefined)
+    const tableHit = activeOligos ? findExistingOligo(activeOligos, p.sequence, p.name) : undefined
+    if (!p.existing && tableHit) promoted.add(p.name)
+    const heldLocally = !p.existing || !activeOligos || tableHit !== undefined
+    const tableName = tableHit ? tableHit.name : (p.existing && heldLocally ? p.name : undefined)
+    const own = ownPrimerName(p.sequence, names, listNames, tableName)
     if (own && own !== p.name) rename.set(p.name, own)
   }
-  if (!rename.size) return plan
+  if (!rename.size && !promoted.size) return plan
   // one pass over every old name at once, longest first, so that swapping "Primer 1" and "Primer 2" cannot chain and "Primer 1" never eats "Primer 10"
   const keys = [...rename.keys()].sort((a, b) => b.length - a.length)
-  const re = new RegExp(`(?<![\\w])(${keys.map(escapeRe).join('|')})(?![\\w])`, 'g')
-  const text = (s: string) => s.replace(re, (m) => rename.get(m) ?? m)
+  const re = keys.length ? new RegExp(`(?<![\\w])(${keys.map(escapeRe).join('|')})(?![\\w])`, 'g') : null
+  const text = (s: string) => (re ? s.replace(re, (m) => rename.get(m) ?? m) : s)
   return {
     ...plan,
-    primers: plan.primers.map((p) => ({ ...p, name: rename.get(p.name) ?? p.name, warning: p.warning === undefined ? undefined : text(p.warning) })),
+    primers: plan.primers.map((p) => ({
+      ...p,
+      ...(promoted.has(p.name) ? { existing: true } : {}),
+      name: rename.get(p.name) ?? p.name,
+      warning: p.warning === undefined ? undefined : text(p.warning),
+    })),
     amplicons: plan.amplicons.map((a) => ({ ...a, primers: [rename.get(a.primers[0]) ?? a.primers[0], rename.get(a.primers[1]) ?? a.primers[1]] as [string, string] })),
     stages: plan.stages.map((s) => ({ ...s, reactions: s.reactions.map((r) => ({ ...r, text: text(r.text) })) })),
     warnings: plan.warnings.map(text),
@@ -96,9 +146,12 @@ export function applyPrimerNames(plan: CloningPlan, names: PrimerNames, listName
  * The names the plan shows for the oligos that have a name of their own (not the planners' number), by sequence: what a saved document keeps of the names, so that a file read again names the oligos as
  * the window showed them (the names a table gave are in it, as `applyPrimerNames` put them, and not what was remembered). An existing oligo keeps its name in the table and is not in it.
  */
-export function displayedPrimerNames(plan: CloningPlan, defaults: ReadonlyMap<string, string>): PrimerNames {
+export function displayedPrimerNames(plan: CloningPlan, defaults: ReadonlyMap<string, string>, activeOligos?: readonly Oligo[]): PrimerNames {
   const out: PrimerNames = {}
-  for (const p of plan.primers) if (!p.existing && p.name !== (defaults.get(primerKey(p.sequence)) ?? p.name)) out[primerKey(p.sequence)] = p.name
+  for (const p of plan.primers) {
+    const editableExisting = !!p.existing && !!activeOligos && findExistingOligoSource(activeOligos, p.sequence, p.name) === undefined
+    if ((!p.existing || editableExisting) && p.name !== (defaults.get(primerKey(p.sequence)) ?? p.name)) out[primerKey(p.sequence)] = p.name
+  }
   return out
 }
 

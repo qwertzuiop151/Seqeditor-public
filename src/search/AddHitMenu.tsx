@@ -5,10 +5,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { addToMenuItems, type BlockMenuItem } from '../designer/designBlockMenu'
+import { replacePartMenuItems } from '../tools/cloning/addToAssembly'
 import type { QuickOpenFolder } from '../io/quickOpen'
 import { useMenuUnderButton } from '../ui/useMenuUnderButton'
 import { isActivationKey } from '../util/keyActivate'
-import { addHitToAssembly, addHitToBlock } from './addLibraryHitToCloning'
+import { addHitToAssembly, addHitToBlock, replaceHitInAssembly } from './addLibraryHitToCloning'
 import type { FlatHit, SearchMode } from './librarySearch'
 
 /** The text of the button; the menu it opens carries the full names of the destinations. */
@@ -69,10 +70,13 @@ export default function AddHitMenu({ hit, mode, folders, matches = 1 }: { hit: F
     setItems((cur) =>
       cur
         ? null
-        : addToMenuItems(
-            () => void addHitToAssembly(folders, hit, mode),
-            (designKey, blockId) => void addHitToBlock(folders, hit, mode, designKey, blockId),
-          ),
+        : [
+            ...addToMenuItems(
+              (memberId) => void (memberId ? addHitToAssembly(folders, hit, mode, memberId) : addHitToAssembly(folders, hit, mode)),
+              (designKey, blockId) => void addHitToBlock(folders, hit, mode, designKey, blockId),
+            ),
+            ...replacePartMenuItems((partId, memberId) => void replaceHitInAssembly(folders, hit, mode, partId, memberId)),
+          ],
     )
 
   return (

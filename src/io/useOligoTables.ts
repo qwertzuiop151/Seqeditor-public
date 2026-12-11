@@ -37,7 +37,7 @@ async function readFolderEntry(folder: QuickOpenFolder) {
     try {
       const file = await readFolderFile(folder, rel)
       const parse = parseOligoTable(file.name, await file.arrayBuffer())
-      if (parse.oligos.length) parses.push(parse)
+      if (parse.oligos.length) parses.push({ ...parse, oligos: parse.oligos.map((o) => ({ ...o, source: rel })) })
       else skippedFiles++
     } catch {
       skippedFiles++ // unreadable (locked, corrupt): counted with the rest, never dropped silently
@@ -390,7 +390,16 @@ export function useOligoTables(active: boolean): OligoTablesApi {
   const toggleTable = useCallback((id: string) => commit((current) => current.map((t) => (oligoSourceId(t) === id ? { ...t, active: !isOligoSourceActive(t) } : t))), [])
   const clear = useCallback(() => commit(() => []), [])
 
-  const merged = useMemo(() => mergeOligoTables(tables.filter(isOligoSourceActive).map((t) => t.parse)), [tables])
+  const merged = useMemo(
+    () =>
+      mergeOligoTables(
+        tables.filter(isOligoSourceActive).map((t) => ({
+          ...t.parse,
+          oligos: t.parse.oligos.map((o) => (o.source ? o : { ...o, source: t.name })),
+        })),
+      ),
+    [tables],
+  )
 
   return { tables, busy, reading, merged, addFiles, addFolder, rescan, refreshFiles, removeTable, toggleTable, clear }
 }

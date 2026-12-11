@@ -1,6 +1,6 @@
 // FB-27 — preload bridge for native Quick-open. Exposes a NARROW, read-only folder API
 // to the renderer over contextIsolation. Nothing else from Node/Electron is surfaced.
-const { contextBridge, ipcRenderer, webUtils } = require('electron')
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron')
 
 contextBridge.exposeInMainWorld('seqEditorNative', {
   // Open the OS folder picker; resolves to the chosen absolute path, or null if cancelled.
@@ -46,6 +46,8 @@ contextBridge.exposeInMainWorld('seqEditorNative', {
   previousRunFindings: () => ipcRenderer.invoke('diag:previousRunFindings'),
   // issue #234: the machine as the main process sees it (graphics path, displays, remote session, power, memory) for the environment block of an issue report
   environment: () => ipcRenderer.invoke('diag:environment'),
+  // Live codon-usage lookup against FDA CoCoPUTs (dnahive.fda.gov), routed through main-process net.fetch.
+  fetchCocoputs: (url) => ipcRenderer.invoke('codon:fetchCocoputs', url),
   // The `.sbd` SEED shipped with the app: a real SeqBuilder file that "Save as .sbd" patches into
   // the construct being saved. It lives beside main.cjs and is read here rather than fetched by the
   // renderer — a fetch over file:// is the failure this app has already had once (issue #139).
@@ -81,6 +83,16 @@ contextBridge.exposeInMainWorld('seqEditorNative', {
   // Tours (src/tour/): whether they start by themselves. Main says no under a remote-debugging port (every harness and gate), unless SEQEDITOR_TOURS=on.
   toursEnabled: () => {
     try { return ipcRenderer.sendSync('tour:enabled') === true } catch { return false }
+  },
+  // issue #254 — manual UI scaling for the entire app window (70%..150%), applied natively via Chromium webFrame zoom.
+  setZoomFactor: (factor) => {
+    try {
+      const n = Number(factor)
+      if (Number.isFinite(n) && n >= 0.5 && n <= 2.0) webFrame.setZoomFactor(n)
+    } catch { /* best effort */ }
+  },
+  getZoomFactor: () => {
+    try { return webFrame.getZoomFactor() } catch { return 1 }
   },
   onOpenPaths: (cb) => {
     ipcRenderer.on('app:open-paths', (_e, paths) => cb(Array.isArray(paths) ? paths : []))

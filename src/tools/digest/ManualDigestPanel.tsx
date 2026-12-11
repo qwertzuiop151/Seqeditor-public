@@ -200,7 +200,7 @@ export default function ManualDigestPanel({
         </div>
       </div>
 
-      <div style={{ flex: '1 1 420px', minWidth: 320, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ flex: '1 1 320px', minWidth: 240, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {chosen.length === 0 ? (
           <div style={{ opacity: 0.6, fontSize: 12.5 }}>
             Select enzymes to digest with.
@@ -217,7 +217,9 @@ export default function ManualDigestPanel({
               </span>
             </div>
 
-            <VirtualGel lanes={lanes} seqLen={maxLen} />
+            <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+              <VirtualGel lanes={lanes} seqLen={maxLen} />
+            </div>
 
             {deadEverywhere.length > 0 && (
               <div style={note}>
@@ -356,7 +358,7 @@ function LaneNotes({
   )
 }
 
-const picker: CSSProperties = { flex: '0 0 280px', display: 'flex', flexDirection: 'column', gap: 6 }
+const picker: CSSProperties = { flex: '0 0 250px', display: 'flex', flexDirection: 'column', gap: 6 }
 const searchInput: CSSProperties = {
   width: '100%',
   background: CHROME_INPUT_BG,

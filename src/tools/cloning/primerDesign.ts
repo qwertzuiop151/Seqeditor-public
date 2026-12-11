@@ -14,6 +14,7 @@
 // repeat of its template (a part of a mitogenome) and no length has a unique 3' end at all, the best candidate by the G/C rules is taken and
 // says how many sites its 3' end matches (`notes`; issues #243 and #240, a project rule). A unique 3' end is always taken where one exists.
 import { primerTm } from '../../seqview/primerTm'
+import { standardMeltingTemperature } from './standardMeltingTemperature'
 import { revComp } from '../../util/dna'
 import { siteCount } from './pcrSim'
 import type { CloningRules } from './cloningTypes'
@@ -126,6 +127,9 @@ export function chooseAnnealing(
   let relaxedChoice: AnnealingChoice | null = null
   // lengths that miss a G/C rule, kept for the pass that accepts a miss
   const misses: { ann: string; gc: number; clamp: number; deficit: number }[] = []
+  // lengths that carry too few G/C but whose last five nt pass and that melt as high as the standard annealing part (A/T-rich template: the same hold with a longer part, a project rule); tried when no length passes the G/C count
+  const byTm: { ann: string; gc: number; clamp: number }[] = []
+  const tmStandard = standardMeltingTemperature(rules.minAnnealLen, rules.minAnnealGc)
   // lengths that pass the G/C rules and whose 3' end is not unique, kept for the last resort of the pass that accepts a miss
   const shared: { ann: string; gc: number; clamp: number; deficit: number }[] = []
   for (let n = rules.minAnnealLen; tailLen + n <= rules.maxPrimerLen; n++) {
@@ -137,6 +141,7 @@ export function chooseAnnealing(
     if (gc < rules.minAnnealGc || clamp < rules.clampGc) {
       if (gc < rules.minAnnealGc) reasons.gc = true
       if (clamp < rules.clampGc) reasons.clamp = true
+      if (gc < rules.minAnnealGc && clamp >= rules.clampGc && (primerTm(ann) ?? -Infinity) >= tmStandard) byTm.push({ ann, gc, clamp })
       if (rules.allowRuleMisses) misses.push({ ann, gc, clamp, deficit: Math.max(0, rules.minAnnealGc - gc) + Math.max(0, rules.clampGc - clamp) })
       continue
     }
@@ -149,6 +154,14 @@ export function chooseAnnealing(
       continue
     }
     return { ok: true, choice: { annealing: ann, annealingGc: gc, clampGc: clamp, tm: primerTm(ann) } }
+  }
+  // no length has the G/C: one that melts as high as the standard part is as good, and its 3' end must be unique all the same
+  for (const c of byTm) {
+    if (siteCount(template.seq, template.circular, c.ann, rules.maxOffTargetRun + 1, 2) !== 1) {
+      reasons.unique = true
+      continue
+    }
+    return { ok: true, choice: { annealing: c.ann, annealingGc: c.gc, clampGc: c.clamp, tm: primerTm(c.ann) } }
   }
   if (relaxedChoice) return { ok: true, choice: relaxedChoice }
   if (misses.length) {
@@ -178,7 +191,7 @@ export function chooseAnnealing(
   if (sawAny) {
     const parts: string[] = []
     // where the G/C rules are labels (the second pass), a candidate that misses them is no refusal: only what is still in the way is named
-    if (reasons.gc && !rules.allowRuleMisses) parts.push(`fewer than ${rules.minAnnealGc} G/C`)
+    if (reasons.gc && !rules.allowRuleMisses) parts.push(`fewer than ${rules.minAnnealGc} G/C, and none melts at ${Math.round(tmStandard)} °C like the standard part`)
     if (reasons.clamp && !rules.allowRuleMisses) parts.push(`fewer than ${rules.clampGc} G/C in the last five nt`)
     if (reasons.unique) parts.push('its 3′ end is not unique on the template')
     reason = `no annealing part of ${rules.minAnnealLen} to ${rules.maxPrimerLen - tailLen} nt passes (${parts.join('; ') || 'too long with the tail'})`

@@ -10,7 +10,7 @@ import { cutPositionsByEnzyme, digestSettingsConflicts, isDefaultDigestOptions, 
 import type { DigestJob } from './digestJob'
 import { useDigestJob } from './useDigestJob'
 import { fastDigestEnzymeDefs } from './fastDigestSet'
-import VirtualGel, { type GelLane } from './VirtualGel'
+import VirtualGel, { wrapLabel, type GelLane } from './VirtualGel'
 import { bandsLargestFirst } from './gelModel'
 import { MethylationBadges } from '../../enzymes/MethylationBadge'
 import { enzymeNameWithKitNumber } from '../../enzymes/enzymeDisplayName'
@@ -40,6 +40,7 @@ export default function OptimalDigestBody({
   onOpenInManual,
   opts,
   onRestoreDefaults,
+  onActiveEnzymesChange,
 }: {
   planned: DigestResult | null
   /** Offered on a row shown alone: take its enzymes into a digest that can be changed by hand. */
@@ -48,6 +49,8 @@ export default function OptimalDigestBody({
   opts?: DigestOptions
   /** Put the settings back to the defaults; offered when no digest meets the settings and they differ from the defaults. */
   onRestoreDefaults?: () => void
+  /** Reports the enzymes of the clicked row (or empty when all combinations are shown) so the vector map updates. */
+  onActiveEnzymesChange?: (enzymes: string[]) => void
 }) {
   // Which combination the gel shows: null = all of them (the default — the whole shortlist side by
   // side is what makes it a shortlist), a number = that one alone. Issue #98: with ten lanes the
@@ -56,6 +59,12 @@ export default function OptimalDigestBody({
   const [sel, setSel] = useState<number | null>(null)
   // A fresh plan re-ranks the list, so combination 7 is no longer the same digest. Drop back to all.
   useEffect(() => setSel(null), [planned])
+
+  const activeEnzymes =
+    planned && sel !== null && sel < planned.combos.length ? planned.combos[sel].enzymes : EMPTY_ENZYMES
+  useEffect(() => {
+    onActiveEnzymesChange?.(activeEnzymes)
+  }, [activeEnzymes, onActiveEnzymesChange])
 
   if (!planned) return <CutsitesPending />
   const result = planned
@@ -86,6 +95,9 @@ export default function OptimalDigestBody({
     fragments: c.fragments,
   })
   const lanes: GelLane[] = selIdx === null ? result.combos.map(laneOf) : [laneOf(result.combos[selIdx])]
+  // Reserve the label height of the tallest lane in this shortlist so clicking between 1-line and
+  // 2-line enzyme combinations never shifts the table vertically.
+  const stableLabelLines = Math.max(1, ...result.combos.map((c) => wrapLabel(laneOf(c).label).length))
 
   return (
     <div style={body} data-fit-scroll>
@@ -114,14 +126,16 @@ export default function OptimalDigestBody({
             screen (UX review 09.10., S3-11). */}
         <span style={{ fontSize: 12, opacity: 0.6, marginLeft: 'auto' }}>Click a row to show that digest alone.</span>
       </div>
-      <VirtualGel lanes={lanes} seqLen={result.seqLen} dataTour="digest-gel" />
+      <div style={gelScroll}>
+        <VirtualGel lanes={lanes} seqLen={result.seqLen} dataTour="digest-gel" minLabelLines={stableLabelLines} />
+      </div>
       <table style={table} data-tour="digest-digests">
         <thead>
           <tr>
-            <th style={th}></th>
-            <th style={th}>#</th>
+            <th style={markerCol}></th>
+            <th style={rankCol}>#</th>
             <th style={th}>Enzymes</th>
-            <th style={th}>Bands</th>
+            <th style={bandsCol}>Bands</th>
             <th style={th}>Fragment sizes (bp)</th>
           </tr>
         </thead>
@@ -136,15 +150,15 @@ export default function OptimalDigestBody({
               title={i === selIdx ? 'Show all combinations' : 'Show this combination alone'}
               style={{ cursor: 'pointer', background: i === selIdx ? 'rgba(74,144,217,0.28)' : 'transparent' }}
             >
-              <td style={{ ...td, color: '#4a90d9', fontWeight: 700 }}>{i === selIdx ? '▶' : ''}</td>
-              <td style={td}>{i + 1}</td>
+              <td style={{ ...markerCell, color: '#4a90d9', fontWeight: 700 }}>{i === selIdx ? '▶' : ''}</td>
+              <td style={rankCell}>{i + 1}</td>
               <td style={{ ...td, fontWeight: 600 }}>
                 {c.enzymes.map(enzymeNameWithKitNumber).join(' + ')}
                 {/* A recommended combination can contain an enzyme that will not cut
                     plasmid from a standard dam+ strain — say so where the recommendation is. */}
                 <MethylationBadges enzymes={c.enzymes} />
               </td>
-              <td style={td}>{c.n}</td>
+              <td style={bandsCell}>{c.n}</td>
               <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{bandsLargestFirst(c.fragments).join(', ')}</td>
             </tr>
           ))}
@@ -154,10 +168,18 @@ export default function OptimalDigestBody({
   )
 }
 
+const EMPTY_ENZYMES: string[] = []
 // Shared tool-window chrome (../toolWindowStyles) — this view uses it unchanged.
-const body = toolBody
+const body: CSSProperties = { ...toolBody, overflowX: 'hidden', scrollbarGutter: 'stable' }
+const gelScroll: CSSProperties = { overflowX: 'auto', maxWidth: '100%', flex: 'none' }
 const table = toolTable
 const th = toolTh
 const td = toolTd
-// The line above the gel: what it is showing, and the way back to all of it (issue #98). It stays in view while the table of digests scrolls under it (30.11.2026).
-const gelHead: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, marginBottom: -4, ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING) }
+const markerCol: CSSProperties = { ...th, width: 26, minWidth: 26, padding: '6px 4px', textAlign: 'center' }
+const markerCell: CSSProperties = { ...td, width: 26, minWidth: 26, padding: '5px 4px', textAlign: 'center' }
+const rankCol: CSSProperties = { ...th, width: 34, minWidth: 34 }
+const rankCell: CSSProperties = { ...td, width: 34, minWidth: 34, fontVariantNumeric: 'tabular-nums' }
+const bandsCol: CSSProperties = { ...th, width: 64, minWidth: 64 }
+const bandsCell: CSSProperties = { ...td, width: 64, minWidth: 64, fontVariantNumeric: 'tabular-nums' }
+// Fixed minHeight matches the action buttons so clicking a row never pushes the gel or table down.
+const gelHead: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, minHeight: 28, marginBottom: -4, ...toolStickyBar(CHROME_BG, TOOL_BODY_PADDING) }

@@ -31,6 +31,8 @@ export interface PlasmidInput {
   /** For a plasmid loaded from a folder: WHICH file it is (`id`), and the name that tells it from another file of the same file name
    *  (`pathTitle`: its path relative to the folder, led by the folder's name when several folders are searched). */
   folderFile?: { id: string; pathTitle: string }
+  /** Parsed annotations (features/primers) when loaded from a folder rather than an open window, so the Digest vector map displays them. */
+  sequenceData?: { sequence?: string; features?: unknown; primers?: unknown }
 }
 
 /**

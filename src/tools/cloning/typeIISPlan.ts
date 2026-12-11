@@ -310,13 +310,16 @@ export function planTypeIIS(input: CloningPart[], options: TypeIISOptions = {}):
   // succeed, and designing the arcs of every one of the 2^n of them only to say so at the end was 3 s for ten parts and a minute for fourteen.
   const cannotClose = !analyses.some((a) => a.report.cleanEverywhere)
   if (stages !== 'single' && cannotClose) reasons.push('no enzyme without a site in the construct can close the circle')
+  // why one reaction was not taken (only where the steps are on Automatic): the window says it beside the steps
+  const whyNotOneReaction = stages === 'auto' ? (reasons.length ? [...new Set(reasons)].slice(0, 6) : ['one reaction with all parts together could not be designed']) : []
   if (stages !== 'single' && !cannotClose) {
     // one set of junction windows for the whole search (designChainTube)
     const candidateCache = new Map<string, CandidateSet>()
     for (const arcs of groupingsWithinBudget(prepared.parts.length, deadline, reasons)) {
       const tubes = designGrouping(prepared, arcs, analyses, rules, reasons, options.overhangs, candidateCache)
       if (!tubes) continue
-      const plan = buildPlanFromTubes(prepared, tubes, reports, [...unusable])
+      const built = buildPlanFromTubes(prepared, tubes, reports, [...unusable])
+      const plan = whyNotOneReaction.length ? { ...built, twoStepsBecause: whyNotOneReaction } : built
       if (isClean(plan)) return plan
       if (plan.verification.circleEqualsTarget) fallback = betterPlan(fallback, plan)
       reasons.push(`arcs ${arcs.map((a) => `(${a.map((i) => prepared.spans[i].name).join(' + ')})`).join(' | ')}: ${plan.verification.circleEqualsTarget ? 'the simulation finds something unintended' : 'the simulation does not reproduce the construct'} (${plan.verification.problems.join('; ')})`)

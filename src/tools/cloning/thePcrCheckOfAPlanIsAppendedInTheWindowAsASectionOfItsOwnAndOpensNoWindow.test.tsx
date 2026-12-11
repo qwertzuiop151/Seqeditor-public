@@ -53,8 +53,10 @@ describe('the PCR check appended to the plan', () => {
 
   it('the table of the PCRs appends it and opens no window: the button asks for a section, the window is asked for only by the button of the section', () => {
     const result = readFileSync(new URL('./PlanResult.tsx', import.meta.url), 'utf8')
-    // the button "PCR check" of a row appends (once per PCR) ...
-    expect(result).toMatch(/onClick=\{\(\) => setChecks\(\(c\) => \(c\.includes\(i\) \? c : \[\.\.\.c, i\]\)\)\}/)
+    // the button "PCR check" of a row of the table of the PCRs (PcrSection.tsx) asks for the check of its PCR, and the window appends it (once per PCR) ...
+    expect(result).toMatch(/onCheck=\{\(i\) => setChecks\(\(c\) => \(c\.includes\(i\) \? c : \[\.\.\.c, i\]\)\)\}/)
+    const section = readFileSync(new URL('./PcrSection.tsx', import.meta.url), 'utf8')
+    expect(section).toMatch(/onClick=\{\(\) => onCheck\(r\.index\)\}/)
     // ... and the PCR window is opened from one place only: the button of the appended section
     expect(result.match(/openToolResult\(/g)).toHaveLength(1)
     expect(result).toMatch(/onOpenWindow=\{\(\) => openPcrWindow\(a\)\}/)

@@ -73,7 +73,7 @@ export function RowTitle({ title, note, pill, afterPart, segments, overlap }: { 
 
 /** The switch of the side of a Gibson overlap in the title of its row: the labels of the two parts the junction lies between. */
 export interface RowOverlap {
-  junction: Pick<Junction, 'overlapOn' | 'canBeOn'>
+  junction: Pick<Junction, 'overlapOn' | 'canBeOn' | 'cannotBeOn' | 'weakOn'>
   leftLabel: string
   rightLabel: string
   chosen: 'left' | 'right' | undefined

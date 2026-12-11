@@ -1,11 +1,11 @@
 // The ring of the parts of the Custom cloning window: every part is an arc whose angle is its share of the circle IN BASES (a floor keeps a very short part something to point at), in the order the parts sit in the
 // finished circle, the first from the top; at each seam the junction the plan chose (an overhang, the length of an overlap) in a large field outside the ring, joined to its seam by a line from the clasp that closes the gap between the two arcs (fields of seams that lie close
 // together move apart along the ring and keep their lines). The arc under the pointer is lifted, the one the user picked has a heavier outline, a
-// small arrowhead in the arc says which strand of its source the part reads, and a part is DRAGGED along the ring to another place (the drop is drawn at the seam where it lands; Alt+arrow moves a focused part one place).
+// small arrowhead in the arc says which strand of its source the part reads, the arc is told by its label (PCR 1, PCR 2, Part 3; the name of the part is the hover title and stands in the card), and a part is DRAGGED along the ring to another place (the drop is drawn at the seam where it lands; Alt+arrow moves a focused part one place).
 // What a click or a drop does is the caller's (`PartsColumn.tsx`). A SCHEMA of the assembly, not a map of a sequence. Pure drawing and pointer handling; the model is `partsRingModel.ts`.
 import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { CHROME_MUTED, CHROME_TEXT } from '../../ui/chromeColors'
-import { JUNCTION_PILL, PART_FILL, PART_FILL_LIFTED, fitText, ringArcPath, ringMeasures, ringPoint, ringTextRoom, ringTextRun } from '../../ui/ringDrawing'
+import { JUNCTION_PILL, PART_FILL, PART_FILL_LIFTED, fitLabels, ringArcPath, ringMeasures, ringPoint, ringTextRoom, ringTextRun } from '../../ui/ringDrawing'
 import { formatNumber } from '../../util/formatNumber'
 import { isActivationKey } from '../../util/keyActivate'
 import { angleFromTop, dropIndex, dropSeamAngle, spreadLabels, type PartsRingModel } from './partsRingModel'
@@ -20,9 +20,58 @@ export const RING_LABEL_ROOM = 44
 /** The box has more room above and below the ring than the fields need (a field at the top or the bottom stands about 20 px inside the box): the drawing is cropped by this much at both ends, so that the column does not hold empty height. */
 const VERTICAL_CROP = 20
 const CHOSEN_COLOR = '#e4a15c'
+/** The angle the arrowhead of an arc takes along the ring, and with it the room the label gives up at that end. */
+const ARROW_ROOM = 0.08
 /** The clasp that holds two parts together at a junction (03.12.2026): a bar across the gap between the arcs, longer than the band is wide, this thick along the ring. */
 const CLASP_THICK = 13
 const CLASP_OVERHANG = 6
+/**
+ * The tail of an overlap, as the ring shows it (the user's sketches and live review of 10.12.2026):
+ * Two marks that say two things:
+ * - A FIXED YELLOW BAR right at the part boundary (`y = 0`), protruding past both inner and outer edges of the band (`END_OVERHANG`), marking where one part ends and the next begins; it NEVER moves when the overlap side is switched.
+ * - The OVERLAP BOX (flush with the plasmid band width, `rOut - rIn`), filled with blue and carrying a black staggered step, which MOVES across the yellow boundary to whichever side holds the overlap sequence:
+ *   - `tailOn === 'left'` (the left amplicon's reverse primer carries the first bases of the right part as a 5' tail): the overlap sits clockwise (`+y`) of the yellow boundary, inside the right part.
+ *   - `tailOn === 'right'` (the right amplicon's forward primer carries the last bases of the left part as a 5' tail): the overlap sits counterclockwise (`-y`) of the yellow boundary, inside the left part.
+ */
+const TAIL_FILL = '#ffd84a'
+const OVERHANG_FILL = '#3f8fe0'
+const END_THICK = 3.4
+const END_GAP = 1.2
+const END_OVERHANG = 6
+const STEP_WIDTH = 2.6
+
+export interface TailMark {
+  /** The fixed yellow boundary bar at the seam (`y = 0`, protruding past both edges of the band). Identical for `'left'` and `'right'`. */
+  end: { x: number; y: number; width: number; height: number }
+  /** The flush overlap clasp box in the seam's local frame (same orientation as the yellow bar, shifted along y to `+y` for `'left'` or `-y` for `'right'`). */
+  box: { x: number; y: number; width: number; height: number }
+  /** Signed tangential offset (in px along the ring from `y = 0`) of the centre of the overlap clasp box: positive (+y, clockwise) for `'left'`, negative (-y, counterclockwise) for `'right'`. */
+  boxOffset: number
+  /** The filling of the clasp (in the seam's local frame, aligned with `box`). */
+  fill: { x: number; y: number; width: number; height: number }
+  /** The black step (in the seam's local frame, aligned with `box`): the outer half along the far wall, across the middle, the inner half along the carrier's wall. */
+  step: string
+}
+
+/** The marks of a Gibson overlap seam, all in the seam's own local frame (identical orientation for the yellow bar and overlap box). The yellow bar stays fixed at `y = 0` while the flush overlap box shifts to the `+y` side for `'left'` (left primer reaches clockwise into the right part) or `-y` side for `'right'` (right primer reaches counterclockwise into the left part). */
+export function tailMarkOf(clasp: { x: number; width: number }, thick: number, tailOn: 'left' | 'right'): TailMark {
+  const wall = thick / 2
+  const carrier = tailOn === 'left' ? -1 : 1
+  const x0 = clasp.x - END_OVERHANG
+  const x1 = clasp.x + clasp.width + END_OVERHANG
+  const line = wall - STEP_WIDTH / 2 - 0.9 // the line lies against the inner edge of the outline of the clasp
+  const mid = clasp.x + clasp.width / 2
+  const boxOffset = -carrier * (END_THICK / 2 + END_GAP + wall)
+  const n = (v: number) => +v.toFixed(2)
+  return {
+    end: { x: n(x0), y: n(-END_THICK / 2), width: n(x1 - x0), height: END_THICK },
+    box: { x: n(clasp.x), y: n(boxOffset - wall), width: n(clasp.width), height: thick },
+    boxOffset: n(boxOffset),
+    fill: { x: n(clasp.x + 1.4), y: n(boxOffset - (wall - 1.4)), width: n(clasp.width - 2.8), height: n(2 * (wall - 1.4)) },
+    step: `M ${n(clasp.x + clasp.width - 1.9)} ${n(boxOffset - carrier * line)} L ${n(mid)} ${n(boxOffset - carrier * line)} L ${n(mid)} ${n(boxOffset + carrier * line)} L ${n(clasp.x + 1.9)} ${n(boxOffset + carrier * line)}`,
+  }
+}
+
 /** The same clasp, small and grey, where the next part is carried and there is no junction to name. */
 const CLASP_QUIET_THICK = 7
 
@@ -56,10 +105,12 @@ export default function PartsRing({ model, size, selectedKey, hoverKey, onHover,
   const n = model.arcs.length
   const screen = (fromTop: number) => fromTop - Math.PI / 2
   const fontPx = Math.min(15, Math.max(10, size * 0.04))
-  // along the ring the clasp of a seam covers half its thickness to each side of the gap: the arrowhead of the arc before it and the name along the arc stay clear of it
+  // along the ring, each seam claims room so arrowheads and arc names stay clear of both centred clasps and shifted Gibson overlap boxes
   const claspRoom = (CLASP_THICK / 2 + 3) / rMid
-  // the clasp of a seam lies across the band, centred on the gap: ONE definition of its box (the rotation to the seam is the element's own)
-  const claspBox = (thick: number) => ({ x: -(rOut - rIn) / 2 - CLASP_OVERHANG, y: -thick / 2, width: rOut - rIn + 2 * CLASP_OVERHANG, height: thick })
+  const shiftedClaspRoom = (END_THICK / 2 + END_GAP + CLASP_THICK + 3) / rMid
+  const boundaryRoom = (END_THICK / 2 + 3) / rMid
+  // the clasp of a seam lies across the band: centred on the gap for Type IIS/quiet seams, and flush with the plasmid band width (`overhang = 0`) shifted to one side of the fixed yellow boundary bar for Gibson overlaps.
+  const claspBox = (thick: number, overhang = CLASP_OVERHANG) => ({ x: -(rOut - rIn) / 2 - overhang, y: -thick / 2, width: rOut - rIn + 2 * overhang, height: thick })
 
   const pointerAngle = (e: PointerEvent) => {
     const r = svgRef.current!.getBoundingClientRect()
@@ -99,6 +150,19 @@ export default function PartsRing({ model, size, selectedKey, hoverKey, onHover,
     }
   }
 
+  // the room of every arc along the ring, and with it the one way the labels of the whole ring are told (`fitLabels`: all whole, else all by their numbers)
+  const runs = model.arcs.map((a, i) => {
+    const a0 = screen(a.start) + gap
+    const a1 = screen(a.end) - gap
+    const span = a1 - a0
+    const seamBefore = model.seams[(i - 1 + n) % n]
+    const seamAfter = model.seams[i]
+    const roomStart = seamBefore?.tailOn ? (seamBefore.tailOn === 'left' ? shiftedClaspRoom : boundaryRoom) : claspRoom
+    const roomEnd = seamAfter?.tailOn ? (seamAfter.tailOn === 'right' ? shiftedClaspRoom : boundaryRoom) : claspRoom
+    const hasArrow = span > 0.2 + Math.max(roomStart, roomEnd)
+    return { a0, a1, span, hasArrow, roomStart, roomEnd, run0: a0 + roomStart + (hasArrow && a.reversed ? ARROW_ROOM : 0), run1: a1 - roomEnd - (hasArrow && !a.reversed ? ARROW_ROOM : 0) }
+  })
+  const told = fitLabels(model.arcs.map((a) => a.label), fontPx, runs.map((r) => (px: number) => ringTextRoom(m, r.run0, r.run1, px)))
   const labelled = model.seams.filter((s) => s.kind !== 'none')
   const labelPx = labelled.length <= 6 ? 18 : labelled.length <= 10 ? 15 : 13
   const fieldSize = labelled.map((s) => ({ w: Math.max(46, s.label.length * (labelPx * 0.6 + 2) + 18), h: labelPx + 12 }))
@@ -127,17 +191,14 @@ export default function PartsRing({ model, size, selectedKey, hoverKey, onHover,
           const selected = selectedKey === key
           const lifted = selected || hoverKey === key
           const dragged = drag?.index === i
-          const a0 = screen(a.start) + gap
-          const a1 = screen(a.end) - gap
+          const { a0, a1, hasArrow, roomStart, roomEnd, run0, run1 } = runs[i]
           const arc = ringArcPath(m, a0, a1)
-          const span = a1 - a0
           const pathId = `${uid}p${i}`
-          // the name runs along the arc, with room kept for the arrowhead at the end the strand points to
-          const pad = 0.08 + claspRoom
-          const text = fitText(a.name, ringTextRoom(m, a0 + pad, a1 - pad, fontPx), 3)
-          const tip = a.reversed ? a0 + claspRoom + 0.015 : a1 - claspRoom - 0.015
-          const base = a.reversed ? a0 + claspRoom + 0.075 : a1 - claspRoom - 0.075
-          const arrow = span > 0.2 + claspRoom ? `M ${ringPoint(m, rMid - 6, base).join(' ')} L ${ringPoint(m, rMid, tip).join(' ')} L ${ringPoint(m, rMid + 6, base).join(' ')} Z` : ''
+          // the label runs along the arc, with room kept for the arrowhead at the end the strand points to (and at that end only: the label stands in the middle of what is left)
+          const { text, px: labelFont } = told[i]
+          const tip = a.reversed ? a0 + roomStart + 0.015 : a1 - roomEnd - 0.015
+          const base = a.reversed ? a0 + roomStart + 0.075 : a1 - roomEnd - 0.075
+          const arrow = hasArrow ? `M ${ringPoint(m, rMid - 6, base).join(' ')} L ${ringPoint(m, rMid, tip).join(' ')} L ${ringPoint(m, rMid + 6, base).join(' ')} Z` : ''
           return (
             <g
               key={a.id}
@@ -153,11 +214,12 @@ export default function PartsRing({ model, size, selectedKey, hoverKey, onHover,
               onFocus={() => onHover(key)}
               onBlur={() => onHover(null)}
             >
+              <title>{a.name}</title>
               <path d={arc.d} fill={lifted ? PART_FILL_LIFTED : PART_FILL} stroke={selected ? '#ffffff' : lifted ? 'rgba(255,255,255,0.9)' : 'none'} strokeWidth={selected ? 2.6 : lifted ? 1.8 : 1} />
               {text && (
                 <>
-                  <path id={pathId} d={ringTextRun(m, a0 + pad, a1 - pad)} fill="none" />
-                  <text fontSize={fontPx} fill="#fff" dominantBaseline="central" style={{ pointerEvents: 'none', fontWeight: 600 }}>
+                  <path id={pathId} d={ringTextRun(m, run0, run1)} fill="none" />
+                  <text fontSize={labelFont} fill="#fff" dominantBaseline="central" style={{ pointerEvents: 'none', fontWeight: 600 }}>
                     <textPath href={`#${pathId}`} startOffset="50%" textAnchor="middle">
                       {text}
                     </textPath>
@@ -177,12 +239,17 @@ export default function PartsRing({ model, size, selectedKey, hoverKey, onHover,
           }
           const k = labelIndex.get(s.afterId) ?? 0
           const [lx, ly] = ringPoint(m, labelR, standAt[k])
-          const [dx, dy] = ringPoint(m, rOut + CLASP_OVERHANG, a)
+          const seamOverhang = s.tailOn ? 0 : CLASP_OVERHANG
+          const seamClasp = claspBox(CLASP_THICK, seamOverhang)
+          const tailMark = s.tailOn ? tailMarkOf(seamClasp, CLASP_THICK, s.tailOn) : null
+          const claspRect = tailMark ? tailMark.box : seamClasp
+          const [dx, dy] = ringPoint(m, rOut + (s.tailOn ? END_OVERHANG : CLASP_OVERHANG), a)
           const { w, h } = fieldSize[k]
           const key = seamKey(s.afterId)
           const selected = selectedKey === key
           const lifted = selected || hoverKey === key
           const stroke = selected || lifted ? JUNCTION_PILL.strokeActive : s.chosen ? CHOSEN_COLOR : JUNCTION_PILL.stroke
+          const seamTransform = `translate(${ringPoint(m, rMid, a).join(' ')}) rotate(${(a * 180) / Math.PI})`
           return (
             <g
               key={s.afterId}
@@ -198,17 +265,27 @@ export default function PartsRing({ model, size, selectedKey, hoverKey, onHover,
               onFocus={() => onHover(key)}
               onBlur={() => onHover(null)}
             >
+              {/* what the yellow bar and step say: which amplicon carries the overlap (the title shows when the pointer rests on the seam) */}
+              {s.tailOn && <title>{`Overlap of ${s.label}: the primer of ${model.arcs[s.tailOn === 'left' ? s.afterIndex : (s.afterIndex + 1) % model.arcs.length].label} carries it as a 5' tail (the yellow bar marks the part boundary, the step box marks the overlap)`}</title>}
               {/* the line from the seam on the band to its field; the field is drawn over its end */}
               <line x1={dx} y1={dy} x2={lx} y2={ly} stroke={lifted ? JUNCTION_PILL.strokeActive : '#aeb8c6'} strokeWidth={1.8} />
               <rect
                 data-junction-ring-clasp={s.afterIndex}
-                {...claspBox(CLASP_THICK)}
-                rx={3}
+                {...claspRect}
+                rx={s.tailOn ? 2 : 3}
                 fill={lifted ? JUNCTION_PILL.fillLifted : JUNCTION_PILL.fill}
                 stroke={selected || lifted ? JUNCTION_PILL.strokeActive : '#ffffff'}
                 strokeWidth={selected ? 2.4 : 1.8}
-                transform={`translate(${ringPoint(m, rMid, a).join(' ')}) rotate(${(a * 180) / Math.PI})`}
+                transform={seamTransform}
               />
+              {tailMark && s.tailOn && (
+                // the fixed part boundary (protruding yellow bar) and the shifted overlap (flush blue filling + black step), sharing the exact same orientation `seamTransform`
+                <g data-junction-ring-tail={s.afterIndex} data-tail-on={s.tailOn} transform={seamTransform} style={{ pointerEvents: 'none' }}>
+                  <rect data-tail-fill="" {...tailMark.fill} fill={OVERHANG_FILL} />
+                  <path data-tail-step="" d={tailMark.step} fill="none" stroke="#000000" strokeWidth={STEP_WIDTH} />
+                  <rect data-tail-end="" {...tailMark.end} fill={TAIL_FILL} />
+                </g>
+              )}
               <rect
                 data-junction-ring-pill={s.afterIndex}
                 x={lx - w / 2}
@@ -244,7 +321,7 @@ export default function PartsRing({ model, size, selectedKey, hoverKey, onHover,
       {drag && (
         // the name of the part that is being moved, beside the pointer
         <div style={{ position: 'absolute', left: drag.x + 14, top: drag.y + 12, pointerEvents: 'none', background: '#1b2029', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 4, padding: '2px 8px', fontSize: 12, color: CHROME_TEXT, whiteSpace: 'nowrap' }}>
-          {model.arcs[drag.index].name}
+          {model.arcs[drag.index].label}
         </div>
       )}
     </div>

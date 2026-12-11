@@ -26,7 +26,7 @@ import { customPanelMap } from '../map/panelMap'
 import { pickPrimerFromOveAnnotation, primerFromOveAnnotation } from '../map/primerPickMode'
 import { PCR_PRIMERS_FOR_REGION_EVENT, PCR_PRIMERS_MENU_LABEL, PCR_WITH_PRIMER_EVENT, RANGE_TOOL_MENU_ITEMS, RUN_TOOL_ON_RANGE_EVENT } from './topBarEvents'
 import { setMapSelection } from '../map/selection'
-import { addRangeToAssembly, addRangeToBlock } from '../tools/cloning/addToAssembly'
+import { addRangeToAssembly, addRangeToBlock, replacePartMenuItems, replaceRangeInAssembly } from '../tools/cloning/addToAssembly'
 import { addToMenuItems } from '../designer/designBlockMenu'
 import { REMOVE_SITE_MENU_LABEL, SILENT_MUTATIONS_TOOL_ID, siteRemovalTarget, type RightClickedCutsite } from '../tools/silent/cutSiteQuickPath'
 import { frameFeaturesOf } from '../util/readingFrame'
@@ -285,11 +285,13 @@ export default function DocPane({
 
   // "Add to Custom cloning": a feature, primer or part is taken as its own range, named as it is on the map. Beside it "Add to Designer block" offers the blocks of the open
   // Designer windows (issue #219); the entry itself says where the range goes while a block waits for a sequence. Built when the menu opens, so it is current.
-  const addToItems = (range: { start: number; end: number; name?: string }) =>
-    addToMenuItems(
-      () => void addRangeToAssembly(editorName, title, range),
+  const addToItems = (range: { start: number; end: number; name?: string }) => [
+    ...addToMenuItems(
+      (memberId) => void addRangeToAssembly(editorName, title, range, memberId),
       (designKey, blockId) => void addRangeToBlock(editorName, title, range, designKey, blockId),
-    )
+    ),
+    ...replacePartMenuItems((partId, memberId) => void replaceRangeInAssembly(editorName, title, range, partId, memberId)),
+  ]
   const withAssemblyItem = (items: unknown[], opts: { annotation?: { name?: string; start?: number; end?: number } }) => {
     const a = opts?.annotation
     if (!a || a.start == null || a.end == null || a.start < 0) return items

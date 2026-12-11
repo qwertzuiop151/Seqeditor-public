@@ -45,6 +45,8 @@ import {
   type CutsiteCluster,
 } from './cutsiteLabels'
 import type { MapAnnotation } from './annotations'
+import { inkOn } from './ringTrackLayout'
+import { MAP_INK } from './mapCutCallouts'
 
 const ROW_HEIGHT = 18
 const ROW_GAP = 4
@@ -204,21 +206,15 @@ export default function LinearMap() {
   return (
     <div ref={ref} style={panelStyle}>
       <svg data-map="linear" width={size.width} height={svgHeight} style={{ display: 'block' }} onMouseDown={onBgMouseDown}>
-        {/* Backbone axis line at the ruler baseline. */}
-        <line
-          x1={0}
-          y1={LANE_TOP - 8}
-          x2={size.width}
-          y2={LANE_TOP - 8}
-          stroke="rgba(255,255,255,0.28)"
-          strokeWidth={1}
-        />
+        {/* Precision double-hairline ruler baseline (unified with PlasmidMapView). */}
+        <line x1={0} y1={LANE_TOP - 11} x2={size.width} y2={LANE_TOP - 11} stroke={MAP_INK.hairDim} strokeWidth={1} />
+        <line x1={0} y1={LANE_TOP - 8} x2={size.width} y2={LANE_TOP - 8} stroke={MAP_INK.hair} strokeWidth={1} />
         {ticks.map((t) => {
           const x = bpToX(t, view)
           return (
             <g key={t}>
-              <line x1={x} y1={LANE_TOP - 12} x2={x} y2={LANE_TOP - 8} stroke="rgba(255,255,255,0.4)" />
-              <text x={x + 2} y={LANE_TOP - 15} fill="rgba(255,255,255,0.55)" fontSize={10}>
+              <line x1={x} y1={LANE_TOP - 14} x2={x} y2={LANE_TOP - 8} stroke={MAP_INK.hair} />
+              <text x={x + 2} y={LANE_TOP - 17} fill={MAP_INK.muted} fillOpacity={0.85} fontSize={10} style={{ fontVariantNumeric: 'tabular-nums' }}>
                 {formatNumber(Math.round(t))}
               </text>
             </g>
@@ -256,11 +252,7 @@ export default function LinearMap() {
           />
         ))}
 
-        {/* FB-39 + #71: restriction cut sites — a dashed vertical tick across the lane at the cut
-            position, with the enzyme name below. One label per position, staggered across tiers,
-            with a leader line down to its tier so a label that moved down is still attributable to
-            its tick. Colour by cut multiplicity (single/double/multi), matching the Sequence Map's
-            set. */}
+        {/* Unified restriction cut sites: clean straight solid vertical line through the tracks + enzyme label. */}
         {visibleCuts.map(({ cluster, x }, i) => {
           const color = cutsiteColor(cluster.cuts)
           const tier = cutTiers[i] ?? 0
@@ -269,12 +261,20 @@ export default function LinearMap() {
             <g key={cluster.id}>
               <line
                 x1={x}
-                y1={LANE_TOP - 6}
+                y1={LANE_TOP - 8}
+                x2={x}
+                y2={LANE_TOP + laneHeight + 2}
+                stroke={MAP_INK.kerf}
+                strokeWidth={2.6}
+                style={{ pointerEvents: 'none' }}
+              />
+              <line
+                x1={x}
+                y1={LANE_TOP - 8}
                 x2={x}
                 y2={LANE_TOP + laneHeight + 2}
                 stroke={color}
-                strokeWidth={1}
-                strokeDasharray="2 2"
+                strokeWidth={1.3}
                 style={{ pointerEvents: 'none' }}
               />
               {tier > 0 && (
@@ -290,7 +290,6 @@ export default function LinearMap() {
                 />
               )}
               <text x={x} y={labelY} fill={color} fontSize={CUT_FONT_SIZE} textAnchor="middle">
-                {/* The "+n" is a truncation, so the hidden names must stay reachable. */}
                 <title>{cutsiteTitle(cluster)}</title>
                 {cluster.label}
               </text>
@@ -375,19 +374,24 @@ function FeatureBlocks({
         // primers + cds + default: full-height block arrow. (FB-5b made primers use this same
         // glyph as the Sequence View; the separate thin-bar branch that used to sit here was
         // unreachable from then on and was removed 2026-07-25.)
+        const ink = inkOn(ann.color)
         return (
           <g key={i}>
             <path
               d={annotationPath(x0, x1, y, ROW_HEIGHT, ann.forward, HEAD_PX, ann.directionality)}
               fill={ann.color}
-              stroke="rgba(0,0,0,0.35)"
-              strokeWidth={0.5}
+              fillOpacity={0.92}
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth={0.65}
             />
             {label && (
               <text
                 x={visX0 + 5}
                 y={midY + 3.5}
-                fill="#10151c"
+                fill={ink.fill}
+                stroke={ink.halo ? MAP_INK.kerf : 'none'}
+                strokeWidth={ink.halo ? 2 : 0}
+                paintOrder="stroke"
                 fontSize={11}
                 fontWeight={600}
                 style={{ pointerEvents: 'none' }}
@@ -411,6 +415,6 @@ const panelStyle: React.CSSProperties = {
   overflowX: 'hidden',
   overflowY: 'auto',
   scrollbarGutter: 'stable',
-  background: '#151a21',
+  background: MAP_INK.bg,
   position: 'relative',
 }

@@ -82,4 +82,15 @@ describe('labels along the ring', () => {
     const d = drawCircularMap(many, { drawAllChosen: true }).drawing
     expect(curveCircularLabels(d)).toBe(d)
   })
+
+  it('a clustered genome with many short genes at one spot falls back to OGDRAW radial labels instead of stacking spikes into the centre title (issue #246)', () => {
+    // 18 short genes clustered in a narrow 40 kb slice of a 430 kb mitogenome: total circumference need is far under 360°,
+    // yet curved placement would have stacked them 5+ levels deep into the centre title.
+    const clustered = rec(
+      Array.from({ length: 18 }, (_, i) => feat(`nad${i + 1}`, 10000 + i * 1800, 11200 + i * 1800, -1, 'gene', i)),
+      430597,
+    )
+    const d = drawCircularMap(clustered, { drawAllChosen: true }).drawing
+    expect(curveCircularLabels(d)).toBe(d)
+  })
 })

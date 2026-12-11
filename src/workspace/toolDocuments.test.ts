@@ -206,6 +206,6 @@ describe('the Workspace saves, opens and guards the kinds through these function
     expect(opener).toContain('openToolWindow(kind, { document: doc }, base)')
     // it replaced the list or a window after a question (title 'Replace parts' / 'Replace window'); several windows can be open at once, so nothing is replaced and nothing is asked
     expect(opener).not.toMatch(/Replace parts|Replace window|forceClose|restoreAssemblyParts|confirm\(/)
-    expect(src).toMatch(/const open = Object\.keys\(docOpenKey\.current\)\.find\(\(id\) => docOpenKey\.current\[id\] === key\)\s*if \(open\) \{\s*focus\(open\)[\s\S]{0,160}else void openSavedWindowFile\(file, key, savedWindow\.kind\)/)
+    expect(src).toMatch(/const open = Object\.keys\(docOpenKey\.current\)\.find\(\(id\) => docOpenKey\.current\[id\] === key\)\s*if \(open\) \{\s*focus\(open\)[\s\S]{0,180}(?:else void |return )openSavedWindowFile\(file, key, savedWindow\.kind\)/)
   })
 })

@@ -8,11 +8,11 @@
 import { useMemo, type CSSProperties } from 'react'
 import { addNewOligosToList, numberNewOligos } from '../cloning/oligoListActions'
 import OligoListChooser, { useOwnOligoList } from '../cloning/OligoListChooser'
-import { oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from '../cloning/oligoStep'
+import { oligoAddBlockedLine, oligoAddButtonCanAct, oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from '../cloning/oligoStep'
 import { stepButton } from '../../ui/nextStep'
 import PrimerNameField from '../cloning/PrimerNameField'
 import OligoNameFromList from '../cloning/OligoNameFromList'
-import { isNamedByList, listNamesByBases, nameConflicts, oligosMissingFromList, ownPrimerName, withPrimerName } from '../cloning/primerNames'
+import { findExistingOligoSource, isNamedByList, listNamesByBases, nameConflicts, oligosMissingFromList, ownPrimerName, withPrimerName } from '../cloning/primerNames'
 import { designNotes, designRegionPrimers, pairOfDesign, type DesignedRegionPrimer } from './designRegionPrimers'
 import { useRememberedPrimerNames } from './useRememberedPrimerNames'
 import { primerLabel, simulatePair, type RegionOligo, type RegionPair } from './primersForRegion'
@@ -89,9 +89,11 @@ export default function RegionDesignPanel({
   // a primer a switched-on list holds (by its bases) is `existing` here; the chosen list is asked as well, as in Custom cloning, for one that it holds while it is switched off
   const step = oligoStepOf({ fileLists: fileLists.length, chosen: !!chosen, newOligos: newOligos.length, unnamed: rows.filter((r) => !r.existing && r.name === r.defaultName).length, unwritten: oligosMissingFromList(newOligos, chosen?.parse.oligos).length })
   const listButtonsAct = oligoListButtonsCanAct(step)
+  const canAdd = oligoAddButtonCanAct(step)
   const blue = oligoStepBlue(step)
   // why the two buttons are blocked, or why there is nothing left for them: beside the list tiles and as the tooltip of both buttons
   const stepLine = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'design' })
+  const addLine = oligoAddBlockedLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'design' })
   const conflicts = useMemo(() => nameConflicts(rows.map((r) => ({ name: r.name, sequence: r.p.sequence, existing: r.existing })), tableOligos), [rows, tableOligos])
 
   const pair = useMemo(() => (design.ok ? pairOfDesign(design, region, sequence.length, rows[0]?.name ?? 'fwd', rows[1]?.name ?? 'rev') : null), [design, region, sequence.length, rows])
@@ -130,7 +132,7 @@ export default function RegionDesignPanel({
                 <button type="button" className={stepButton(false)} onClick={() => void copyOligos()} disabled={!newOligos.length}>
                   Copy
                 </button>
-                <button type="button" className={stepButton(blue.add)} onClick={addToTables} disabled={!listButtonsAct || working} title={stepLine ?? undefined}>
+                <button type="button" className={stepButton(blue.add)} onClick={addToTables} disabled={!canAdd || working} title={addLine ?? undefined}>
                   Add to oligo tables
                 </button>
               </div>
@@ -160,7 +162,10 @@ export default function RegionDesignPanel({
                         )}
                         <div style={{ ...toolMuted, fontSize: 11 }}>
                           {r.p.direction === 'forward' ? `Forward, 5′ end at ${formatNumber(region.start + 1)}` : `Reverse, 5′ end at ${formatNumber(region.end + 1)}`}
-                          {r.existing ? ', in the oligo table' : ''}
+                          {r.existing ? (() => {
+                            const src = findExistingOligoSource(tableOligos, r.p.sequence, r.name)
+                            return src ? `, in ${src}` : ', in the oligo table'
+                          })() : ''}
                         </div>
                       </td>
                       <td style={{ ...toolTd, ...mono, overflowWrap: 'anywhere', verticalAlign: 'top' }}>{r.p.sequence}</td>

@@ -19,7 +19,7 @@ describe('the annealing part of an end that no unique 3\u2032 end exists for', (
   it('names the G/C rules in the first pass, where they are stops', () => {
     const strict = chooseAnnealing(plainTpl(REPEAT_200), read, 0, DEFAULT_RULES)
     expect(strict.ok).toBe(false)
-    expect(strict.ok ? '' : strict.reason).toBe('no annealing part of 20 to 120 nt passes (fewer than 10 G/C; fewer than 3 G/C in the last five nt)')
+    expect(strict.ok ? '' : strict.reason).toBe('no annealing part of 20 to 120 nt passes (fewer than 10 G/C, and none melts at 54 °C like the standard part; fewer than 3 G/C in the last five nt)')
   })
 
   it('names only the 3\u2032 end in the second pass, where a miss of the G/C rules is a label and takes nothing away', () => {
@@ -59,10 +59,11 @@ describe('the overlap of a junction that no unique overlap exists for', () => {
   const right = { id: 'r', name: 'r', start: 300, length: 300 }
   const pool = circularPool(target)
 
-  it('names the G/C rule in the first pass and only the missing unique overlap in the second', () => {
-    expect(chooseOverlap(target, left, right, pool, DEFAULT_RULES)).toBe('no overlap at l | r (last bases of l: fewer than 10 G/C up to 60 nt; first bases of r: fewer than 10 G/C up to 60 nt)')
-    expect(chooseOverlap(target, left, right, pool, { ...DEFAULT_RULES, allowRuleMisses: true })).toBe(
-      'no overlap at l | r (last bases of l: no unique overlap up to 60 nt; first bases of r: no unique overlap up to 60 nt)',
-    )
+  it('names the missing unique overlap in the first pass, and the second pass makes the best possible overlap with its copies named (a requirement revised 10.12.2026: it was a refusal)', () => {
+    expect(chooseOverlap(target, left, right, pool, DEFAULT_RULES)).toBe('no overlap at l | r (last bases of l: no unique overlap up to 60 nt; first bases of r: no unique overlap up to 60 nt)')
+    const res = chooseOverlap(target, left, right, pool, { ...DEFAULT_RULES, allowRuleMisses: true })
+    if (typeof res === 'string') throw new Error(res)
+    expect(res.notes?.join(' ')).toMatch(/the overlap occurs \d+ times in the construct/)
+    expect(res.weakOn).toEqual({ left: { kind: 'unique', upTo: 60 }, right: { kind: 'unique', upTo: 60 } })
   })
 })

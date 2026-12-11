@@ -113,6 +113,21 @@ export class AssemblyList {
   }
 
   /**
+   * Replaces the part with `id` in place (same position in the circle, issue #256). A fresh id is issued so stale junction pins of the old part's ends do not carry over;
+   * returns the new part, or null when `id` is no longer in the list.
+   */
+  replacePart(id: string, input: AssemblyPartInput): AssemblyPart | null {
+    const at = this.partsNow.findIndex((p) => p.id === id)
+    if (at < 0) return null
+    const others = this.partsNow.filter((p) => p.id !== id)
+    const fresh = partFrom(input, others, this.annotateNow)
+    const next = [...this.partsNow]
+    next[at] = fresh
+    this.write(next)
+    return fresh
+  }
+
+  /**
    * The whole list replaced by `inputs`, in their order, in ONE write (the list changes once, so a window that shows it draws once), and named `name` (the design it comes from; empty for none). `annotate`: the
    * setting of the list that goes with it (the design's "Annotate blocks"); left out, the setting stays as it is.
    */
@@ -222,6 +237,25 @@ const writeThrough = (list: AssemblyList): void => rememberedAssemblyList().adop
 const listsOfWindows = new WeakMap<object, AssemblyList>()
 const openWindowLists = new Set<AssemblyList>()
 
+/** Family-aware add/replace handle registered by an open Custom cloning window while it holds 2+ family members (issue #256). */
+export interface FamilyReplaceTarget {
+  getMembers: () => { id: string; name: string; parts: readonly AssemblyPart[] }[]
+  addToMember: (memberId: string, input: AssemblyPartInput) => { memberName: string; fresh: AssemblyPart; count: number } | null
+  replaceInMember: (memberId: string, partId: string, input: AssemblyPartInput) => { memberName: string; oldName: string; fresh: AssemblyPart } | null
+}
+const familyTargets = new WeakMap<AssemblyList, FamilyReplaceTarget>()
+
+/** Registers a family-replacement handler for `list` while that Custom cloning window is a family. Returns the cleanup. */
+export function registerAssemblyFamilyTarget(list: AssemblyList, target: FamilyReplaceTarget): () => void {
+  familyTargets.set(list, target)
+  return () => {
+    if (familyTargets.get(list) === target) familyTargets.delete(list)
+  }
+}
+
+/** The family-replacement handler of `list`, or null when that window holds a single construct. */
+export const familyTargetOf = (list: AssemblyList): FamilyReplaceTarget | null => familyTargets.get(list) ?? null
+
 /**
  * The list of the window whose payload this is, made the first time it is asked for. `seed` is what the window opens with (the parts of a saved file, the blocks of a design); without it the FIRST window
  * takes the remembered list and a window opened beside another starts empty. The payload is the one object that the window and the Workspace both hold (the same key `toolDocuments.ts` registers under), so
@@ -262,11 +296,16 @@ export function registerAssemblyWindow(list: AssemblyList): () => void {
   }
 }
 
-/** The list the old door and the maps act on: the list of the window that was used last, and where no window shows a list, the remembered one. */
-export function targetAssemblyList(): AssemblyList {
+/** The list of the open Custom cloning window that was used last, or null when no Custom cloning window is open (issue #256). */
+export function openTargetAssemblyList(): AssemblyList | null {
   let best: AssemblyList | null = null
   for (const list of openWindowLists) if (!best || list.touchedAt > best.touchedAt) best = list
-  return best ?? rememberedAssemblyList()
+  return best
+}
+
+/** The list the old door and the maps act on: the list of the window that was used last, and where no window shows a list, the remembered one. */
+export function targetAssemblyList(): AssemblyList {
+  return openTargetAssemblyList() ?? rememberedAssemblyList()
 }
 
 // ---- the old door: the functions every caller outside a window uses, acting on the target list ----
@@ -286,6 +325,7 @@ export function subscribeAssemblyParts(onChange: () => void): () => void {
 }
 
 export const addAssemblyPart = (input: AssemblyPartInput): AssemblyPart => targetAssemblyList().add(input)
+export const replaceAssemblyPart = (id: string, input: AssemblyPartInput): AssemblyPart | null => targetAssemblyList().replacePart(id, input)
 export const replaceAssemblyParts = (inputs: readonly AssemblyPartInput[], name = '', annotate?: boolean): AssemblyPart[] => targetAssemblyList().replace(inputs, name, annotate)
 export const restoreAssemblyParts = (parts: readonly AssemblyPart[], list: { name: string; annotateParts: boolean }): void => targetAssemblyList().restore(parts, list)
 export const removeAssemblyPart = (id: string): void => targetAssemblyList().remove(id)

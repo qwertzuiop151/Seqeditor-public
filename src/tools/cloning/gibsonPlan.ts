@@ -17,10 +17,11 @@ import { TUBE_LABELS, arcMolecule, groupingsWithinBudget, moleculeOfSpan } from 
 import { MIN_OVERLAP, buildPlanFromTubes, overlapOnOf, spanIndexEndingAt, type GMolecule, type GPrimer, type GibsonTube, type OverlapChoice, type PlannedTube, type PreparedParts } from './planTubes'
 import { betterPlan, isClean } from './planPreference'
 import { revComp } from '../../util/dna'
-import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type PlanFailure } from './cloningTypes'
+import { DEFAULT_RULES, type CloningPart, type CloningPlan, type CloningRules, type OverlapRefusal, type PlanFailure } from './cloningTypes'
 import { circSlice, mod } from '../../util/circular'
 import { gcCount, indicesOf } from '../../util/dna'
 import { primerTm } from '../../seqview/primerTm'
+import { standardMeltingTemperature } from './standardMeltingTemperature'
 
 export interface GibsonOptions {
   rules?: Partial<CloningRules>
@@ -53,8 +54,8 @@ export const linearPool = (seq: string, startsAt = 0, circleLength = 0): Pool =>
 /**
  * The shortest valid overlap for one junction, both carriers, or why none. One primer of a junction carries the overlap, the other is plain. `reuse` says where an existing oligo is at hand
  * for a plain primer: `left` the reverse primer of the left molecule (plain when the carrier is the left one, whose last bases ride on the forward primer of the right molecule), `right` the
- * forward primer of the right molecule (plain when the carrier is the right one). Of two overlaps of the same length the one that leaves such an oligo plain wins: a plan reuses what the lab
- * has. Then the right carrier.
+ * forward primer of the right molecule (plain when the carrier is the right one). Among valid overlaps, one that leaves such an oligo plain wins over a shorter overlap that would force a
+ * new primer (issue #250); among equally reusable overlaps, the shortest wins, then the right carrier.
  */
 export function chooseOverlap(target: string, left: GMolecule, right: GMolecule, pool: Pool, rules: CloningRules, reuse?: { left?: boolean; right?: boolean }, only?: 'left' | 'right', on?: 'left' | 'right'): OverlapChoice | string {
   const n = target.length
@@ -64,23 +65,43 @@ export function chooseOverlap(target: string, left: GMolecule, right: GMolecule,
   // `on`: the amplicon the user wants the overlap on (the switch of the junction); the carrier it needs is the one `overlapOnOf` turns it into
   const wanted = on ? overlapOnOf(on) : undefined
   const whyOf: Record<string, string> = {}
+  // for the switch of the junction: why the overlap cannot be on an amplicon (keyed by the amplicon, `overlapOnOf` of the carrier)
+  const cannotBeOn: Partial<Record<'left' | 'right', OverlapRefusal>> = {}
+  // and the sides that can be only as the best possible overlap there, with what it misses
+  const weakOn: Partial<Record<'left' | 'right', OverlapRefusal>> = {}
+  const weakChoices = new Set<OverlapChoice>()
   for (const carrier of ['left', 'right'] as const) {
     // both carriers are looked at always (the switch of the junction needs to know whether the other side is possible); `only` and `on` choose among them below
     const max = Math.min(rules.maxOverlapLen, carrier === 'left' ? left.length : right.length)
     let best: OverlapChoice | null = null
-    let sawGc = false
     for (let L = rules.minOverlapLen; L <= max; L++) {
       const start = carrier === 'left' ? J - L : J
       const seq = circSlice(target, start, L)
       if (gcCount(seq) < rules.minOverlapGc) continue
-      sawGc = true
       // a stretch that is its own reverse complement is counted once by `pool` but anneals with itself (a hairpin of the carrier, a dimer of the two), so it is no unique overlap
       if (pool(seq) !== 1 || isPalindrome(seq)) continue
       best = { carrier, length: L, sequence: seq, start: mod(start, n), gc: gcCount(seq) }
       break
     }
-    // the G/C and length rules choose between overlaps: where none passes them, the unique one that misses them least is taken and says so
-    if (!best && rules.allowRuleMisses) {
+    // The G/C rule stands for an overlap that holds as firmly as the standard one: where no overlap has the G/C, one that melts as high as the standard overlap does (A/T-rich DNA: longer, up to the longest
+    // tried) is as good and needs no label.
+    if (!best) {
+      const tmStandard = standardMeltingTemperature(rules.minOverlapLen, rules.minOverlapGc)
+      for (let L = rules.minOverlapLen; L <= max; L++) {
+        const start = carrier === 'left' ? J - L : J
+        const seq = circSlice(target, start, L)
+        const tm = primerTm(seq)
+        if (tm === null || tm < tmStandard) continue
+        if (pool(seq) !== 1 || isPalindrome(seq)) continue
+        best = { carrier, length: L, sequence: seq, start: mod(start, n), gc: gcCount(seq) }
+        break
+      }
+    }
+    // The best possible overlap there where none passes the rules (asked for a Gibson, the program proposes the best one possible and never says "not possible" where a best effort exists): the unique
+    // one that misses the G/C and length rules least, and where no stretch is unique, the one that occurs the fewest times, each saying what it misses. The pass that accepts misses takes it as the overlap; the first
+    // pass only reports it (the switch of the junction offers the side, and a plan with the side chosen is made by the second pass).
+    let fallback: OverlapChoice | null = null
+    if (!best) {
       let deficit = Infinity
       for (let L = MIN_OVERLAP; L <= max; L++) {
         const start = carrier === 'left' ? J - L : J
@@ -93,33 +114,66 @@ export function chooseOverlap(target: string, left: GMolecule, right: GMolecule,
         const notes: string[] = []
         if (gc < rules.minOverlapGc) notes.push(`the overlap carries ${gc} G/C (minimum ${rules.minOverlapGc})`)
         if (L < rules.minOverlapLen) notes.push(`the overlap is ${L} nt (minimum ${rules.minOverlapLen})`)
-        best = { carrier, length: L, sequence: seq, start: mod(start, n), gc, notes }
+        fallback = { carrier, length: L, sequence: seq, start: mod(start, n), gc, notes }
       }
+      if (!fallback) {
+        let copies = Infinity
+        let missed = Infinity
+        for (let L = MIN_OVERLAP; L <= max; L++) {
+          const start = carrier === 'left' ? J - L : J
+          const seq = circSlice(target, start, L)
+          const c = pool(seq) + (isPalindrome(seq) ? 1 : 0)
+          const gc = gcCount(seq)
+          const d = Math.max(0, rules.minOverlapGc - gc) + Math.max(0, rules.minOverlapLen - L)
+          if (c > copies || (c === copies && d >= missed)) continue
+          copies = c
+          missed = d
+          const notes = [`the overlap occurs ${c} times in the construct: it can anneal at more than one place`]
+          if (gc < rules.minOverlapGc) notes.push(`the overlap carries ${gc} G/C (minimum ${rules.minOverlapGc})`)
+          if (L < rules.minOverlapLen) notes.push(`the overlap is ${L} nt (minimum ${rules.minOverlapLen})`)
+          fallback = { carrier, length: L, sequence: seq, start: mod(start, n), gc, notes }
+        }
+      }
+      if (fallback && rules.allowRuleMisses) best = fallback
     }
     if (best) found.push(best)
-    else {
-      whyOf[carrier] = `${carrier === 'left' ? 'last bases of ' + left.name : 'first bases of ' + right.name}: ${sawGc || rules.allowRuleMisses ? 'no unique overlap up to ' + max + ' nt' : 'fewer than ' + rules.minOverlapGc + ' G/C up to ' + max + ' nt'}`
+    // what the side lacks: no stretch at all (a part shorter than the shortest overlap), a repeat in every stretch (the copies), else the melting temperature of the standard overlap
+    const lack: OverlapRefusal = !fallback ? { kind: 'short', upTo: max } : fallback.notes?.some((x) => x.includes('times')) ? { kind: 'unique', upTo: max } : { kind: 'tm', tm: standardMeltingTemperature(rules.minOverlapLen, rules.minOverlapGc), upTo: max }
+    if (!best || best === fallback) {
+      if (fallback) {
+        weakOn[overlapOnOf(carrier)] = lack
+        if (best) weakChoices.add(best)
+      } else cannotBeOn[overlapOnOf(carrier)] = lack
+    }
+    if (!best) {
+      whyOf[carrier] = `${carrier === 'left' ? 'last bases of ' + left.name : 'first bases of ' + right.name}: ${lack.kind === 'short' ? 'no stretch of ' + MIN_OVERLAP + ' nt' : lack.kind === 'unique' ? 'no unique overlap up to ' + max + ' nt' : 'fewer than ' + rules.minOverlapGc + ' G/C up to ' + max + ' nt'}`
       // `only`: the one carrier that keeps the lab's rule that no two oligos point the same way over the same bases (see designGibsonTube: a part made by overlap extension): the other is no reason to say
       if (!only || carrier === only) why.push(whyOf[carrier])
     }
   }
   // what the lab's rules allow: the carrier `only` names, or both
   const allowed = found.filter((c) => !only || c.carrier === only)
+  // the carrier the lab's rule rules out keeps no other reason than the rule itself
+  if (only) cannotBeOn[overlapOnOf(only === 'left' ? 'right' : 'left')] = { kind: 'rule' }
+  const refusals = { ...(Object.keys(cannotBeOn).length ? { cannotBeOn } : {}), ...(Object.keys(weakOn).length ? { weakOn } : {}) }
   if (!allowed.length) return `no overlap at ${left.name} | ${right.name} (${why.join('; ')})`
-  const canBeOn = allowed.map((c) => overlapOnOf(c.carrier))
+  // the sides the rules allow as they are (the weak ones, made by the pass that accepts misses, are in `weakOn`); where none is left, the side that is made
+  const strong = allowed.filter((c) => !weakChoices.has(c)).map((c) => overlapOnOf(c.carrier))
+  const canBeOnOf = (made: OverlapChoice): ('left' | 'right')[] => (strong.length ? strong : [overlapOnOf(made.carrier)])
   // the amplicon the user chose: the overlap there, or the plan says why it cannot be (a choice is a promise, never silently dropped)
   if (wanted) {
     const chosen = allowed.find((c) => c.carrier === wanted)
-    if (chosen) return { ...chosen, canBeOn }
+    if (chosen) return { ...chosen, canBeOn: canBeOnOf(chosen), ...refusals }
     const who = on === 'left' ? left.name : right.name
     const reason = only && wanted !== only ? `the lab's rule keeps this overlap on the other amplicon (the part made by overlap extension carries it)` : (whyOf[wanted] ?? 'no valid overlap there')
     return `the overlap chosen on the primer of ${who} cannot be made at ${left.name} | ${right.name} (${reason})`
   }
-  // shortest first; on a tie the carrier that leaves an existing oligo as the plain primer (the right carrier leaves the forward primer of the right molecule plain, the left carrier the reverse
-  // primer of the left one), then the right carrier (the tail rides on the reverse primer of the left molecule)
+  // a carrier that leaves an existing oligo as the plain primer wins first (the right carrier leaves the forward primer of the right molecule plain, the left carrier the reverse primer
+  // of the left one) so the plan reuses what the lab already has instead of ordering a new primer (issue #250); then shortest overlap, then the right carrier (the tail rides on the
+  // reverse primer of the left molecule)
   const leavesExisting = (c: OverlapChoice) => ((c.carrier === 'right' ? reuse?.right : reuse?.left) ? 1 : 0)
-  allowed.sort((a, b) => a.length - b.length || leavesExisting(b) - leavesExisting(a) || (a.carrier === 'right' ? -1 : 1))
-  return { ...allowed[0], canBeOn }
+  allowed.sort((a, b) => leavesExisting(b) - leavesExisting(a) || a.length - b.length || (a.carrier === 'right' ? -1 : 1))
+  return { ...allowed[0], canBeOn: canBeOnOf(allowed[0]), ...refusals }
 }
 
 const primerOf = (tail: string, a: { annealing: string; annealingGc: number; clampGc: number; tm: number | null; relaxedTo?: number; notes?: string[] }, carried = 0): GPrimer => ({
@@ -300,6 +354,9 @@ export function planGibson(input: CloningPart[], options: GibsonOptions = {}): C
     }
   }
 
+  // why one reaction was not taken (only where the steps are on Automatic: with 'two-step' chosen nothing was tried): the window says it beside the steps
+  const whyNotOneReaction = stages === 'auto' ? (reasons.length ? [...new Set(reasons)].slice(0, 6) : ['one reaction with all parts together could not be designed']) : []
+  const withWhy = (plan: CloningPlan): CloningPlan => (whyNotOneReaction.length ? { ...plan, twoStepsBecause: whyNotOneReaction } : plan)
   if (stages !== 'single') {
     const deadline = Date.now() + (options.timeBudgetMs ?? 30000)
     for (const arcs of groupingsWithinBudget(parts.length, deadline, reasons)) {
@@ -349,7 +406,7 @@ export function planGibson(input: CloningPart[], options: GibsonOptions = {}): C
       if (!ok) continue
       finalTube.label = `Tube ${TUBE_LABELS[label]}`
       tubes.push(finalTube)
-      const plan = buildPlanFromTubes(prepared, tubes, [], [])
+      const plan = withWhy(buildPlanFromTubes(prepared, tubes, [], []))
       if (isClean(plan)) return plan
       if (plan.verification.circleEqualsTarget) fallback = betterPlan(fallback, plan)
       reasons.push(`arcs ${arcs.map((a) => `(${a.map((i) => spans[i].name).join(' + ')})`).join(' | ')}: ${plan.verification.circleEqualsTarget ? 'the simulation finds something unintended' : 'the simulation does not reproduce the construct'} (${plan.verification.problems.join('; ')})`)

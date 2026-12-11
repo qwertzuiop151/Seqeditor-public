@@ -10,9 +10,10 @@ const pane = read('DocPane.tsx')
 const workspace = read('Workspace.tsx')
 
 describe('the right-click menus of a selection, a feature and a part', () => {
-  it('build their entries from addToItems, which is addToMenuItems with the one route into a block', () => {
+  it('build their entries from addToItems, which combines addToMenuItems with replacePartMenuItems', () => {
     expect(pane).toContain("import { addToMenuItems } from '../designer/designBlockMenu'")
-    expect(pane).toMatch(/const addToItems = \(range: \{ start: number; end: number; name\?: string \}\) =>\s*addToMenuItems\(\s*\(\) => void addRangeToAssembly\(editorName, title, range\),\s*\(designKey, blockId\) => void addRangeToBlock\(editorName, title, range, designKey, blockId\),/)
+    expect(pane).toMatch(/const addToItems = \(range: \{ start: number; end: number; name\?: string \}\) => \[\s*\.\.\.addToMenuItems\(\s*\(memberId\) => void addRangeToAssembly\(editorName, title, range, memberId\),\s*\(designKey, blockId\) => void addRangeToBlock\(editorName, title, range, designKey, blockId\),/)
+    expect(pane).toContain('...replacePartMenuItems((partId, memberId) => void replaceRangeInAssembly(editorName, title, range, partId, memberId))')
     expect(pane.match(/\.\.\.addToItems\(/g)?.length).toBe(2) // the selection menu, and withAssemblyItem (feature and part)
   })
 

@@ -10,6 +10,7 @@ export const digestWorkbenchTool: ToolDef = {
   id: 'digest',
   label: 'Digest',
   resultKind: 'digest-workbench',
+  preferredSize: { width: 1280, height: 820 },
   needs: { target: 'one or more constructs', gate: 'construct' },
   appliesTo: (docKind) => docKind === 'sequence',
   // What the three modules were found by, together: the module is searched for by its job.

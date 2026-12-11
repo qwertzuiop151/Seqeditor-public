@@ -84,10 +84,13 @@ export default function FindPopup({
   useEffect(() => {
     const was = searched.current
     searched.current = { sequence, features, primers }
-    if (!open || (was.sequence === sequence && was.features === features && was.primers === primers)) return
+    const sequenceChanged = was.sequence !== sequence
+    if (!open || (!sequenceChanged && was.features === features && was.primers === primers)) return
     if (!normalizeQuery(query)) return
     const ms = findMatches(editorName, query, { strand })
-    showMatches(editorName, ms)
+    // Issue #253: when only annotations/primers changed (e.g. creating a primer), sequence search highlights did not move —
+    // leaving OVE's search layers untouched avoids any scroll jump. When the sequence itself changed, update highlights without scrolling away.
+    if (sequenceChanged) showMatches(editorName, ms, { keepPosition: true })
     setMatches(ms)
     setIdx(matchIndexAfterEdit(ms, searchOrigin(editorName)))
     // `query` and `strand` are not deps: their own handlers search; this effect is about the document.

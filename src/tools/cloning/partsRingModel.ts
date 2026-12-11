@@ -2,6 +2,7 @@
 // parts sit in the finished circle, with a seam between each two of them that carries the junction the plan chose. Angles are RADIANS FROM THE TOP, CLOCKWISE (the first part begins at the top). Pure:
 // the window draws what this returns and turns a drop at an angle into a place in the list.
 import type { Junction } from './cloningTypes'
+import { partLabel } from './partLabels'
 
 export const TAU = Math.PI * 2
 /** The least angle a part gets (about 10 degrees), so that a 21 bp part beside 800 bp stays something to point at. */
@@ -12,11 +13,15 @@ export interface RingPartInput {
   name: string
   bp: number
   reversed?: boolean
+  /** How the part is made where not by PCR on its source (annealed oligos, overlap extension): such a part is a "Part n", not a "PCR n". */
+  madeBy?: string
 }
 
 export interface PartArc {
   id: string
   name: string
+  /** What the ring writes on the arc: "PCR 2", "Part 3" (`partLabels.ts`); the name of the part stands in the card of the part. */
+  label: string
   bp: number
   reversed: boolean
   /** From the top, clockwise; the arcs run on from each other and end at TAU. */
@@ -37,6 +42,8 @@ export interface SeamMark {
   label: string
   /** The overhang was chosen by the user, not by the plan. */
   chosen: boolean
+  /** Gibson: the amplicon that carries the overlap as its 5' tail ('left': the part before the seam, whose tail reaches clockwise over the seam; 'right': the part after it, whose tail reaches back over the seam); absent where the seam is no overlap or the side is not known. */
+  tailOn?: 'left' | 'right'
 }
 
 export interface PartsRingModel {
@@ -87,14 +94,14 @@ export function partsRingOf(parts: readonly RingPartInput[], junctionOf: (index:
   parts.forEach((p, i) => {
     const start = at
     at += angles[i]
-    arcs.push({ id: p.id, name: p.name, bp: p.bp, reversed: !!p.reversed, start, end: i === parts.length - 1 ? TAU : at, carried: carriedIds.has(p.id) })
+    arcs.push({ id: p.id, name: p.name, label: partLabel(i, { madeBy: p.madeBy, carried: carriedIds.has(p.id) }), bp: p.bp, reversed: !!p.reversed, start, end: i === parts.length - 1 ? TAU : at, carried: carriedIds.has(p.id) })
     const j = junctionOf(i)
     const pin = chosen(i)
     const enzyme = chosenEnzyme(i)
     const side = chosenOverlap(i)
     // where the plan failed and only the side of an overlap is fixed (Gibson), the seam stays, so that the choice keeps its place and its release button
     const kind: SeamMark['kind'] = j ? j.kind : pin || enzyme ? 'overhang' : side ? 'overlap' : 'none'
-    seams.push({ afterIndex: i, afterId: p.id, angle: i === parts.length - 1 ? TAU : at, kind, label: kind === 'none' ? '' : kind === 'overlap' ? (j ? `${j.sequence.length} nt` : 'overlap') : (pin ?? j?.sequence ?? enzyme ?? ''), chosen: !!(pin || enzyme || side) })
+    seams.push({ afterIndex: i, afterId: p.id, angle: i === parts.length - 1 ? TAU : at, kind, label: kind === 'none' ? '' : kind === 'overlap' ? (j ? `${j.sequence.length} nt` : 'overlap') : (pin ?? j?.sequence ?? enzyme ?? ''), chosen: !!(pin || enzyme || side), ...(kind === 'overlap' && (j?.overlapOn ?? (side === 'left' || side === 'right' ? side : undefined)) ? { tailOn: (j?.overlapOn ?? side) as 'left' | 'right' } : {}) })
   })
   return { arcs, seams, totalBp: parts.reduce((s, p) => s + p.bp, 0) }
 }

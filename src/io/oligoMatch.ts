@@ -20,6 +20,8 @@
 export interface Oligo {
   name: string
   sequence: string
+  /** Runtime metadata: the table or file name this oligo was read from (set when merging active sources, issue #239). */
+  source?: string
 }
 
 export type MatchMode = 'full' | 'anchored3'

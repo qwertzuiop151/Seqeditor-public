@@ -7,7 +7,7 @@ import type { useOligoTables } from '../../io/useOligoTables'
 import type { FamilyOutcome } from './cloningFamilyJob'
 import { useOwnOligoList } from './OligoListChooser'
 import { addNewOligosToList, numberNewOligos, oligosOfFamily } from './oligoListActions'
-import { oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from './oligoStep'
+import { oligoAddBlockedLine, oligoAddButtonCanAct, oligoListButtonsCanAct, oligoStepBlue, oligoStepLine, oligoStepOf } from './oligoStep'
 import { nameConflicts, oligosMissingFromList } from './primerNames'
 
 /** One oligo of the family: what the planners called it (`name`), the name it is shown under (the names given, the names of the chosen list), and the members that use it. */
@@ -26,6 +26,7 @@ export function useFamilyOligoActions(tables: Tables, rows: readonly FamilyOligo
   const unwritten = oligosMissingFromList(newOligos, chosen?.parse.oligos).length
   const step = oligoStepOf({ fileLists: fileLists.length, chosen: !!chosen, newOligos: newOligos.length, unnamed, unwritten })
   const line = oligoStepLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'family' })
+  const addLine = oligoAddBlockedLine(step, { newOligos: newOligos.length, listName: chosen?.name, subject: 'family' })
   return {
     fileLists,
     chosen,
@@ -36,7 +37,9 @@ export function useFamilyOligoActions(tables: Tables, rows: readonly FamilyOligo
     newOligos,
     step,
     line,
+    addLine,
     canAct: oligoListButtonsCanAct(step),
+    canAdd: oligoAddButtonCanAct(step),
     blue: oligoStepBlue(step),
     // what the two buttons do is in oligoListActions.ts (it runs without a view, so it is tested end to end); here they are only pressed. THE FILE IS THE TRUTH: both read the chosen list's file again first.
     number: () => run(() => numberNewOligos({ chosen: chosen!, refreshFiles: tables.refreshFiles, newOligos, rename })),
@@ -44,7 +47,15 @@ export function useFamilyOligoActions(tables: Tables, rows: readonly FamilyOligo
     copy: async () => {
       try {
         await navigator.clipboard.writeText(newOligos.map((x) => `${x.name}\t${x.sequence}`).join('\n'))
-        window.toastr?.success(`${newOligos.length} oligos copied.`, 'Custom cloning')
+        window.toastr?.success(`${newOligos.length} ${newOligos.length === 1 ? 'oligo' : 'oligos'} copied.`, 'Custom cloning')
+      } catch {
+        window.toastr?.warning('The clipboard is not available.', 'Custom cloning')
+      }
+    },
+    copyAll: async () => {
+      try {
+        await navigator.clipboard.writeText(named.map((x) => `${x.name}\t${x.sequence}`).join('\n'))
+        window.toastr?.success(`${named.length} ${named.length === 1 ? 'oligo' : 'oligos'} copied.`, 'Custom cloning')
       } catch {
         window.toastr?.warning('The clipboard is not available.', 'Custom cloning')
       }

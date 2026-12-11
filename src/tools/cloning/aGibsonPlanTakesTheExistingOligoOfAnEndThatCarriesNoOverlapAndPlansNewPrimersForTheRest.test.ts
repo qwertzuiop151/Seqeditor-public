@@ -72,6 +72,39 @@ describe('the primers of a part whose two ends are plain primers of the lab', ()
       expect.stringContaining('carried by the forward primer of A'),
     ])
   })
+
+  it('reuses an existing oligo even when the other side offers a shorter valid overlap (issue #250)', () => {
+    // At junction A | B: the right carrier (first bases of B) is G/C-rich -> 20 nt overlap (leaves B's forward primer plain, no existing oligo there);
+    // the left carrier (last bases of A) ends in 16 A/T bases -> needs >20 nt to reach 10 G/C, leaving A's reverse primer plain (where an existing oligo sits).
+    // Auto must still choose the left carrier so the existing oligo is reused instead of ordering a new primer.
+    const atTail = 'AAATTAATTAAATTTA'
+    const aMod = rich(40, 81) + randomDna(500, 82) + rich(30, 83) + atTail
+    const bMod = rich(40, 84) + randomDna(900, 85) + rich(40, 86)
+    const existingARev = revComp(aMod.slice(-28))
+    const target = aMod + bMod
+    const pool = circularPool(target)
+    const molA = { id: 'A', name: 'A', start: 0, length: aMod.length }
+    const molB = { id: 'B', name: 'B', start: aMod.length, length: bMod.length }
+    // Premise check: without existing oligos, right carrier is strictly shorter (20 nt) than left carrier (>20 nt)
+    const noReuse = chooseOverlap(target, molA, molB, pool, DEFAULT_RULES)
+    const leftForced = chooseOverlap(target, molA, molB, pool, DEFAULT_RULES, undefined, undefined, 'right')
+    expect(typeof noReuse).toBe('object')
+    expect(typeof leftForced).toBe('object')
+    if (typeof noReuse === 'object' && typeof leftForced === 'object') {
+      expect(noReuse.carrier).toBe('right')
+      expect(noReuse.length).toBe(20)
+      expect(leftForced.carrier).toBe('left')
+      expect(leftForced.length).toBeGreaterThan(20)
+    }
+    // With an existing plain reverse primer on A, Auto must pick the left carrier (overlap on B's forward primer) to reuse it
+    const plan = gibson([
+      { id: 'A', name: 'A', sequence: aMod, plainReverse: existingARev, plainReverseName: 'oA_rev' },
+      { id: 'B', name: 'B', sequence: bMod },
+    ])
+    expect(existing(plan).map((p) => p.name)).toEqual(['oA_rev'])
+    expect(plan.junctions[0].sequence.length).toBeGreaterThan(20)
+    expect(plan.verification.circleEqualsTarget).toBe(true)
+  })
 })
 
 describe('an existing oligo is not taken where its end has to carry an overlap or short parts', () => {

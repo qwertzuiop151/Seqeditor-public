@@ -58,6 +58,12 @@ export interface TubeStep {
   inputPartIds: (string | null)[]
 }
 
+/** The names of the oligos (tiles) that make a part by overlap extension and go into its PCR beside its two outer primers; none for any other part. One reading for the rows of the steps and the table of the PCRs (#57). */
+export function tileNamesOf(plan: CloningPlan, moleculeId: string): string[] {
+  const made = plan.made?.find((m) => m.id === moleculeId)
+  return made?.mode === 'overlap' ? made.oligos.map((i) => plan.primers[i]?.name).filter((n): n is string => !!n) : []
+}
+
 const TUBE_LINE = /^(Tube [A-Z]+): /
 const ANNEALED_LINE = /: annealed oligos$/
 
@@ -95,8 +101,6 @@ export function tubeStepsOfPlan(plan: CloningPlan, listIds: readonly string[]): 
     const main = members.find((m) => !m.carried) ?? members[0]
     return { chip: numbers.join('+'), isTube: false, label: partLabel(numberOf(main.id)! - 1, { madeBy: annealed ? 'annealed' : undefined }), partId: main.id }
   }
-  const madeOf = (moleculeId: string) => plan.made?.find((m) => m.id === moleculeId)
-
   const steps: TubeStep[] = []
   for (const [at, product] of plan.products.entries()) {
     const amplicons = plan.amplicons.filter((a) => a.tube === product.tube)
@@ -104,7 +108,6 @@ export function tubeStepsOfPlan(plan: CloningPlan, listIds: readonly string[]): 
     for (const a of amplicons) {
       const chip = chipOf(a.moleculeId, at, a.made === 'annealed')
       if (chip === null) return null
-      const made = madeOf(a.moleculeId)
       rows.push({
         chip: chip.chip,
         isTube: chip.isTube,
@@ -115,7 +118,7 @@ export function tubeStepsOfPlan(plan: CloningPlan, listIds: readonly string[]): 
         reverse: a.primers[1],
         length: a.length,
         annealed: a.made === 'annealed',
-        tiles: made?.mode === 'overlap' ? made.oligos.map((i) => plan.primers[i]?.name).filter((n): n is string => !!n) : [],
+        tiles: tileNamesOf(plan, a.moleculeId),
       })
     }
     // what went into the reaction, found by its sequence: a PCR product of this tube, or the linear product of an earlier tube
@@ -185,11 +188,4 @@ export function sentenceOfTube(step: TubeStep, withTube: boolean): string {
 /** What stands beside the picture of the product in the line of chips: the method and what it made ("Gibson, circle of 10,131 bp"). */
 export function productLabelOfTube(step: TubeStep): string {
   return `${step.method}, ${step.closed ? 'circle' : 'linear product'} of ${formatNumber(step.length)} bp`
-}
-
-/** The words of the button that shows the rows of a tube ("the 5 PCRs"; "the 3 parts" where a duplex is among them, which is no PCR). */
-export function rowsLabelOfTube(step: TubeStep): string {
-  const n = step.rows.length
-  if (n === 1) return step.annealed === 0 ? 'the PCR' : 'the part'
-  return step.annealed === 0 ? `the ${plural(n, 'PCR', 'PCRs')}` : `the ${plural(n, 'part', 'parts')}`
 }
