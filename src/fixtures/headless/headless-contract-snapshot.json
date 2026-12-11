@@ -825,6 +825,133 @@
     ]
    }
   },
+  "rna-folding": {
+   "stable": true,
+   "request": {
+    "sequence?": "string",
+    "construct?": {
+     "file?": "string",
+     "text?": "string",
+     "fileName?": "string",
+     "sequence?": "string",
+     "name?": "string",
+     "circular?": "boolean",
+     "features?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ]
+    },
+    "feature?": "string",
+    "type?": "string",
+    "range?": [
+     "integer"
+    ],
+    "reversed?": "boolean",
+    "molecule?": "enum:rna,dna",
+    "noLonelyPairs?": "boolean",
+    "temperature?": "number",
+    "meaGamma?": "number",
+    "minPairProbability?": "number",
+    "withPairs?": "boolean",
+    "withPerBase?": "boolean",
+    "ignoreLengthLimit?": "boolean"
+   },
+   "response": {
+    "source": "string",
+    "sequence": "string",
+    "length": "integer",
+    "molecule": "enum:rna,dna",
+    "noLonelyPairs": "boolean",
+    "temperature": "number",
+    "mfe": {
+     "dotBracket": "string",
+     "energy": "number"
+    },
+    "centroid": {
+     "dotBracket": "string",
+     "energy": "number",
+     "distance": "number"
+    },
+    "mea": {
+     "dotBracket": "string",
+     "energy": "number",
+     "gamma": "number",
+     "score": "number"
+    },
+    "ensemble": {
+     "energy": "number",
+     "mfeFrequency": "number",
+     "diversity": "number"
+    },
+    "entropyScale": "number",
+    "pairCount": "integer",
+    "pairs?": [
+     {
+      "i": "integer",
+      "j": "integer",
+      "probability": "number"
+     }
+    ],
+    "perBase?": {
+     "unpaired": [
+      "number"
+     ],
+     "entropy": [
+      "number"
+     ],
+     "mountainEnsemble": [
+      "number"
+     ],
+     "mfeMountain": [
+      "integer"
+     ],
+     "centroidMountain": [
+      "integer"
+     ]
+    },
+    "text": {
+     "mfe": "string",
+     "centroid": "string"
+    },
+    "elapsedMs": "integer"
+   }
+  },
   "plan-cloning": {
    "stable": true,
    "request": {
@@ -1041,6 +1168,278 @@
     ],
     "elapsedMs": "integer",
     "targetSequence?": "string"
+   }
+  },
+  "plan-family": {
+   "stable": true,
+   "request": {
+    "members": [
+     {
+      "name": "string",
+      "parts": [
+       {
+        "name": "string",
+        "map?": "string",
+        "construct?": {
+         "file?": "string",
+         "text?": "string",
+         "fileName?": "string",
+         "sequence?": "string",
+         "name?": "string",
+         "circular?": "boolean",
+         "features?": [
+          {
+           "name": "string",
+           "type?": "string",
+           "start": "integer",
+           "end": "integer",
+           "strand?": "integer",
+           "locations?": [
+            {
+             "start": "integer",
+             "end": "integer"
+            }
+           ],
+           "qualifiers?": {
+            "*": [
+             "string"
+            ]
+           }
+          }
+         ],
+         "primers?": [
+          {
+           "name": "string",
+           "type?": "string",
+           "start": "integer",
+           "end": "integer",
+           "strand?": "integer",
+           "locations?": [
+            {
+             "start": "integer",
+             "end": "integer"
+            }
+           ],
+           "qualifiers?": {
+            "*": [
+             "string"
+            ]
+           }
+          }
+         ]
+        },
+        "feature?": "string",
+        "type?": "string",
+        "range?": [
+         "integer"
+        ],
+        "reversed?": "boolean",
+        "template?": "enum:map,self",
+        "madeBy?": "enum:annealed,overlap"
+       }
+      ],
+      "chemistry?": "enum:typeIIS,gibson,hybrid",
+      "stages?": "enum:auto,single,two-step,one-pot",
+      "enzymes?": [
+       "string"
+      ],
+      "overhangs?": [
+       {
+        "after": "string",
+        "sequence": "string"
+       }
+      ],
+      "junctionEnzymes?": [
+       {
+        "after": "string",
+        "enzyme": "string"
+       }
+      ],
+      "existingOligos?": "string",
+      "existingOligosText?": "string",
+      "rules?": {
+       "*": "number|boolean"
+      }
+     }
+    ],
+    "chemistry?": "enum:typeIIS,gibson,hybrid",
+    "stages?": "enum:auto,single,two-step,one-pot",
+    "enzymes?": [
+     "string"
+    ],
+    "existingOligos?": "string",
+    "existingOligosText?": "string",
+    "rules?": {
+     "*": "number|boolean"
+    },
+    "withSequence?": "boolean"
+   },
+   "response": {
+    "counts": {
+     "alone": "integer",
+     "family": "integer",
+     "saved": "integer",
+     "sharedByAll": "integer"
+    },
+    "oligos": [
+     {
+      "index": "integer",
+      "sequence": "string",
+      "length": "integer",
+      "usedBy": [
+       "string"
+      ],
+      "existing": "boolean"
+     }
+    ],
+    "members": [
+     {
+      "name": "string",
+      "together": "boolean",
+      "ok": "boolean",
+      "plan?": {
+       "status": "enum:clean,plan-with-problems",
+       "chemistry": "enum:typeIIS,gibson,hybrid",
+       "targetLength": "integer",
+       "parts": [
+        {
+         "index": "integer",
+         "name": "string",
+         "start": "integer",
+         "length": "integer",
+         "source": "string"
+        }
+       ],
+       "junctions": [
+        {
+         "index": "integer",
+         "afterPart?": "integer",
+         "leftPart": "string",
+         "rightPart": "string",
+         "kind": "enum:overhang,overlap",
+         "sequence": "string",
+         "enzyme?": "string",
+         "stage": "integer",
+         "start": "integer",
+         "gc": "number",
+         "where": "string",
+         "alternatives?": [
+          "string"
+         ]
+        }
+       ],
+       "primers": [
+        {
+         "name": "string",
+         "sequence": "string",
+         "length": "integer",
+         "direction": "enum:forward,reverse",
+         "tail": "string",
+         "annealing": "string",
+         "runsOn": "string",
+         "stage": "integer",
+         "purpose": "string",
+         "enzyme?": "string",
+         "annealingGc": "integer",
+         "clampGc": "integer",
+         "tm": "number|null",
+         "warning?": "string",
+         "existing": "boolean",
+         "carried?": "integer",
+         "presents?": "integer",
+         "madeFor?": "enum:annealed,overlap",
+         "annealingSitesOnConstruct": [
+          {
+           "start": "integer",
+           "end": "integer",
+           "strand": "enum:+,-"
+          }
+         ]
+        }
+       ],
+       "pcrs": [
+        {
+         "name": "string",
+         "tube": "string",
+         "stage": "integer",
+         "primers": [
+          "string"
+         ],
+         "runsOn": "string",
+         "productLength": "integer",
+         "enzyme?": "string",
+         "made?": "enum:annealed"
+        }
+       ],
+       "stages": [
+        {
+         "stage": "integer",
+         "reactions": [
+          {
+           "name": "string",
+           "text": "string"
+          }
+         ]
+        }
+       ],
+       "enzymes": [
+        {
+         "enzyme": "string",
+         "sitesPerPart": [
+          "integer"
+         ],
+         "sitesInConstruct": "integer",
+         "cleanEverywhere": "boolean"
+        }
+       ],
+       "made": [
+        {
+         "id": "string",
+         "name": "string",
+         "mode": "enum:annealed,overlap",
+         "oligos": [
+          "integer"
+         ]
+        }
+       ],
+       "verification": {
+        "circleEqualsTarget": "boolean",
+        "productLength": "integer|null",
+        "problems": [
+         "string"
+        ],
+        "sitesInProduct": {
+         "*": "integer"
+        }
+       },
+       "warnings": [
+        "string"
+       ],
+       "rulesUsed": {
+        "*": "number|boolean"
+       },
+       "existingOligos": "string|null",
+       "notChecked": [
+        "string"
+       ],
+       "elapsedMs": "integer",
+       "targetSequence?": "string"
+      },
+      "error?": {
+       "reason": "string",
+       "details": [
+        "string"
+       ],
+       "fixes": [
+        "string"
+       ]
+      }
+     }
+    ],
+    "notes": [
+     "string"
+    ],
+    "elapsedMs": "integer"
    }
   },
   "align-reads": {

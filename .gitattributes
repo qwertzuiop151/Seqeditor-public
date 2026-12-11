@@ -1,3 +1,4 @@
 # SeqEditor's OVE fork (vendor/ove/FORK.md): kept byte for byte as published plus our changes, LF only. Without this, core.autocrlf
 # would check the bundle out with CRLF on Windows, and the guards that extract functions from it look for LF line ends.
 vendor/ove/** -text
+*.cmd text eol=crlf

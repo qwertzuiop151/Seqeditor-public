@@ -7,7 +7,8 @@ import { readOperation, writeGenbankOperation } from './headlessConstructOperati
 import { compareDigestsOperation, digestOperation, enzymesOperation } from './headlessEnzymeAndDigestOperations'
 import { gelOperation } from './headlessGelOperation'
 import { gcProfileOperation, pcrOperation, tmOperation } from './headlessPrimerOperations'
-import { planCloningOperation } from './headlessCloningOperations'
+import { rnaFoldingOperation } from './headlessRnaFoldOperation'
+import { planCloningOperation, planFamilyOperation } from './headlessCloningOperations'
 import { goldenGateOperation, searchLibraryOperation } from './headlessLibraryAndAssemblyOperations'
 import { alignReadsOperation } from './headlessReadsOperation'
 import { codonOperation, silentMutationsOperation } from './headlessSequenceDesignOperations'
@@ -25,7 +26,9 @@ export const OPERATIONS: HeadlessOperation[] = [
   pcrOperation,
   tmOperation,
   gcProfileOperation,
+  rnaFoldingOperation,
   planCloningOperation,
+  planFamilyOperation,
   alignReadsOperation,
   codonOperation,
   silentMutationsOperation,

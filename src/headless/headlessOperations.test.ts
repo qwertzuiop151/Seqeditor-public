@@ -24,13 +24,13 @@ const ask = (op: string, request: unknown) => withBaseDirectory(ROOT, () => api.
 describe('every operation answers its own example in the form it states', () => {
   it('lists the operations of the contract', () => {
     const names = api.operations.map((o) => o.name)
-    for (const must of ['info', 'selftest', 'read', 'write-genbank', 'enzymes', 'digest', 'compare-digests', 'gel', 'pcr', 'tm', 'gc-profile', 'plan-cloning', 'align-reads', 'codon', 'silent-mutations', 'search-library', 'golden-gate', 'exports', 'call']) {
+    for (const must of ['info', 'selftest', 'read', 'write-genbank', 'enzymes', 'digest', 'compare-digests', 'gel', 'pcr', 'tm', 'gc-profile', 'rna-folding', 'plan-cloning', 'plan-family', 'align-reads', 'codon', 'silent-mutations', 'search-library', 'golden-gate', 'exports', 'call']) {
       expect(names, must).toContain(must)
     }
     expect(new Set(names).size).toBe(names.length)
   })
 
-  for (const name of ['info', 'read', 'write-genbank', 'enzymes', 'digest', 'compare-digests', 'pcr', 'tm', 'gc-profile', 'plan-cloning', 'align-reads', 'codon', 'silent-mutations', 'search-library', 'golden-gate', 'exports', 'call']) {
+  for (const name of ['info', 'read', 'write-genbank', 'enzymes', 'digest', 'compare-digests', 'pcr', 'tm', 'gc-profile', 'rna-folding', 'plan-cloning', 'plan-family', 'align-reads', 'codon', 'silent-mutations', 'search-library', 'golden-gate', 'exports', 'call']) {
     it(`${name}`, async () => {
       const op = api.operations.find((o) => o.name === name)!
       const answer = await ask(name, op.example)
@@ -122,6 +122,34 @@ describe('what the harness refuses to do', () => {
     const a = await ask('plan-cloning', { chemistry: 'gibson', groups: [['A', 'B']], parts: [] })
     expect(a).toMatchObject({ ok: false })
     expect((a as { error: { message: string } }).error.message).toContain('groups')
+  })
+  it('rna-folding refuses sequences shorter than 5 nt and out-of-range temperatures, and folds a construct region', async () => {
+    const short = await ask('rna-folding', { sequence: 'GAAA' })
+    expect(short).toMatchObject({ ok: false, error: { kind: 'bad-request' } })
+    expect(api.exitCodeOf(short)).toBe(2)
+    const hot = await ask('rna-folding', { sequence: 'GGGGGAAAACCCCC', temperature: 250 })
+    expect(hot).toMatchObject({ ok: false, error: { kind: 'bad-request' } })
+    expect(api.exitCodeOf(hot)).toBe(2)
+    const region = await ask('rna-folding', { construct: { file: `${FIX}synthetic-plasmid-a.gb` }, range: [401, 460], molecule: 'dna', temperature: 25 })
+    expect(region).toMatchObject({ ok: true, result: { length: 60, molecule: 'dna', temperature: 25 } })
+  })
+  it('plan-family refuses fewer than two members and returns no-plan when no member can be planned', async () => {
+    const one = await ask('plan-family', {
+      chemistry: 'gibson',
+      members: [{ name: 'only', parts: [{ name: 'A', map: `${FIX}synthetic-source-1.gb`, feature: 'part 1' }, { name: 'B', map: `${FIX}synthetic-source-2.gb`, feature: 'part 2' }] }],
+    })
+    expect(one).toMatchObject({ ok: false, error: { kind: 'bad-request' } })
+    expect(api.exitCodeOf(one)).toBe(2)
+    const impossible = await ask('plan-family', {
+      chemistry: 'typeIIS',
+      enzymes: ['EcoRI'],
+      members: [
+        { name: 'm1', parts: [1, 2].map((i) => ({ name: `P${i}`, map: `${FIX}synthetic-source-${i}.gb`, feature: `part ${i}` })) },
+        { name: 'm2', parts: [1, 2].map((i) => ({ name: `P${i}`, map: `${FIX}synthetic-source-${i}.gb`, feature: `part ${i}`, reversed: i === 2 })) },
+      ],
+    })
+    expect(impossible).toMatchObject({ ok: false, error: { kind: 'no-plan' } })
+    expect(api.exitCodeOf(impossible)).toBe(1)
   })
 })
 

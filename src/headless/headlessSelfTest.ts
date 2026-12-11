@@ -213,6 +213,22 @@ export function makeSelfTestOperation(list: () => readonly HeadlessOperation[]):
         must(Math.abs(r.overall - exp.gc.overall) < 1e-9, `overall ${r.overall} expected ${exp.gc.overall}`)
         must(Math.abs(r.lowest.gc - exp.gc.window25Lowest) < 1e-9 && Math.abs(r.highest.gc - exp.gc.window25Highest) < 1e-9, 'the lowest or highest window')
       })
+      add('rna-folding: hairpin MFE and ensemble energy match ViennaRNA 2.7.2', async () => {
+        const r = await ask('rna-folding', {
+          sequence: 'GGGAGAUCGAGCCCAAAAGGGCUCGAUCUCCC',
+          molecule: 'rna',
+          noLonelyPairs: false,
+          temperature: 37,
+          withPairs: true,
+          withPerBase: true,
+        })
+        must(r.mfe.dotBracket === '((((((((((((((....))))))))))))))', `MFE structure ${r.mfe.dotBracket}`)
+        must(Math.abs(r.mfe.energy - -29.8) < 0.01, `MFE energy ${r.mfe.energy} expected -29.80`)
+        must(Math.abs(r.ensemble.energy - -29.81764) < 0.01, `ensemble energy ${r.ensemble.energy} expected -29.82`)
+        const outer = r.pairs.find((p: any) => p.i === 1 && p.j === 32)
+        must(r.pairs.length === r.pairCount && !!outer && Math.abs(outer.probability - 0.9764048) < 1e-4, 'the 1-based outer base pair probability')
+        must(r.perBase.entropy.length === 32 && r.perBase.unpaired.length === 32, 'the per-base arrays')
+      })
 
       // 6. reads
       add('align-reads: the substitution and the deletion are found where they were put', async () => {
@@ -261,6 +277,32 @@ export function makeSelfTestOperation(list: () => readonly HeadlessOperation[]):
       add('plan-cloning: a plan that cannot exist is an error of kind no-plan that says why', async () => {
         const answer = await runOperation('plan-cloning', { chemistry: 'typeIIS', enzymes: ['EcoRI'], parts: [1, 2].map((i) => ({ name: `P${i}`, map: `${FIXTURES}synthetic-source-${i}.gb`, feature: `part ${i}` })) })
         must(!answer.ok && answer.error.kind === 'no-plan' && answer.error.message.length > 0, `answered ${answer.ok ? 'ok' : answer.error.kind}`)
+      })
+      add('plan-family: two Gibson constructs sharing constant parts reuse oligos across members', async () => {
+        const r = await ask('plan-family', {
+          chemistry: 'gibson',
+          members: [
+            {
+              name: 'variant-1',
+              parts: [
+                { name: 'A', map: `${FIXTURES}synthetic-source-1.gb`, feature: 'part 1' },
+                { name: 'B', map: `${FIXTURES}synthetic-source-2.gb`, feature: 'part 2' },
+                { name: 'C', map: `${FIXTURES}synthetic-source-3.gb`, feature: 'part 3' },
+              ],
+            },
+            {
+              name: 'variant-2',
+              parts: [
+                { name: 'A', map: `${FIXTURES}synthetic-source-1.gb`, feature: 'part 1' },
+                { name: 'B', map: `${FIXTURES}synthetic-source-2.gb`, feature: 'part 2' },
+                { name: 'C-rev', map: `${FIXTURES}synthetic-source-3.gb`, feature: 'part 3', reversed: true },
+              ],
+            },
+          ],
+        })
+        must(r.members.length === 2 && r.members.every((m: any) => m.ok && m.plan.status === 'clean'), 'every member has a clean plan')
+        must(r.counts.family <= r.counts.alone && r.counts.sharedByAll >= 2, `oligo counts ${JSON.stringify(r.counts)}`)
+        must(r.oligos.length === r.counts.family, 'oligo list matches count')
       })
       add('search-library: a feature name is found in the files that carry it', async () => {
         for (const [label, files] of Object.entries(exp.search)) {

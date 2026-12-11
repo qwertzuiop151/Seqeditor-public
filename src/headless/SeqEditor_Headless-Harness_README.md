@@ -63,7 +63,9 @@ Each operation is described in full by `info` (forms, example, notes). The examp
 | `pcr` | binding sites of primers and every product | `tools/pcr/inSilicoPcr.ts` |
 | `tm` | melting temperature of oligos | `seqview/primerTm.ts` |
 | `gc-profile` | GC content, whole and in a sliding window | `tools/gc/gcProfile.ts` |
+| `rna-folding` | MFE structure, partition function, centroid, MEA, pair probabilities and mountain plots | `tools/rnafold/rnaFoldAnalysis.ts` |
 | `plan-cloning` | Type IIS, Gibson or both: oligos, junctions, steps, simulation | `tools/cloning/planCloning.ts` |
+| `plan-family` | family of related constructs planned together to share constant-part oligos | `tools/cloning/familyPlan.ts` |
 | `align-reads` | reads aligned to a construct, every difference listed | `align/alignReads.ts`, `loadReads.ts` |
 | `codon` | codon optimization with constraint repair | `tools/codon/pipeline.ts` |
 | `silent-mutations` | smallest base changes that keep the protein: remove or introduce a site, move GC | `tools/silent/silentMutation.ts` |
@@ -145,6 +147,14 @@ Nearest-neighbour Tm in degrees Celsius (SantaLucia 1998 parameters, salt correc
 
 Result: `overall` (fraction 0 to 1), `window`, `evaluated`, `lowest` and `highest` (`position` of the window centre, `gc`), `bands` (`position`, `min`, `mean`, `max` per column, at most `columns`, default 100). A ring is walked over its origin.
 
+### rna-folding
+
+```
+{ "sequence": "GGGAGAUCGAGCCCAAAAGGGCUCGAUCUCCC", "molecule": "rna", "noLonelyPairs": false, "temperature": 37 }
+```
+
+Input is either `sequence` (RNA or DNA bases) or `construct` (optionally narrowed by `feature` or 1-based `range`, with optional `reversed`). Options: `molecule` (`rna`, default, or `dna`), `noLonelyPairs` (default `false`, matching the window), `temperature` (default 37 C, range -10 to 110 C), `meaGamma` (default 1), `minPairProbability` (default 1e-5), `withPairs` (include 1-based base-pair probabilities), `withPerBase` (include per-base unpaired probabilities, entropies and mountain plots), `ignoreLengthLimit` (default enforces 5 to 2000 nt). Result: `mfe`, `centroid`, `mea`, `ensemble` (`energy`, `mfeFrequency`, `diversity`), `entropyScale`, `pairCount`, `text` (`mfe`, `centroid` in RNAfold format), and optional `pairs` / `perBase`.
+
 ### plan-cloning
 
 ```
@@ -154,6 +164,14 @@ Result: `overall` (fraction 0 to 1), `window`, `evaluated`, `lowest` and `highes
 Request: `chemistry` (`typeIIS`, `gibson`, `hybrid`), `parts` in circle order, each `{ name, map | construct, feature | range, type?, reversed?, template?, madeBy? }` (`feature`: the exact name of one annotation; `range`: `[first, last]`, 1-based; `template`: `map`, the default, runs the PCRs on the whole source construct as the window does, or `self`), `stages` (`auto`, `single`, `two-step`, `one-pot`), `enzymes`, `overhangs` (`[{ after, sequence }]`), `junctionEnzymes` (`[{ after, enzyme }]`, one pot), `existingOligos` (a path) or `existingOligosText` (FASTA or tab-separated oligos in hand, used as primers where they anneal exactly once at a part end), `rules` (any rule of the planners by name; `rulesUsed` in the answer lists all), `withSequence`.
 
 Result: `status` (`clean`: the simulation rebuilds the construct and finds no problem; `plan-with-problems`: a plan exists and `verification.problems` names what the simulation found; read `status` before relying on a plan), `targetLength`, `parts`, `junctions`, `primers` (`name`, `sequence`, `tail`, `annealing`, `direction`, `runsOn`, `stage`, `purpose`, `tm`, `existing`, `warning`, `annealingSitesOnConstruct`), `pcrs`, `stages`, `enzymes`, `made`, `verification`, `warnings`, `rulesUsed`, `notChecked` (what the simulation does not examine: hairpins and dimers, priming through a mismatch, binding outside the plan, methylation, ligation fidelity, whether a long amplicon amplifies). No plan is an error of kind `no-plan` with `details.details` (the planner's lines) and `details.fixes`. The planners choose the grouping of the parts themselves; a request field `groups` is not part of the form.
+
+### plan-family
+
+```
+{ "chemistry": "gibson", "members": [ { "name": "variant-1", "parts": [ ... ] }, { "name": "variant-2", "parts": [ ... ] } ] }
+```
+
+Plans at least two related constructs together via `planFamily` so constant parts reuse the same oligos across members while changing parts carry the junction tails (Gibson overlaps or Type IIS overhang windows). Top-level `chemistry`, `stages`, `enzymes`, `existingOligos`, `existingOligosText` and `rules` act as defaults and may be overridden per member. Result: `counts` (`alone`, `family`, `saved`, `sharedByAll`), `oligos` (every distinct oligo across the family with 1-based `index`, `length`, `usedBy` member names, and `existing`), `members` (`name`, `together`, `ok`, plus `plan` in the `plan-cloning` shape or `error`), and `notes`. Returns error `no-plan` (exit 1) if no member can be planned.
 
 ### align-reads
 
@@ -243,4 +261,4 @@ const answer = await runOperation('digest', { constructs: [{ file: 'a.gb' }], en
 
 ## Files
 
-`scripts/seqeditor-headless.mjs` (entry), `scripts/seqeditor-headless-module-hooks.mjs`, `src/headless/` (`headlessContract.ts` versions, shapes and exit codes; `headlessRegistry.ts` the list of operations; one file per group of operations; `headlessSelfTest.ts`; `headlessContractSnapshot.ts`), `src/fixtures/headless/` (synthetic constructs without lab data, the pin, the numbers of Biopython), `dev/headless/` (generator of the fixtures, the numbers of Biopython, the gate, the gate against broken copies, the pin writer).
+`scripts/seqeditor-headless.mjs` (entry), `scripts/seqeditor-headless-module-hooks.mjs`, `src/headless/` (`headlessContract.ts` versions, shapes and exit codes; `headlessRegistry.ts` the list of operations; one file per group of operations including `headlessRnaFoldOperation.ts` and `headlessCloningOperations.ts`; `headlessSelfTest.ts`; `headlessContractSnapshot.ts`), `src/fixtures/headless/` (synthetic constructs without lab data, the pin, the numbers of Biopython), `dev/headless/` (generator of the fixtures, the numbers of Biopython, the gate, the gate against broken copies, the pin writer).
