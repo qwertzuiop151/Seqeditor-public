@@ -24,6 +24,11 @@ import { getSlice, type RootState } from '../../ove/selectors'
 import { useOveSelector } from '../../ove/useOveSelector'
 import { hasSelectionRange } from '../../ove/selectionShape'
 import { syncConstructEntry } from './liveConstructSync'
+import {
+  clippedWarningLabel,
+  expandedRegionForClippedFeatures,
+  findClippedSelectedFeatures,
+} from './expandClippedRegion'
 import FolderPlasmidSearch from '../digest/FolderPlasmidSearch'
 import type { PlasmidInput } from '../digest/comparator'
 import {
@@ -54,6 +59,8 @@ export interface LinearMapPayload {
   /** The annotations of the window when the module was started (a copy: later edits there do not move the slide); with a selection, ONLY
    *  the selected stretch (sliceMapInput). */
   input: MapInput
+  /** Full unsliced construct when `region` is set, so clipped features at selection edges can be expanded in one click (#259). */
+  fullInput?: MapInput
   /** Where the stretch lies in the construct (1-based inclusive; start after end = across the origin); null = the whole construct. */
   region: { start: number; end: number; total: number } | null
   /** What the OGDRAW drawing needs beside the annotations (issue #216); absent in a window opened by an older build. */
@@ -68,6 +75,7 @@ interface ConstructEntry {
   sourceEditorName?: string
   docTitle: string
   input: MapInput
+  fullInput?: MapInput
   region: { start: number; end: number; total: number } | null
   ogdraw?: LinearMapPayload['ogdraw']
   title: string
@@ -110,12 +118,14 @@ function makeEntry(
   region: { start: number; end: number; total: number } | null,
   ogdraw?: LinearMapPayload['ogdraw'],
   sourceEditorName?: string,
+  fullInput?: MapInput,
 ): ConstructEntry {
   return {
     id: `c${nextEntryNum++}`,
     sourceEditorName,
     docTitle,
     input,
+    fullInput,
     region,
     ogdraw,
     title: defaultTitle(docTitle),
@@ -134,7 +144,7 @@ const entryShapeOf = (e: ConstructEntry, f: MapFeature) => e.shapes[f.index] || 
 export default function LinearMapView({ payload }: { payload: LinearMapPayload }) {
   const confirm = useConfirm()
   const [entries, setEntries] = useState<ConstructEntry[]>(() => [
-    makeEntry(payload.docTitle, payload.input, payload.region, payload.ogdraw, payload.editorName),
+    makeEntry(payload.docTitle, payload.input, payload.region, payload.ogdraw, payload.editorName, payload.fullInput),
   ])
   const [activeId, setActiveId] = useState<string>(() => entries[0].id)
   const active = useMemo(() => entries.find((e) => e.id === activeId) ?? entries[0], [entries, activeId])
@@ -253,7 +263,7 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
         input = sliceMapInput(full, region.start, region.end)
       }
     }
-    addEntry(makeEntry(ref.title, input, region, undefined, ref.editorName))
+    addEntry(makeEntry(ref.title, input, region, undefined, ref.editorName, region ? full : undefined))
   }
 
   const addFromFolder = (p: PlasmidInput) => {
@@ -299,6 +309,56 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
   const classOf = useCallback((f: MapFeature) => entryClassOf(active, f), [active])
   const labelOf = useCallback((f: MapFeature) => entryLabelOf(active, f), [active])
   const shapeOf = useCallback((f: MapFeature) => entryShapeOf(active, f), [active])
+
+  // Issue #259: detect checked features truncated at a selection boundary and allow one-click expansion.
+  const activeFullInput = useMemo(() => {
+    if (!active.region) return null
+    if (active.sourceEditorName) {
+      const sd = getSlice(active.sourceEditorName)?.sequenceData as Parameters<typeof mapInputFromSequenceData>[0] | undefined
+      if (sd?.sequence) return mapInputFromSequenceData(sd)
+    }
+    return active.fullInput ?? null
+  }, [active.region, active.sourceEditorName, active.fullInput, active.input])
+
+  const clippedSelected = useMemo(
+    () => (active.region ? findClippedSelectedFeatures(visible, active.on, activeFullInput, labelOf) : []),
+    [active.region, visible, active.on, activeFullInput, labelOf],
+  )
+
+  const expandClippedFeatures = useCallback(() => {
+    if (!active.region || !activeFullInput || clippedSelected.length === 0) return
+    const nextRegion = expandedRegionForClippedFeatures(
+      activeFullInput,
+      active.region,
+      new Set(clippedSelected.map((c) => c.id)),
+    )
+    const nextInput = nextRegion ? sliceMapInput(activeFullInput, nextRegion.start, nextRegion.end) : activeFullInput
+    updateActive((prev) => {
+      const prevById = new Map(prev.input.features.map((f) => [f.id, f]))
+      const nextOn = new Set<number>()
+      const nextLabels: Record<number, string> = {}
+      const nextKlass: Record<number, string> = {}
+      const nextShapes: Record<number, string> = {}
+      for (const nf of nextInput.features) {
+        const old = prevById.get(nf.id)
+        if (!old) continue
+        if (prev.on.has(old.index)) nextOn.add(nf.index)
+        if (prev.labels[old.index] !== undefined) nextLabels[nf.index] = prev.labels[old.index]
+        if (prev.klass[old.index] !== undefined) nextKlass[nf.index] = prev.klass[old.index]
+        if (prev.shapes[old.index] !== undefined) nextShapes[nf.index] = prev.shapes[old.index]
+      }
+      return {
+        ...prev,
+        input: nextInput,
+        region: nextRegion,
+        fullInput: nextRegion ? activeFullInput : undefined,
+        on: nextOn,
+        labels: nextLabels,
+        klass: nextKlass,
+        shapes: nextShapes,
+      }
+    })
+  }, [active.region, activeFullInput, clippedSelected, updateActive])
 
   // Compute Boxes-to-scale results for all constructs at the shared scale.
   const boxesResults: { entries: { entry: ConstructEntry; res: MapResult }[]; activeRes: MapResult | null; error: string | null } = useMemo(() => {
@@ -593,6 +653,22 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
             ? `Selection ${formatNumber(active.region.start)}-${formatNumber(active.region.end)} (${formatNumber(L)} of ${formatNumber(active.region.total)} bp)`
             : `Whole sequence (${formatNumber(L)} bp)`}
         </span>
+        {clippedSelected.length > 0 && (
+          <span className="lmap-clipped-warn" data-clipped-features>
+            <span className="bp3-icon bp3-icon-warning-sign" aria-hidden="true" />
+            <span>{clippedWarningLabel(clippedSelected)}</span>
+            {activeFullInput && (
+              <button
+                type="button"
+                className="bp3-button bp3-small"
+                title="Expand the selected stretch so clipped features are drawn at full length"
+                onClick={expandClippedFeatures}
+              >
+                Include full features
+              </button>
+            )}
+          </span>
+        )}
         <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Drawing" data-tour="slide-style">
           {DRAWINGS.map((d) => {
             const blocked = d.key === 'ogdraw-circular' ? circularBlocked : null

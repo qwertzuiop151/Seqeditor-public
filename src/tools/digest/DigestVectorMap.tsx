@@ -15,6 +15,7 @@ import type { Enzyme } from '../../enzymes/enzymeTypes'
 import { segmentButtonClass } from '../../ui/segmentButton'
 import { CHROME_BG, CHROME_BORDER, CHROME_INPUT_BG, CHROME_MUTED } from '../../ui/chromeColors'
 import type { PlasmidInput } from './comparator'
+import type { FeatureCutFilter } from './featureCutFilter'
 
 export function activePlasmidIndex(selectedIdx: number, count: number): number {
   if (count <= 0) return 0
@@ -58,12 +59,16 @@ export default function DigestVectorMap({
   circular,
   library,
   emptyHint,
+  activeFeatureFilter,
+  onFeatureClick,
 }: {
   plasmids: readonly PlasmidInput[]
   enzymes: readonly string[]
   circular: boolean
   library: readonly Enzyme[]
   emptyHint: string
+  activeFeatureFilter?: FeatureCutFilter | null
+  onFeatureClick?: (filter: FeatureCutFilter) => void
 }) {
   const [selectedIdx, setSelectedIdx] = useState(0)
   const idx = activePlasmidIndex(selectedIdx, plasmids.length)
@@ -146,6 +151,17 @@ export default function DigestVectorMap({
           showIntervals
           emptyMarkersHint={emptyHint}
           dataMap={circular ? 'digest-circular' : 'digest-linear'}
+          selectedSegmentId={activeFeatureFilter && activeFeatureFilter.plasmidIndex === idx ? activeFeatureFilter.segmentId : null}
+          onSegmentClick={onFeatureClick ? (seg) => onFeatureClick({
+            plasmidIndex: idx,
+            plasmidTitle: active.title,
+            segmentId: seg.id,
+            featureName: seg.name,
+            start: seg.start,
+            end: seg.end,
+            wraps: !!seg.wraps,
+            seqLen,
+          }) : undefined}
         />
       </div>
     </div>

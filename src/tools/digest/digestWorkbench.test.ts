@@ -133,7 +133,7 @@ describe('the Digest module', () => {
   it('starts with no enzyme ticked (issue #105) and hands the ticks to the checklist', () => {
     const view = read('./DigestWorkbenchView.tsx')
     expect(view).toMatch(/const \[chosen, setChosen\] = useState<string\[\]>\(\[\]\)/)
-    expect(view).toMatch(/<ManualDigestPanel plasmids=\{plasmids\} chosen=\{chosen\} onChosenChange=\{setChosen\} \/>/)
+    expect(view).toMatch(/<ManualDigestPanel plasmids=\{plasmids\} chosen=\{chosen\} onChosenChange=\{setChosen\}[\s\S]*?\/>/)
     expect(view).not.toMatch(/readFilter/)
   })
 

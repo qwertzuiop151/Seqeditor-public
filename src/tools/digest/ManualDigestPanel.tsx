@@ -29,12 +29,20 @@ import { manualDigest, type ManualDigestResult } from './manualDigest'
 import type { PlasmidInput } from './comparator'
 import { formatBp, formatNumber } from '../../util/formatNumber'
 import { toolTable, toolTh, toolTd, toolNote } from '../toolWindowStyles'
-import { CHROME_INPUT_BG, CHROME_MUTED, CHROME_TEXT } from '../../ui/chromeColors'
+import { CHROME_BORDER, CHROME_INPUT_BG, CHROME_MUTED, CHROME_TEXT } from '../../ui/chromeColors'
+import {
+  cutsInFeatureCount,
+  featureFilterSummary,
+  matchesFeatureCutFilter,
+  type FeatureCutFilter,
+} from './featureCutFilter'
 
 export default function ManualDigestPanel({
   plasmids,
   chosen: chosenFromHost,
   onChosenChange,
+  featureFilter,
+  onClearFeatureFilter,
 }: {
   /** The plasmids to digest, each already carrying the topology the window is set to. */
   plasmids: PlasmidInput[]
@@ -43,6 +51,9 @@ export default function ManualDigestPanel({
    *  change of view). Left out, the panel keeps them itself, as the Manual digest window does. */
   chosen?: string[]
   onChosenChange?: (next: string[]) => void
+  /** Issue #258: when set (by clicking a feature on the plasmid map), restrict non-ticked enzymes to those cutting once in that feature. */
+  featureFilter?: FeatureCutFilter | null
+  onClearFeatureFilter?: () => void
 }) {
   const [ownChosen, setOwnChosen] = useState<string[]>([])
   const chosen = chosenFromHost ?? ownChosen
@@ -59,19 +70,24 @@ export default function ManualDigestPanel({
   // From the shared cut-site cache, filled by a background worker per construct (issue #150);
   // until it is, the list shows a spinner instead of the window freezing on a genome.
   const cutsReady = useUniverseCutsitesReadyFor(plasmids)
-  const cutCounts = useMemo(() => {
-    const out: Record<string, number[]> = {}
-    if (!cutsReady) return out
+  const { cutCounts, cutPositions } = useMemo(() => {
+    const counts: Record<string, number[]> = {}
+    const positions: Record<string, number[][]> = {}
+    if (!cutsReady) return { cutCounts: counts, cutPositions: positions }
     plasmids.forEach((p, i) => {
       if (!p.sequence) return
       const byName = cutPositionsByEnzyme(p.sequence, p.circular, universe)
       for (const [name, pos] of Object.entries(byName)) {
         const key = name.toLowerCase()
-        if (!out[key]) out[key] = plasmids.map(() => 0)
-        out[key][i] = pos.length
+        if (!counts[key]) {
+          counts[key] = plasmids.map(() => 0)
+          positions[key] = plasmids.map(() => [])
+        }
+        counts[key][i] = pos.length
+        positions[key][i] = pos
       }
     })
-    return out
+    return { cutCounts: counts, cutPositions: positions }
   }, [cutsReady, plasmids, universe])
 
   // A digest that arrives with its enzymes already ticked (the Digest window's "Open in Manual"): the
@@ -92,6 +108,8 @@ export default function ManualDigestPanel({
 
   const cutsOf = (name: string) => cutCounts[name.toLowerCase()] ?? []
   const totalCuts = (name: string) => cutsOf(name).reduce((a, b) => a + b, 0)
+  const activeFilter = featureFilter && featureFilter.plasmidIndex >= 0 && featureFilter.plasmidIndex < plasmids.length ? featureFilter : null
+  const positionsForFilter = (name: string) => (activeFilter ? (cutPositions[name.toLowerCase()]?.[activeFilter.plasmidIndex] ?? []) : [])
 
   // NO PRE-SELECTION (issue #105: "just always start a manual digest with zero enzymes, no
   // automatic preselection anymore! (is useless anyway)"). Seeding from the map's cut-site filter was
@@ -103,19 +121,24 @@ export default function ManualDigestPanel({
   const visible = useMemo(() => {
     return universe
       .filter((e) => {
+        const isTicked = chosen.includes(e.name)
+        // Issue #258: when a feature on the plasmid map is clicked, show enzymes cutting strictly once inside that feature (keep already-ticked enzymes visible).
+        if (activeFilter && !isTicked) {
+          if (!matchesFeatureCutFilter(positionsForFilter(e.name), activeFilter)) return false
+        }
         // "Cuts" now means "cuts SOMETHING in the selection": an enzyme that cuts three of four
         // plasmids is exactly the one worth seeing, and hiding it would hide the difference.
-        if (onlyCutters && totalCuts(e.name) === 0 && !chosen.includes(e.name)) return false
+        if (onlyCutters && totalCuts(e.name) === 0 && !isTicked) return false
         // A TICKED enzyme stays in the list whatever is typed: typing "XbaI" after ticking EcoRI made
         // EcoRI vanish while it was still being digested with (newcomer audit 2026-10-10).
-        if (!q || chosen.includes(e.name)) return true
+        if (!q || isTicked) return true
         return e.name.toLowerCase().includes(q) || (e.site || '').toLowerCase().includes(q)
       })
       // Alphabetical, NOT ticked-first: re-sorting on a tick moves rows under the pointer and the
       // next click lands on a neighbour (the enzyme-panel hazard in the module catalogue).
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [universe, cutCounts, onlyCutters, q, chosen])
+  }, [universe, cutCounts, cutPositions, activeFilter, onlyCutters, q, chosen])
 
   const results = useMemo(
     () => plasmids.map((p) => manualDigest(p.sequence, p.circular, universe, chosen)),
@@ -173,13 +196,44 @@ export default function ManualDigestPanel({
           <input type="checkbox" checked={onlyCutters} onChange={(e) => setOnlyCutters(e.target.checked)} />
           {multi ? 'only enzymes that cut at least one of them' : 'only enzymes that cut this construct'}
         </label>
+        {activeFilter && (
+          <div style={featureFilterBanner} data-digest-feature-filter>
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={featureFilterSummary(activeFilter, multi)}>
+              {featureFilterSummary(activeFilter, multi)}
+            </span>
+            {onClearFeatureFilter && (
+              <button
+                type="button"
+                className="bp3-button bp3-small bp3-icon-cross"
+                aria-label="Clear feature filter"
+                title="Remove feature filter and show all enzymes"
+                onClick={onClearFeatureFilter}
+                style={{ flex: 'none' }}
+              />
+            )}
+          </div>
+        )}
         <div ref={listRef} className="enzyme-panel__list" style={{ flex: 1, minHeight: 200, maxHeight: '60vh', overflowY: 'auto' }} role="listbox">
           {!cutsReady && <CutsitesPending />}
-          {cutsReady && visible.length === 0 && <div className="enzyme-panel__empty">No enzyme matches “{query}”.</div>}
+          {cutsReady && visible.length === 0 && (
+            <div className="enzyme-panel__empty">
+              {activeFilter && !q
+                ? `No enzyme cuts once in "${activeFilter.featureName}".`
+                : activeFilter
+                  ? `No enzyme matching "${query}" cuts once in "${activeFilter.featureName}".`
+                  : `No enzyme matches “${query}”.`}
+            </div>
+          )}
           {cutsReady && visible.map((e) => {
             const per = cutsOf(e.name)
             const cutsHere = per.reduce((a, b) => a + b, 0)
             const hits = per.filter((c) => c > 0).length
+            const inFeature = activeFilter ? cutsInFeatureCount(positionsForFilter(e.name), activeFilter) : null
+            const cutTooltip = multi
+              ? plasmids.map((p, i) => `${p.title}: ${per[i] ?? 0}×`).join(' · ')
+              : activeFilter
+                ? `${inFeature}× in ${activeFilter.featureName} · ${cutsHere}× total`
+                : undefined
             return (
               <label key={e.name} className="enzyme-panel__listrow">
                 <input type="checkbox" checked={chosen.includes(e.name)} onChange={() => toggle(e.name)} />
@@ -189,7 +243,7 @@ export default function ManualDigestPanel({
                     is a different proposition from one that cuts all four. Both are on the row. */}
                 <span
                   className="enzyme-panel__cutcount"
-                  title={multi ? plasmids.map((p, i) => `${p.title}: ${per[i] ?? 0}×`).join(' · ') : undefined}
+                  title={cutTooltip}
                 >
                   {' '}
                   ({cutsHere}×{multi ? ` in ${hits}/${plasmids.length}` : ''})
@@ -368,3 +422,14 @@ const searchInput: CSSProperties = {
   boxShadow: 'none',
 }
 const note = toolNote
+const featureFilterBanner: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  padding: '4px 6px 4px 8px',
+  borderRadius: 4,
+  border: `1px solid ${CHROME_BORDER}`,
+  background: 'rgba(72, 148, 224, 0.14)',
+  color: CHROME_TEXT,
+  fontSize: 11.5,
+}

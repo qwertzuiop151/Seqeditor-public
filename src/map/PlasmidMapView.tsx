@@ -61,6 +61,8 @@ export interface PlasmidMapViewProps {
   style?: React.CSSProperties
   onSegmentClick?: (segment: TrackSegment) => void
   onMarkerClick?: (marker: TrackMarker) => void
+  /** Optional segment id kept visually highlighted (e.g. active feature filter in Digest). */
+  selectedSegmentId?: string | null
 }
 
 const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
@@ -97,6 +99,7 @@ interface SceneProps {
   emptyMarkersHint: string | undefined
   onSegmentClick: ((segment: TrackSegment) => void) | undefined
   onMarkerClick: ((marker: TrackMarker) => void) | undefined
+  selectedSegmentId: string | null | undefined
 }
 
 function CountBadge(p: { x: number; y: number; count: number; anchor: 'start' | 'middle' }): React.ReactElement {
@@ -121,9 +124,17 @@ type SegmentState = 'idle' | 'lit' | 'dim'
 
 function segmentStateOf(p: SceneProps, seg: TrackSegment): SegmentState {
   const hover = p.hover
-  if (!hover) return 'idle'
-  if (hover.kind === 'segment') return hover.id === seg.id ? 'lit' : 'dim'
-  if (hover.kind === 'marker') return 'idle'
+  if (!hover) {
+    if (p.selectedSegmentId) return seg.id === p.selectedSegmentId ? 'lit' : 'dim'
+    return 'idle'
+  }
+  if (hover.kind === 'segment') {
+    return hover.id === seg.id || (p.selectedSegmentId != null && seg.id === p.selectedSegmentId) ? 'lit' : 'dim'
+  }
+  if (hover.kind === 'marker') {
+    if (p.selectedSegmentId) return seg.id === p.selectedSegmentId ? 'lit' : 'dim'
+    return 'idle'
+  }
   const iv = p.intervals[hover.index]
   const ext = p.extents.get(seg.id)
   return iv && ext && intervalOverlapsExtent(iv, ext, p.total) ? 'lit' : 'dim'
@@ -1119,6 +1130,7 @@ export default function PlasmidMapView(props: PlasmidMapViewProps): React.ReactE
     emptyMarkersHint: props.emptyMarkersHint,
     onSegmentClick: onSegmentClick ? (seg) => onSegmentClick(given.find((s) => s.id === seg.id) ?? seg) : undefined,
     onMarkerClick: props.onMarkerClick,
+    selectedSegmentId: props.selectedSegmentId,
   }
 
   return (

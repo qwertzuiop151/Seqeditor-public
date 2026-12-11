@@ -35,6 +35,7 @@ export const linearMapTool: ToolDef = {
       editorName: ctx.editorName,
       docTitle: ctx.docTitle,
       input: region ? sliceMapInput(input, region.start, region.end) : input,
+      fullInput: region ? input : undefined,
       region,
       // what the OGDRAW drawing needs beside the annotations (issue #216): the header fields of its centre text, the topology, and the
       // location strings as the file wrote them (per-part strands of a join)

@@ -38,6 +38,7 @@ import { useUniverseCutsitesReadyFor } from '../../enzymes/universeCutsites'
 import CutsitesPending from '../../enzymes/CutsitesPending'
 import { toolRoot, toolHeader, toolBody, toolMuted } from '../toolWindowStyles'
 import { formatBp, formatNumber } from '../../util/formatNumber'
+import type { FeatureCutFilter } from './featureCutFilter'
 
 export interface DigestWorkbenchPayload {
   /** Every open sequence window, offered as a checklist. */
@@ -67,9 +68,20 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
   const [summary, setSummary] = useState('')
   // Issue #245 (Variant B): active enzymes for the right-hand vector map + draggable split share.
   const [suggestedEnzymes, setSuggestedEnzymes] = useState<string[]>([])
+  // Issue #258: clicking an annotation on the plasmid map filters Manual digest to enzymes cutting once in that feature.
+  const [featureFilter, setFeatureFilter] = useState<FeatureCutFilter | null>(null)
   const [mapShare, setMapShare] = useStoredShare('seqeditor.digest.mapSplit.v1', 0.58)
   const splitRef = useRef<HTMLDivElement>(null)
   const onSuggestedEnzymes = useCallback((next: string[]) => setSuggestedEnzymes(next), [])
+  const onVectorFeatureClick = useCallback((next: FeatureCutFilter) => {
+    setFeatureFilter((cur) => {
+      if (source === 'manual' && cur && cur.plasmidIndex === next.plasmidIndex && cur.segmentId === next.segmentId) {
+        return null
+      }
+      return next
+    })
+    setSource('manual')
+  }, [source])
 
   const plasmids = useMemo(() => applied.map((p) => ({ ...withLiveSequence(p, candidates), circular })), [applied, candidates, circular])
   // subscribed, so a suggestion opens under Manual with the names of the enzyme set in force (whole-app review packet 3)
@@ -152,7 +164,7 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
               type="button"
               className="bp3-button bp3-intent-primary bp3-small"
               disabled={sel.selection.length === 0}
-              onClick={() => { setApplied(sel.selection); setEditing(false) }}
+              onClick={() => { setApplied(sel.selection); setFeatureFilter(null); setEditing(false) }}
             >
               Use selection{sel.selection.length > 0 ? ` (${sel.selection.length})` : ''}
             </button>
@@ -170,7 +182,7 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
           <div style={{ flex: `0 0 ${mapShare * 100}%`, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             {source === 'manual' ? (
               <div style={toolBody} data-fit-scroll>
-                <ManualDigestPanel plasmids={plasmids} chosen={chosen} onChosenChange={setChosen} />
+                <ManualDigestPanel plasmids={plasmids} chosen={chosen} onChosenChange={setChosen} featureFilter={featureFilter} onClearFeatureFilter={() => setFeatureFilter(null)} />
               </div>
             ) : kind === 'resolution' ? (
               <SuggestedForOne
@@ -206,6 +218,8 @@ export default function DigestWorkbenchView({ payload }: { payload: DigestWorkbe
               circular={circular}
               library={library}
               emptyHint={mapEmptyHint}
+              activeFeatureFilter={source === 'manual' ? featureFilter : null}
+              onFeatureClick={onVectorFeatureClick}
             />
           </div>
         </div>
