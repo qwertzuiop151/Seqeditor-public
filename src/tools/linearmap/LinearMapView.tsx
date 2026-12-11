@@ -20,8 +20,10 @@ import { segmentButtonClass } from '../../ui/segmentButton'
 import { useOutsideClose } from '../../workspace/useOutsideClose'
 import { useConfirm } from '../../workspace/confirmService'
 import { useOpenConstructs } from '../../workspace/openConstructsStore'
-import { getSlice } from '../../ove/selectors'
+import { getSlice, type RootState } from '../../ove/selectors'
+import { useOveSelector } from '../../ove/useOveSelector'
 import { hasSelectionRange } from '../../ove/selectionShape'
+import { syncConstructEntry } from './liveConstructSync'
 import FolderPlasmidSearch from '../digest/FolderPlasmidSearch'
 import type { PlasmidInput } from '../digest/comparator'
 import {
@@ -62,6 +64,8 @@ export interface LinearMapPayload {
 
 interface ConstructEntry {
   id: string
+  /** OVE editorName of the open construct window this entry came from (undefined for folder-loaded files). */
+  sourceEditorName?: string
   docTitle: string
   input: MapInput
   region: { start: number; end: number; total: number } | null
@@ -105,9 +109,11 @@ function makeEntry(
   input: MapInput,
   region: { start: number; end: number; total: number } | null,
   ogdraw?: LinearMapPayload['ogdraw'],
+  sourceEditorName?: string,
 ): ConstructEntry {
   return {
     id: `c${nextEntryNum++}`,
+    sourceEditorName,
     docTitle,
     input,
     region,
@@ -128,11 +134,40 @@ const entryShapeOf = (e: ConstructEntry, f: MapFeature) => e.shapes[f.index] || 
 export default function LinearMapView({ payload }: { payload: LinearMapPayload }) {
   const confirm = useConfirm()
   const [entries, setEntries] = useState<ConstructEntry[]>(() => [
-    makeEntry(payload.docTitle, payload.input, payload.region, payload.ogdraw),
+    makeEntry(payload.docTitle, payload.input, payload.region, payload.ogdraw, payload.editorName),
   ])
   const [activeId, setActiveId] = useState<string>(() => entries[0].id)
   const active = useMemo(() => entries.find((e) => e.id === activeId) ?? entries[0], [entries, activeId])
   const multi = entries.length > 1
+
+  // Follow live feature/primer/sequence edits in every open source construct window
+  // (closing a source window leaves its last snapshot intact).
+  const sourceNames = useMemo(() => entries.map((e) => e.sourceEditorName), [entries])
+  const liveSources = useOveSelector(
+    (root: RootState) => sourceNames.map((name) => {
+      const sd = name ? (root.VectorEditor?.[name]?.sequenceData as Parameters<typeof mapInputFromSequenceData>[0] | undefined) : undefined
+      return sd ? { sd, features: sd.features, primers: sd.primers, sequence: sd.sequence } : null
+    }),
+    (a, b) => a.length === b.length && a.every((x, i) => {
+      const y = b[i]
+      if (x === y) return true
+      if (!x || !y) return false
+      return x.sd === y.sd && x.features === y.features && x.primers === y.primers && x.sequence === y.sequence
+    }),
+  )
+  useEffect(() => {
+    setEntries((prev) => {
+      let changed = false
+      const next = prev.map((entry, i) => {
+        const live = liveSources[i]?.sd
+        if (!live) return entry
+        const synced = syncConstructEntry(entry, live)
+        if (synced !== entry) changed = true
+        return synced
+      })
+      return changed ? next : prev
+    })
+  }, [liveSources])
 
   const updateActive = useCallback((fn: (e: ConstructEntry) => ConstructEntry) => {
     setEntries((list) => list.map((e) => (e.id === active.id ? fn(e) : e)))
@@ -218,7 +253,7 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
         input = sliceMapInput(full, region.start, region.end)
       }
     }
-    addEntry(makeEntry(ref.title, input, region))
+    addEntry(makeEntry(ref.title, input, region, undefined, ref.editorName))
   }
 
   const addFromFolder = (p: PlasmidInput) => {
