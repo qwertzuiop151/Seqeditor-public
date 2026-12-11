@@ -35,6 +35,58 @@ const LEAF_LINE = 1.2
 const LEADER_LINE = 1
 const TITLE_PT = 28
 const LENGTH_PT = 20
+
+interface VerticalMetrics {
+  leafH: number
+  row: number
+  pad: number
+  lead: number
+  gap: number
+  axis: number
+  axisHalf: number
+  stub: number
+  insidePad: number
+  frameNamePad: number
+  sizes: readonly number[]
+  minBold: number
+  rowStepPad: number
+  titlePt: number
+  titlePtLeft: number
+  lengthPt: number
+  contentTop: number
+  contentTopLeft: number
+  titleBaseline: number
+  titleBaselineLeft: number
+  lengthGap: number
+  bottomPad: number
+  lengthLabelDrop: number
+  scaleLineW: number
+  scaleDotR: number
+  frameLine: number
+  leafLine: number
+}
+
+const LEGACY_METRICS: VerticalMetrics = {
+  leafH: LEAF_H, row: ROW, pad: PAD, lead: LEAD, gap: GAP, axis: AXIS, axisHalf: AXIS_HALF, stub: STUB,
+  insidePad: INSIDE_PAD, frameNamePad: FRAME_NAME_PAD, sizes: SIZES, minBold: 10, rowStepPad: 8,
+  titlePt: TITLE_PT, titlePtLeft: 22, lengthPt: LENGTH_PT,
+  contentTop: 90, contentTopLeft: 68, titleBaseline: 42, titleBaselineLeft: 36,
+  lengthGap: 44, bottomPad: 52, lengthLabelDrop: 30, scaleLineW: 3, scaleDotR: 5,
+  frameLine: FRAME_LINE, leafLine: LEAF_LINE,
+}
+
+// Slide-ready vertical proportions when drawing to an explicit physical cm/kb scale:
+// ~0.68 cm box height per strand (1.36 cm forward+reverse), crisp 8-10.4 pt Arial labels,
+// and tight vertical margins so a 10 cm construct is a sleek horizontal map rather than a square
+// and 3-4 stacked constructs fit comfortably on one 16:9 PowerPoint slide.
+const SCALED_METRICS: VerticalMetrics = {
+  leafH: 24, row: 19, pad: 6, lead: 9, gap: 3, axis: 3.5, axisHalf: 1.75, stub: 16,
+  insidePad: 4, frameNamePad: 7, sizes: [13, 12, 11, 10, 9], minBold: 9, rowStepPad: 5,
+  titlePt: 20, titlePtLeft: 17, lengthPt: 14,
+  contentTop: 46, contentTopLeft: 38, titleBaseline: 28, titleBaselineLeft: 24,
+  lengthGap: 22, bottomPad: 30, lengthLabelDrop: 20, scaleLineW: 2.4, scaleDotR: 4,
+  frameLine: 2.2, leafLine: 1.0,
+}
 const FRAME_LIGHT = 0.8 // relative luminance a frame's fill is lightened to
 const FRAME_DARK = 0.3 // relative luminance an outline is darkened to when its colour is lighter than that
 
@@ -140,31 +192,31 @@ function segsCross(a: Leader, b: Leader): boolean {
 }
 
 // ---------------------------------------------------------------- arranging the annotations at one name size
-function arrange(items: Item[], S: number, W: number): Arranged {
+function arrange(items: Item[], S: number, W: number, m: VerticalMetrics): Arranged {
   const n = items.length
-  const bold = Math.max(10, S - 1)
+  const bold = Math.max(m.minBold, S - 1)
   const inside: boolean[] = []
   const nameW: number[] = []
   items.forEach((it, i) => {
     const mp = it.pieces[it.main]
     nameW[i] = it.frame ? helveticaWidth(it.f.label, bold) * BOLD : helveticaWidth(it.f.label, S)
-    inside[i] = it.f.label !== '' && nameW[i] + 2 * (it.frame ? FRAME_NAME_PAD : INSIDE_PAD) <= mp.x1 - mp.x0
+    inside[i] = it.f.label !== '' && nameW[i] + 2 * (it.frame ? m.frameNamePad : m.insidePad) <= mp.x1 - mp.x0
   })
   // how far each one reaches above and below the axis: what lies on a frame is done first (items run from the lowest to the highest z)
   const up: number[] = [], down: number[] = []
   for (let i = n - 1; i >= 0; i--) {
     const it = items[i]
-    if (!it.frame) { up[i] = it.reverse ? 0 : LEAF_H; down[i] = it.reverse ? LEAF_H : 0 }
+    if (!it.frame) { up[i] = it.reverse ? 0 : m.leafH; down[i] = it.reverse ? m.leafH : 0 }
     else {
-      up[i] = Math.max(...it.kids.map((k) => up[k])) + (inside[i] ? ROW : PAD)
+      up[i] = Math.max(...it.kids.map((k) => up[k])) + (inside[i] ? m.row : m.pad)
       down[i] = Math.max(...it.kids.map((k) => down[k]))
     }
   }
   const rects: Obstacle[] = []
   items.forEach((it, i) => {
     for (const p of it.pieces) {
-      if (!it.frame) rects.push({ x0: p.x0, x1: p.x1, y0: it.reverse ? AXIS_HALF : -(AXIS_HALF + LEAF_H), y1: it.reverse ? AXIS_HALF + LEAF_H : -AXIS_HALF, kind: 'leaf', item: i })
-      else rects.push({ x0: p.x0, x1: p.x1, y0: -(AXIS_HALF + up[i]), y1: down[i] > 0 ? AXIS_HALF + down[i] : -AXIS_HALF, kind: 'frame', item: i })
+      if (!it.frame) rects.push({ x0: p.x0, x1: p.x1, y0: it.reverse ? m.axisHalf : -(m.axisHalf + m.leafH), y1: it.reverse ? m.axisHalf + m.leafH : -m.axisHalf, kind: 'leaf', item: i })
+      else rects.push({ x0: p.x0, x1: p.x1, y0: -(m.axisHalf + up[i]), y1: down[i] > 0 ? m.axisHalf + down[i] : -m.axisHalf, kind: 'frame', item: i })
     }
   })
 
@@ -178,8 +230,8 @@ function arrange(items: Item[], S: number, W: number): Arranged {
       names.push({ item: i, text: it.f.label, x: (mp.x0 + mp.x1) / 2, y: (r.y0 + r.y1) / 2 + 0.34 * S, align: 'center', size: S, bold: false, ink: false })
     } else {
       const r = rects.find((o) => o.kind === 'frame' && o.item === i && o.x0 === mp.x0) as Obstacle
-      const y = r.y0 + ROW / 2 + 0.35 * bold
-      const x = mp.x0 + FRAME_NAME_PAD
+      const y = r.y0 + m.row / 2 + 0.35 * bold
+      const x = mp.x0 + m.frameNamePad
       names.push({ item: i, text: it.f.label, x, y, align: 'left', size: bold, bold: true, ink: true })
       frameNames.push({ x0: x, x1: x + nameW[i], y0: y - 0.8 * bold, y1: y + 0.2 * bold })
     }
@@ -190,7 +242,7 @@ function arrange(items: Item[], S: number, W: number): Arranged {
   const leaders: Leader[] = []
   const outside: Outside[] = []
   let forced = false, worstExtra = 0
-  const ROWH = S + 8
+  const ROWH = S + m.rowStepPad
   const todo = items.map((_, i) => i).filter((i) => !inside[i] && items[i].f.label !== '')
     .sort((a, b) => nameW[a] - nameW[b] || items[a].pieces[items[a].main].x0 - items[b].pieces[items[b].main].x0)
   const offsets: number[] = [0]
@@ -203,7 +255,7 @@ function arrange(items: Item[], S: number, W: number): Arranged {
     const w = nameW[i]
     const size = it.frame ? bold : S
     const sides: Side[] = it.frame ? ['up'] : it.reverse ? ['down', 'up'] : ['up', 'down']
-    const free = (rect: Rect): boolean => !obstacles.some((o) => hits(rect, o, GAP)) && !leaders.some((l) => segHitsRect(l.ax, l.ay, l.bx, l.by, rect, GAP))
+    const free = (rect: Rect): boolean => !obstacles.some((o) => hits(rect, o, m.gap)) && !leaders.some((l) => segHitsRect(l.ax, l.ay, l.bx, l.by, rect, m.gap))
     /** The line from the anchor to the name; crossed = frames it passes through (allowed, but costly); null = it would cross something. */
     const leaderTo = (ayy: number, rect: Rect, side: Side): { l: Leader; crossed: number } | null => {
       const bx = Math.min(rect.x1 - 3, Math.max(rect.x0 + 3, ax))
@@ -218,36 +270,36 @@ function arrange(items: Item[], S: number, W: number): Arranged {
         else return null
       }
       if (frameNames.some((r) => segHitsRect(l.ax, l.ay, l.bx, l.by, r, 1))) return null
-      if (leaders.some((m) => segsCross(l, m))) return null
+      if (leaders.some((m2) => segsCross(l, m2))) return null
       return { l, crossed }
     }
     let best: { cost: number; extra: number; out: Outside; lead: Leader } | null = null
     for (const side of sides) {
       const natural = side === sides[0]
-      const ay = natural ? (it.frame ? -(AXIS_HALF + up[i]) : side === 'up' ? -(AXIS_HALF + LEAF_H) : AXIS_HALF + LEAF_H) : side === 'up' ? -AXIS_HALF : AXIS_HALF
-      const baseDist = natural ? (it.frame ? up[i] : LEAF_H) + LEAD : 0
+      const ay = natural ? (it.frame ? -(m.axisHalf + up[i]) : side === 'up' ? -(m.axisHalf + m.leafH) : m.axisHalf + m.leafH) : side === 'up' ? -m.axisHalf : m.axisHalf
+      const baseDist = natural ? (it.frame ? up[i] : m.leafH) + m.lead : 0
       for (const dx of offsets) {
         const c = Math.min(W - PAGE_EDGE - w / 2, Math.max(PAGE_EDGE + w / 2, ax + dx))
         if (dx !== 0 && c === Math.min(W - PAGE_EDGE - w / 2, Math.max(PAGE_EDGE + w / 2, ax + (dx > 0 ? dx - SLIDE_STEP : dx + SLIDE_STEP)))) continue // clamped to the same place as the step before
         const x0 = c - w / 2, x1 = c + w / 2
         // the slot nearest the axis on this side that nothing in the way occupies
-        let edge = side === 'up' ? -AXIS_HALF : AXIS_HALF
+        let edge = side === 'up' ? -m.axisHalf : m.axisHalf
         for (const o of obstacles) {
-          if (o.x1 <= x0 - GAP || o.x0 >= x1 + GAP) continue
-          if (side === 'up' && o.y0 < -AXIS_HALF) edge = Math.min(edge, o.y0)
-          if (side === 'down' && o.y1 > AXIS_HALF) edge = Math.max(edge, o.y1)
+          if (o.x1 <= x0 - m.gap || o.x0 >= x1 + m.gap) continue
+          if (side === 'up' && o.y0 < -m.axisHalf) edge = Math.min(edge, o.y0)
+          if (side === 'down' && o.y1 > m.axisHalf) edge = Math.max(edge, o.y1)
         }
         for (let row = 0; row <= MAX_ROW; row++) {
           const rect: Rect = side === 'up'
-            ? { x0, x1, y1: edge - LEAD - row * ROWH, y0: edge - LEAD - row * ROWH - size }
-            : { x0, x1, y0: edge + LEAD + row * ROWH, y1: edge + LEAD + row * ROWH + size }
+            ? { x0, x1, y1: edge - m.lead - row * ROWH, y0: edge - m.lead - row * ROWH - size }
+            : { x0, x1, y0: edge + m.lead + row * ROWH, y1: edge + m.lead + row * ROWH + size }
           if (!free(rect)) continue
           const lead = leaderTo(ay, rect, side)
           if (!lead) continue
-          const dist = side === 'up' ? -AXIS_HALF - rect.y1 : rect.y0 - AXIS_HALF
+          const dist = side === 'up' ? -m.axisHalf - rect.y1 : rect.y0 - m.axisHalf
           // crowding = rows further out than the first free one on that side; the far side of the axis costs extra when it is CHOSEN, but
           // a name there is not crowded, so it must not make every name smaller
-          const crowd = natural ? Math.max(0, dist - baseDist) / ROWH : Math.max(0, dist - LEAD) / ROWH
+          const crowd = natural ? Math.max(0, dist - baseDist) / ROWH : Math.max(0, dist - m.lead) / ROWH
           const cost = (natural ? crowd : OPPOSITE_ROWS + crowd) * 10 + Math.abs(c - ax) * 0.15 + lead.crossed * 30
           if (!best || cost < best.cost - 1e-9) best = { cost, extra: crowd, out: { item: i, text: it.f.label, cx: c, rect, side, size, bold: it.frame }, lead: lead.l }
           break
@@ -258,18 +310,18 @@ function arrange(items: Item[], S: number, W: number): Arranged {
       // nothing allowed: the natural side, as far out as it takes, lines wherever they fall (a name is never dropped)
       forced = true
       const side = sides[0]
-      const ay = it.frame ? -(AXIS_HALF + up[i]) : side === 'up' ? -(AXIS_HALF + LEAF_H) : AXIS_HALF + LEAF_H
+      const ay = it.frame ? -(m.axisHalf + up[i]) : side === 'up' ? -(m.axisHalf + m.leafH) : m.axisHalf + m.leafH
       const c = Math.min(W - PAGE_EDGE - w / 2, Math.max(PAGE_EDGE + w / 2, ax))
-      let edge = side === 'up' ? -AXIS_HALF : AXIS_HALF
+      let edge = side === 'up' ? -m.axisHalf : m.axisHalf
       for (const o of obstacles) {
-        if (o.x1 <= c - w / 2 - GAP || o.x0 >= c + w / 2 + GAP) continue
-        if (side === 'up' && o.y0 < -AXIS_HALF) edge = Math.min(edge, o.y0)
-        if (side === 'down' && o.y1 > AXIS_HALF) edge = Math.max(edge, o.y1)
+        if (o.x1 <= c - w / 2 - m.gap || o.x0 >= c + w / 2 + m.gap) continue
+        if (side === 'up' && o.y0 < -m.axisHalf) edge = Math.min(edge, o.y0)
+        if (side === 'down' && o.y1 > m.axisHalf) edge = Math.max(edge, o.y1)
       }
       for (let row = 0; row < 200; row++) {
         const rect: Rect = side === 'up'
-          ? { x0: c - w / 2, x1: c + w / 2, y1: edge - LEAD - row * ROWH, y0: edge - LEAD - row * ROWH - size }
-          : { x0: c - w / 2, x1: c + w / 2, y0: edge + LEAD + row * ROWH, y1: edge + LEAD + row * ROWH + size }
+          ? { x0: c - w / 2, x1: c + w / 2, y1: edge - m.lead - row * ROWH, y0: edge - m.lead - row * ROWH - size }
+          : { x0: c - w / 2, x1: c + w / 2, y0: edge + m.lead + row * ROWH, y1: edge + m.lead + row * ROWH + size }
         if (!free(rect)) continue
         const bx = Math.min(rect.x1 - 3, Math.max(rect.x0 + 3, ax))
         best = { cost: 0, extra: 99, out: { item: i, text: it.f.label, cx: c, rect, side, size, bold: it.frame }, lead: { ax, ay, bx, by: side === 'up' ? rect.y1 : rect.y0, item: i } }
@@ -283,7 +335,7 @@ function arrange(items: Item[], S: number, W: number): Arranged {
     obstacles.push({ ...best.out.rect, kind: 'label', item: i })
   }
 
-  let top = -AXIS_HALF, bottom = AXIS_HALF
+  let top = -m.axisHalf, bottom = m.axisHalf
   for (const o of obstacles) { top = Math.min(top, o.y0); bottom = Math.max(bottom, o.y1) }
   for (const l of leaders) { top = Math.min(top, l.ay, l.by); bottom = Math.max(bottom, l.ay, l.by) }
   return { items, rects, inside, names, outside, leaders, frameNames, top, bottom, forced, worstExtra }
@@ -293,6 +345,7 @@ function arrange(items: Item[], S: number, W: number): Arranged {
 export function drawFramedLinearMap(o: FramedOptions): FramedResult {
   const L = Math.max(1, o.length)
   const scaled = typeof o.scaleCmPerKb === 'number' && Number.isFinite(o.scaleCmPerKb) && o.scaleCmPerKb > 0
+  const m = scaled ? SCALED_METRICS : LEGACY_METRICS
   const usable = scaled ? Math.max(24, usableOgdrawPt(L, o.scaleCmPerKb!)) : (o.width ?? PAGE_W) - 2 * MARGIN
   const W = o.width ?? (scaled ? Math.max(PAGE_W, usable + 2 * MARGIN) : PAGE_W)
   const Xb = (b: number) => MARGIN + ((b - 1) / L) * usable // where base b begins
@@ -312,9 +365,9 @@ export function drawFramedLinearMap(o: FramedOptions): FramedResult {
 
   // the largest name size at which every outside name finds its place within two rows of its box; failing that, the smallest
   let a: Arranged | null = null
-  let size = SIZES[SIZES.length - 1]
-  for (const S of SIZES) {
-    const t = arrange(items, S, W)
+  let size = m.sizes[m.sizes.length - 1]
+  for (const S of m.sizes) {
+    const t = arrange(items, S, W, m)
     a = t
     size = S
     if (!t.forced && t.worstExtra <= 2.2) break
@@ -322,12 +375,12 @@ export function drawFramedLinearMap(o: FramedOptions): FramedResult {
   const arr = a as Arranged
 
   const hasTitle = o.title.trim() !== ''
-  const titlePt = o.alignTitleLeft ? 22 : TITLE_PT
-  const contentTop = hasTitle ? (o.alignTitleLeft ? 68 : 90) : 36
+  const titlePt = o.alignTitleLeft ? m.titlePtLeft : m.titlePt
+  const contentTop = hasTitle ? (o.alignTitleLeft ? m.contentTopLeft : m.contentTop) : 24
   const offset = contentTop - arr.top // page y (downwards) of the axis' centre line
   const showLength = o.showLengthLine !== false
-  const lengthY = offset + arr.bottom + (showLength ? 44 : 18)
-  const H = showLength ? lengthY + 52 : lengthY + 12
+  const lengthY = offset + arr.bottom + (showLength ? m.lengthGap : 12)
+  const H = showLength ? lengthY + m.bottomPad : lengthY + 10
   const Y = (rel: number) => H - (offset + rel) // PostScript y (upwards) of a position below (+) or above (-) the axis
   const prims: OgdrawPrim[] = []
   const colourOf = (klass: string): FramedColours => o.colours[klass] ?? o.colours.other ?? { fill: [217, 217, 217], text: [26, 26, 26] }
@@ -337,11 +390,11 @@ export function drawFramedLinearMap(o: FramedOptions): FramedResult {
   if (hasTitle) {
     const titleText = o.title.trim()
     if (o.alignTitleLeft) {
-      prims.push({ kind: 'text', x: MARGIN, y: H - 36, text: titleText, rotate: 0, align: 'left', font: 'Helvetica-BoldOblique', size: titlePt, color: BLACK, role: 'title' })
+      prims.push({ kind: 'text', x: MARGIN, y: H - m.titleBaselineLeft, text: titleText, rotate: 0, align: 'left', font: 'Helvetica-BoldOblique', size: titlePt, color: BLACK, role: 'title' })
     } else {
       const tw = helveticaWidth(titleText, titlePt) * BOLD
       const tx = scaled ? Math.min(W - MARGIN - tw / 2, Math.max(MARGIN + tw / 2, mapMidX)) : W / 2
-      prims.push({ kind: 'text', x: tx, y: H - 42, text: titleText, rotate: 0, align: 'center', font: 'Helvetica-BoldOblique', size: titlePt, color: BLACK, role: 'title' })
+      prims.push({ kind: 'text', x: tx, y: H - m.titleBaseline, text: titleText, rotate: 0, align: 'center', font: 'Helvetica-BoldOblique', size: titlePt, color: BLACK, role: 'title' })
     }
   }
   // frames first (lowest first), then the axis, then the boxes lying on them: the smaller on the larger
@@ -349,17 +402,17 @@ export function drawFramedLinearMap(o: FramedOptions): FramedResult {
     if (r.kind !== 'frame') continue
     const base = colourOf(arr.items[r.item].f.klass).fill
     prims.push({
-      kind: 'box', x1: r.x0, y1: Y(r.y1), x2: r.x1, y2: Y(r.y0), lineWidth: FRAME_LINE, fill: true, color: lighten(base, FRAME_LIGHT),
-      outline: { color: darken(base, FRAME_DARK), width: FRAME_LINE }, role: 'region', name: arr.items[r.item].f.label,
+      kind: 'box', x1: r.x0, y1: Y(r.y1), x2: r.x1, y2: Y(r.y0), lineWidth: m.frameLine, fill: true, color: lighten(base, FRAME_LIGHT),
+      outline: { color: darken(base, FRAME_DARK), width: m.frameLine }, role: 'region', name: arr.items[r.item].f.label,
     })
   }
-  prims.push({ kind: 'polyline', points: [[Xb(1) - STUB, Y(0)], [Xb(L + 1) + STUB, Y(0)]], lineWidth: AXIS, color: BLACK, role: 'strand' })
+  prims.push({ kind: 'polyline', points: [[Xb(1) - m.stub, Y(0)], [Xb(L + 1) + m.stub, Y(0)]], lineWidth: m.axis, color: BLACK, role: 'strand' })
   for (const r of arr.rects) {
     if (r.kind !== 'leaf') continue
     const it = arr.items[r.item]
     prims.push({
-      kind: 'box', x1: r.x0, y1: Y(r.y1), x2: r.x1, y2: Y(r.y0), lineWidth: LEAF_LINE, fill: true, color: colourOf(it.f.klass).fill,
-      outline: { color: BLACK, width: LEAF_LINE }, role: 'feature', name: it.f.label,
+      kind: 'box', x1: r.x0, y1: Y(r.y1), x2: r.x1, y2: Y(r.y0), lineWidth: m.leafLine, fill: true, color: colourOf(it.f.klass).fill,
+      outline: { color: BLACK, width: m.leafLine }, role: 'feature', name: it.f.label,
     })
   }
   for (const t of arr.names) {
@@ -381,28 +434,29 @@ export function drawFramedLinearMap(o: FramedOptions): FramedResult {
   }
   if (showLength) {
     // the scale: one length line over the whole map, a dot at each end, the length under it
-    prims.push({ kind: 'polyline', points: [[Xb(1), H - lengthY], [Xb(L + 1), H - lengthY]], lineWidth: 3, color: BLACK, role: 'scale' })
-    for (const x of [Xb(1), Xb(L + 1)]) prims.push({ kind: 'circle', cx: x, cy: H - lengthY, r: 5, lineWidth: 1, fill: true, color: BLACK, role: 'scale' })
-    prims.push({ kind: 'text', x: scaled ? mapMidX : W / 2, y: H - (lengthY + 30), text: `${usFormatNumber(L)} bp`, rotate: 0, align: 'center', font: 'Helvetica', size: LENGTH_PT, color: BLACK, role: 'scale' })
+    prims.push({ kind: 'polyline', points: [[Xb(1), H - lengthY], [Xb(L + 1), H - lengthY]], lineWidth: m.scaleLineW, color: BLACK, role: 'scale' })
+    for (const x of [Xb(1), Xb(L + 1)]) prims.push({ kind: 'circle', cx: x, cy: H - lengthY, r: m.scaleDotR, lineWidth: 1, fill: true, color: BLACK, role: 'scale' })
+    prims.push({ kind: 'text', x: scaled ? mapMidX : W / 2, y: H - (lengthY + m.lengthLabelDrop), text: `${usFormatNumber(L)} bp`, rotate: 0, align: 'center', font: 'Helvetica', size: m.lengthPt, color: BLACK, role: 'scale' })
   }
   return { drawing: { width: W, height: H, primitives: prims }, size, forced: arr.forced }
 }
 
 /** One shared scale bar at the bottom of a multi-construct OGDRAW linear slide, drawn to the exact same cm/kb scale. */
 export function drawSharedScaleBar(o: { barBp: number; scaleCmPerKb: number; pageWidth?: number }): OgdrawDrawing {
+  const m = SCALED_METRICS
   const barW = Math.max(12, usableOgdrawPt(o.barBp, o.scaleCmPerKb))
   const W = o.pageWidth ?? Math.max(PAGE_W, barW + 2 * MARGIN)
-  const H = 72
-  const y = 44
+  const H = 48
+  const y = 30
   const x0 = MARGIN
   const x1 = MARGIN + barW
   const BLACK: Rgb = [0, 0, 0]
   const label = formatScaleBarLabel(o.barBp)
   const prims: OgdrawPrim[] = [
-    { kind: 'polyline', points: [[x0, y], [x1, y]], lineWidth: 3, color: BLACK, role: 'scale' },
-    { kind: 'circle', cx: x0, cy: y, r: 5, lineWidth: 1, fill: true, color: BLACK, role: 'scale' },
-    { kind: 'circle', cx: x1, cy: y, r: 5, lineWidth: 1, fill: true, color: BLACK, role: 'scale' },
-    { kind: 'text', x: (x0 + x1) / 2, y: y - 28, text: label, rotate: 0, align: 'center', font: 'Helvetica', size: LENGTH_PT, color: BLACK, role: 'scale' },
+    { kind: 'polyline', points: [[x0, y], [x1, y]], lineWidth: m.scaleLineW, color: BLACK, role: 'scale' },
+    { kind: 'circle', cx: x0, cy: y, r: m.scaleDotR, lineWidth: 1, fill: true, color: BLACK, role: 'scale' },
+    { kind: 'circle', cx: x1, cy: y, r: m.scaleDotR, lineWidth: 1, fill: true, color: BLACK, role: 'scale' },
+    { kind: 'text', x: (x0 + x1) / 2, y: y - m.lengthLabelDrop, text: label, rotate: 0, align: 'center', font: 'Helvetica', size: m.lengthPt, color: BLACK, role: 'scale' },
   ]
   return { width: W, height: H, primitives: prims }
 }

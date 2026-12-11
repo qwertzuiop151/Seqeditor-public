@@ -325,6 +325,7 @@ export const LinearMapCore = (function (root) {
     const pt = ctx.fontPt, lineH = pt * 1.2 / 72;
     const x0E = E(MARGIN + STUB), fullMapE = SLIDE_W_EMU - 2 * x0E, L = ctx.L;
     const scaled = typeof ctx.scaleCmPerKb === "number" && Number.isFinite(ctx.scaleCmPerKb) && ctx.scaleCmPerKb > 0;
+    const boxH = scaled ? 0.40 : BOX_H;
     const mapE = scaled ? Math.max(E(0.5), Math.round((L / 1000) * ctx.scaleCmPerKb * 360000)) : fullMapE;
     const pageW = scaled ? Math.max(SLIDE_W, (x0E + mapE) / EMU_PER_IN + MARGIN + STUB) : SLIDE_W;
     const edgeE = (edge) => Math.round(x0E + edge / L * mapE);          // exact: every box edge comes from its base number
@@ -340,7 +341,7 @@ export const LinearMapCore = (function (root) {
         const eL = edgeE(p[0] - ctx.rs), eR = edgeE(p[1] - ctx.rs + 1);
         let shape = SHAPES[d.f.shape] ? d.f.shape : "rect";
         if (ONE_HEAD[shape] && i !== tip) shape = "rect";
-        boxes.push({ d, f: d.f, z: d.z, h: BOX_H * Math.pow(NEST, d.depth || 0), piece: p, pieceNo: i + 1, pieceCount: d.pieces.length, isMain: i === main, eL, eR,
+        boxes.push({ d, f: d.f, z: d.z, h: boxH * Math.pow(NEST, d.depth || 0), piece: p, pieceNo: i + 1, pieceCount: d.pieces.length, isMain: i === main, eL, eR,
                      l: inch(eL), r: inch(eR), fill: CLASSES[d.f.klass][0], textColor: CLASSES[d.f.klass][1],
                      shape, flip: !!POINTED[shape] && d.f.strand === -1 });
       });
@@ -438,27 +439,27 @@ export const LinearMapCore = (function (root) {
     for (const b of labelled) b.ax = clamp(b.cx, b.ll + 0.08, b.lr - 0.08);   // where the thin line meets the label
     gap0 = 0.30 + Math.min(0.7, 0.15 * Math.max(0, ...labelled.map((b) => Math.abs((b.ll + b.lr) / 2 - b.cx))));
 
-    let aboveExt = BOX_H / 2, belowExt = BOX_H / 2;
+    let aboveExt = boxH / 2, belowExt = boxH / 2;
     for (const b of labelled) {
-      const ext = BOX_H / 2 + gap0 + b.lh;
+      const ext = boxH / 2 + gap0 + b.lh;
       if (b.side < 0) aboveExt = Math.max(aboveExt, ext); else belowExt = Math.max(belowExt, ext);
     }
     const hasTitle = !!ctx.title;
-    const compact = !!ctx.compact;
+    const compact = !!ctx.compact || scaled;
     const showLengthLine = ctx.showLengthLine !== false;
     const alignTitleLeft = !!ctx.alignTitleLeft;
     const TITLE_TOP = compact ? 0.15 : 0.35, TITLE_H = compact ? 0.42 : 0.55;
     const topNeeded = (hasTitle ? TITLE_TOP + TITLE_H + (compact ? 0.12 : 0.25) : (compact ? 0.18 : 0.45)) + aboveExt;
     const cy = compact ? topNeeded : Math.max(3.4, topNeeded);
-    const scaleY = showLengthLine ? Math.max(cy + 1.02, cy + belowExt + 0.35) : cy + belowExt + 0.20;
-    const scaleTextTop = scaleY + 0.10, scaleTextH = 0.45;
+    const scaleY = showLengthLine ? Math.max(cy + (compact ? 0.65 : 1.02), cy + belowExt + (compact ? 0.22 : 0.35)) : cy + belowExt + 0.20;
+    const scaleTextTop = scaleY + 0.08, scaleTextH = compact ? 0.35 : 0.45;
     const slideH = compact
-      ? (showLengthLine ? scaleTextTop + scaleTextH + 0.20 : cy + belowExt + 0.25)
+      ? (showLengthLine ? scaleTextTop + scaleTextH + 0.18 : cy + belowExt + 0.22)
       : Math.max(7.5, showLengthLine ? scaleTextTop + scaleTextH + 0.4 : cy + belowExt + 0.6);
     for (const b of boxes) { b.top = cy - b.h / 2; b.bottom = cy + b.h / 2; }
     for (const b of labelled) {
-      if (b.side < 0) { b.lb = cy - BOX_H / 2 - gap0; b.lt = b.lb - b.lh; }
-      else { b.lt = cy + BOX_H / 2 + gap0; b.lb = b.lt + b.lh; }
+      if (b.side < 0) { b.lb = cy - boxH / 2 - gap0; b.lt = b.lb - b.lh; }
+      else { b.lt = cy + boxH / 2 + gap0; b.lb = b.lt + b.lh; }
     }
     for (const v of [cy, slideH, scaleY, ...labelled.flatMap((b) => [b.lt, b.lb, b.ll, b.lr, b.ax])]) {
       if (!Number.isFinite(v)) throw new Error("internal error: a label position could not be computed");
@@ -568,7 +569,7 @@ export const LinearMapCore = (function (root) {
       track(part.x0, part.y0, part.x1, part.y1);
     }
     if (lay.hasTitle) {
-      const titlePt = lay.alignTitleLeft ? 18 : TITLE_PT;
+      const titlePt = lay.alignTitleLeft || lay.TITLE_H <= 0.45 ? 18 : TITLE_PT;
       const th = E(lay.TITLE_H), ty = E(lay.TITLE_TOP) + dy;
       if (lay.alignTitleLeft) {
         const tw = E(Math.min(10, Math.max(4, (lay.pageW || SLIDE_W) - MARGIN * 2)));
@@ -576,7 +577,7 @@ export const LinearMapCore = (function (root) {
         shapes.push(textBox(nextId(), "Title", tx, ty, tw, th, ctx.title, titlePt, true, "l"));
         track(tx, ty, tx + tw, ty + th);
       } else {
-        const tw = E(10);
+        const tw = E(Math.min(10, Math.max(4.5, lay.mapE / EMU_PER_IN + 1.5)));
         const mapCenter = lay.x0E + Math.round(lay.mapE / 2);
         const tx = Math.max(E(MARGIN), Math.min(E((lay.pageW || SLIDE_W) - MARGIN) - tw, Math.round(mapCenter - tw / 2)));
         shapes.push(textBox(nextId(), "Title", tx, ty, tw, th, ctx.title, titlePt, true, "ctr"));
@@ -587,8 +588,9 @@ export const LinearMapCore = (function (root) {
       const sy = E(lay.scaleY) + dy;
       shapes.push(connector(nextId(), "Length line (the whole map, to scale)", lay.x0E, sy, lay.mapE, true));
       track(lay.x0E, sy, lay.x0E + lay.mapE, sy + 1);
+      const scalePt = lay.scaleTextH <= 0.4 ? 14 : SCALE_PT;
       const sw = E(3), stx = Math.round(lay.x0E + lay.mapE / 2 - sw / 2), sty = E(lay.scaleTextTop) + dy, sth = E(lay.scaleTextH);
-      shapes.push(textBox(nextId(), "Length", stx, sty, sw, sth, `${ctx.L} bp`, SCALE_PT, false, "ctr"));
+      shapes.push(textBox(nextId(), "Length", stx, sty, sw, sth, `${ctx.L} bp`, scalePt, false, "ctr"));
       track(stx, sty, stx + sw, sty + sth);
     }
     const gx = Math.round(minX), gy = Math.round(minY);

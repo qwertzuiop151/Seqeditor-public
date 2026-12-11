@@ -233,7 +233,7 @@ export interface MapResult {
   layout: {
     boxes: LayoutBox[]; cy: number; slideH: number; pageW?: number; x0E: number; mapE: number; hasTitle: boolean
     alignTitleLeft?: boolean; showLengthLine?: boolean
-    TITLE_TOP: number; TITLE_H?: number; scaleY: number; scaleTextTop: number; pt: number
+    TITLE_TOP: number; TITLE_H?: number; scaleY: number; scaleTextTop: number; scaleTextH?: number; pt: number
   }
   drawn: { f: MapFeature; coveredBy: MapFeature | null }[]
   notDrawn: { f: MapFeature; reason: string }[]

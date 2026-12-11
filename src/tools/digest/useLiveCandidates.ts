@@ -7,21 +7,36 @@
 import { useMemo } from 'react'
 import { useOveSelector } from '../../ove/useOveSelector'
 import type { RootState } from '../../ove/selectors'
+import { useOpenConstructs } from '../../workspace/openConstructsStore'
 import type { PlasmidInput } from './comparator'
 
 const sameStrings = (a: readonly (string | undefined)[], b: readonly (string | undefined)[]) =>
   a.length === b.length && a.every((s, i) => s === b[i])
 
 export function useLiveCandidates(candidates: PlasmidInput[]): PlasmidInput[] {
+  const openConstructs = useOpenConstructs()
+  const merged = useMemo(() => {
+    if (openConstructs.length === 0) return candidates
+    const seen = new Set(candidates.map((c) => c.key).filter(Boolean))
+    const extras: PlasmidInput[] = []
+    for (const oc of openConstructs) {
+      if (!seen.has(oc.editorName)) {
+        extras.push({ key: oc.editorName, title: oc.title, sequence: '', circular: true })
+      }
+    }
+    return extras.length > 0 ? [...candidates, ...extras] : candidates
+  }, [candidates, openConstructs])
   // An array of the strings the store holds: on a store update the comparison is by reference per window, so an unchanged sequence
   // costs nothing, and only an edit of a candidate renders the window again.
   const live = useOveSelector(
-    (root: RootState) => candidates.map((c) => (c.key ? (root.VectorEditor?.[c.key]?.sequenceData as { sequence?: string } | undefined)?.sequence : undefined)),
+    (root: RootState) => merged.map((c) => (c.key ? (root.VectorEditor?.[c.key]?.sequenceData as { sequence?: string } | undefined)?.sequence : undefined)),
     sameStrings,
   )
   return useMemo(
-    () => candidates.map((c, i) => (live[i] && live[i] !== c.sequence ? { ...c, sequence: live[i] as string } : c)),
-    [candidates, live],
+    () => merged
+      .map((c, i) => (live[i] && live[i] !== c.sequence ? { ...c, sequence: live[i] as string } : c))
+      .filter((c) => c.sequence.length > 0),
+    [merged, live],
   )
 }
 

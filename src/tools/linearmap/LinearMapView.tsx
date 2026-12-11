@@ -19,6 +19,7 @@ import DecimalInput from '../../ui/DecimalInput'
 import { segmentButtonClass } from '../../ui/segmentButton'
 import { useOutsideClose } from '../../workspace/useOutsideClose'
 import { useConfirm } from '../../workspace/confirmService'
+import { useOpenConstructs } from '../../workspace/openConstructsStore'
 import { getSlice } from '../../ove/selectors'
 import { hasSelectionRange } from '../../ove/selectionShape'
 import FolderPlasmidSearch from '../digest/FolderPlasmidSearch'
@@ -527,7 +528,17 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
 
   const L = active.input.length
   const addBlocked = !isLinear ? 'Switch to OGDRAW linear or Boxes to scale to place multiple constructs on one slide.' : null
-  const openConstructs = payload.openConstructs ?? []
+  const liveOpen = useOpenConstructs()
+  const openConstructs: OpenConstructRef[] = useMemo(() => {
+    if (liveOpen.length > 0) {
+      return liveOpen.map((oc) => {
+        const slice = getSlice(oc.editorName)
+        const len = (slice?.sequenceData as { sequence?: string } | undefined)?.sequence?.length ?? 0
+        return { editorName: oc.editorName, title: oc.title, length: len }
+      })
+    }
+    return payload.openConstructs ?? []
+  }, [liveOpen, payload.openConstructs, addOpen])
 
   return (
     <div style={toolRoot} className="lmap-root">
@@ -880,7 +891,7 @@ function BoxesLayer({ res, title, yOff = 0 }: { res: MapResult; title: string; y
   const titleX = lay.alignTitleLeft ? x0 : Math.max(0.45, Math.min(W - 0.45, x0 + mw / 2))
   return (
     <g transform={yOff ? `translate(0, ${yOff})` : undefined}>
-      {lay.hasTitle && txt([title], titleX, lay.TITLE_TOP + 0.05, pt(lay.alignTitleLeft ? 18 : 24), '#1a1a1a', true, lay.alignTitleLeft ? 'start' : 'middle')}
+      {lay.hasTitle && txt([title], titleX, lay.TITLE_TOP + 0.05, pt(lay.alignTitleLeft || (lay.TITLE_H ?? 1) <= 0.45 ? 18 : 24), '#1a1a1a', true, lay.alignTitleLeft ? 'start' : 'middle')}
       <line x1={x0 - 0.4} x2={x0 + mw + 0.4} y1={lay.cy} y2={lay.cy} stroke="#1a1a1a" strokeWidth={pt(3)} />
       {lay.boxes.map((b, i) => {
         const sw = Math.max(pt(0.25), Math.min(pt(1), (b.r - b.l) / 2))
@@ -908,7 +919,7 @@ function BoxesLayer({ res, title, yOff = 0 }: { res: MapResult; title: string; y
           <line x1={x0} x2={x0 + mw} y1={lay.scaleY} y2={lay.scaleY} stroke="#1a1a1a" strokeWidth={pt(3)} />
           <circle cx={x0} cy={lay.scaleY} r={0.06} fill="#1a1a1a" />
           <circle cx={x0 + mw} cy={lay.scaleY} r={0.06} fill="#1a1a1a" />
-          {txt([`${res.L} bp`], x0 + mw / 2, lay.scaleTextTop + 0.02, pt(18), '#1a1a1a')}
+          {txt([`${res.L} bp`], x0 + mw / 2, lay.scaleTextTop + 0.02, pt((lay.scaleTextH ?? 1) <= 0.4 ? 14 : 18), '#1a1a1a')}
         </>
       )}
     </g>

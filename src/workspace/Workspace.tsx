@@ -19,6 +19,7 @@ import { EditorNameContext } from '../editor/editorNameContext'
 import { openFile } from '../io/openFile'
 import { readPathAsFile, subscribeToExternalOpens } from '../io/openExternalPaths'
 import { buildWorkspaceSession, readWorkspaceSession, saveWorkspaceSession } from './workspaceSession'
+import { setOpenConstructs } from './openConstructsStore'
 import { isEditableTarget } from '../util/dom'
 import { claimsFileDrop, isFileDrag } from './fileDropClaim'
 import { OPEN_ACCEPT, SUPPORTED_EXTS_BARE, isSupportedFile, unsupportedFileMessage } from '../io/fileTypes'
@@ -158,6 +159,9 @@ export default function Workspace() {
   // focus; from our find bar or a right-click menu there is none, and the dialog then opened in another
   // construct's window and checked the range against ITS length. The OVE patch asks this instead: the
   // front window, if it is a sequence window (every other kind has no OVE editor of that name).
+  useEffect(() => {
+    setOpenConstructs(docs.filter((d) => d.kind === 'sequence').map((d) => ({ editorName: d.id, title: d.title })))
+  }, [docs])
   const frontEditorRef = useRef<string | null>(null)
   frontEditorRef.current = docs.find((d) => d.id === focusedId)?.kind === 'sequence' ? focusedId : null
   useEffect(() => {

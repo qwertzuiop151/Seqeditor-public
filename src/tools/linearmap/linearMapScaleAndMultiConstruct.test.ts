@@ -5,7 +5,7 @@ import { drawFramedLinearMap, drawSharedScaleBar, type FramedColours, type Frame
 import { ogdrawPptxMulti, ogdrawSlideMulti } from './ogdrawSlide'
 import { makeLinearMap, makeMultiLinearMapPptx, mapInputFromSequenceData } from './linearMap'
 import {
-  EMU_PER_CM, OGDRAW_PAGE_W, chooseScaleBarBp, fitScaleCmPerKb, formatScaleBarLabel, loadStoredScale,
+  EMU_PER_CM, OGDRAW_PAGE_W, OGDRAW_PT_PER_CM, chooseScaleBarBp, fitScaleCmPerKb, formatScaleBarLabel, loadStoredScale,
   mapWidthCm, mapWidthEmu, saveStoredScale,
 } from './linearMapScale'
 
@@ -150,5 +150,49 @@ describe('linear map physical scale (cm/kb), grouping, and multi-construct slide
     } finally {
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: prev })
     }
+  })
+
+  it('keeps scaled maps sleek and horizontal rather than square at 1 cm/kb on a 10 kb construct in both engines', () => {
+    const scaleCmPerKb = 1.0 // 10,005 bp = 10.0 cm wide
+    const og = drawFramedLinearMap({
+      length: 10005,
+      title: 'pVector10k linear map',
+      features: [
+        feat(0, 'psaB', 1, 2200, 1),
+        feat(1, 'rps14', 2300, 2600, 1),
+        feat(2, 'aadA', 5150, 5950, 1),
+        feat(3, 'psbC', 7500, 8900, 1),
+        feat(4, 'psbD', 8900, 9950, -1),
+      ],
+      colours,
+      scaleCmPerKb,
+    })
+    const ogHeightCm = og.drawing.height / OGDRAW_PT_PER_CM
+    expect(ogHeightCm).toBeLessThan(7.0)
+    expect(10.005 / ogHeightCm).toBeGreaterThan(1.4)
+
+    // 3 stacked constructs at 1 cm/kb fit vertically on a standard 16:9 PowerPoint slide (19.05 cm tall).
+    const c1 = drawFramedLinearMap({ length: 3400, title: 'Small (3,400 bp)', features: [feat(0, 'GFP', 400, 1800, 1)], colours, scaleCmPerKb, alignTitleLeft: true, showLengthLine: false })
+    const c2 = drawFramedLinearMap({ length: 10005, title: 'Mid (10,005 bp)', features: [feat(0, 'psaB', 1, 2200, 1), feat(1, 'psbD', 8900, 9950, -1)], colours, scaleCmPerKb, alignTitleLeft: true, showLengthLine: false })
+    const c3 = drawFramedLinearMap({ length: 25000, title: 'Large (25,000 bp)', features: [feat(0, 'psaA', 4500, 9500, 1), feat(1, 'aadA', 15200, 17500, -1)], colours, scaleCmPerKb, alignTitleLeft: true, showLengthLine: false })
+    const bar = drawSharedScaleBar({ barBp: chooseScaleBarBp(25000), scaleCmPerKb })
+    const multiSlide = ogdrawSlideMulti([
+      { name: 'OGDRAW map: Small', drawing: c1.drawing },
+      { name: 'OGDRAW map: Mid', drawing: c2.drawing },
+      { name: 'OGDRAW map: Large', drawing: c3.drawing },
+      { name: 'Scale bar (5 kb)', drawing: bar },
+    ], { fixedScalePageW: OGDRAW_PAGE_W, gapPt: 14 })
+    expect(multiSlide.heightEmu / EMU_PER_CM).toBeLessThanOrEqual(19.05)
+
+    // Boxes to scale: symmetric sleek vertical layout when scaled (not stretched to a 7.5 in tall slide).
+    const sd = mapInputFromSequenceData({
+      sequence: 'A'.repeat(10005),
+      features: [
+        { id: 'f1', name: 'psaB', type: 'CDS', start: 0, end: 2199, forward: true },
+        { id: 'f2', name: 'psbD', type: 'CDS', start: 8899, end: 9949, forward: false },
+      ],
+    })
+    const bx = makeLinearMap(sd, { fileName: 'pVector10k.gb', title: 'pVector10k linear map', selected: [0, 1], classOverrides: {}, labelOverrides: {}, scaleCmPerKb })
+    expect(bx.layout.slideH * 2.54).toBeLessThan(7.0)
   })
 })
