@@ -210,3 +210,79 @@ export const rnaFoldingOperation: HeadlessOperation = {
     }
   },
 }
+
+interface LocalStructureRequest {
+  construct: ConstructRef
+  molecule?: 'rna' | 'dna'
+  window?: number
+  columns?: number
+  withWindows?: boolean
+}
+
+export const localStructureOperation: HeadlessOperation = {
+  name: 'local-structure',
+  summary: 'Computes the sliding-window minimum free energy (MFE) secondary-structure profile along a construct, with the mean, most and least structured windows and column bands.',
+  stable: true,
+  request: {
+    construct: CONSTRUCT_REF_SHAPE,
+    'molecule?': 'enum:rna,dna',
+    'window?': 'integer',
+    'columns?': 'integer',
+    'withWindows?': 'boolean',
+  },
+  response: {
+    name: 'string',
+    length: 'integer',
+    circular: 'boolean',
+    molecule: 'enum:rna,dna',
+    window: 'integer',
+    evaluated: 'integer',
+    mean: 'number|null',
+    lowest: { position: 'integer', mfe: 'number' },
+    highest: { position: 'integer', mfe: 'number' },
+    bands: [{ position: 'integer', min: 'number', mean: 'number', max: 'number' }],
+    'energies?': ['number'],
+    elapsedMs: 'integer',
+  },
+  example: {
+    construct: { file: 'src/fixtures/headless/synthetic-plasmid-a.gb' },
+    molecule: 'rna',
+    window: 60,
+    columns: 20,
+  },
+  notes: [
+    'Sliding-window MFE at 37 C using ViennaRNA nearest-neighbour parameters (RNA: Turner 2004, default; DNA: Mathews 2004), dangles on both sides (-d2), isolated base pairs allowed.',
+    '"window" defaults to 60 nt (must be between 5 and 500 nt; the window UI offers 40, 60, 100 and 150 nt). Circular constructs wrap over the origin; linear constructs evaluate whole windows only.',
+    'Energies are in kcal/mol (0 means no structure better than the open chain). "lowest" is the most structured window and "highest" the least structured one, at the 1-based position of the window centre.',
+    '"bands" reduces the series to at most "columns" (default 100) columns with min/mean/max MFE per column. Set "withWindows": true to include the full per-window MFE array.',
+  ],
+  async run(req: LocalStructureRequest) {
+    const { windowMfe } = await import('../tools/structure/windowFold')
+    const { DEFAULT_STRUCTURE_WINDOW, structureProfile } = await import('../tools/structure/structureProfile')
+    const c = await loadConstruct(req.construct, 'construct')
+    const molecule = req.molecule ?? 'rna'
+    const window = req.window ?? DEFAULT_STRUCTURE_WINDOW
+    if (window < 5 || window > 500) throw new BadRequestError('"window" must be an integer from 5 to 500 nt')
+    const columns = req.columns ?? 100
+    if (columns < 1) throw new BadRequestError('"columns" must be at least 1')
+    const t0 = Date.now()
+    const folded = windowMfe(c.sequence, window, { molecule, circular: c.circular })
+    const prof = structureProfile(folded.energies, folded.window, c.sequence.length, columns)
+    const elapsedMs = Date.now() - t0
+    const at = (pt: { position: number; value: number } | null) => ({ position: pt?.position ?? 0, mfe: cleanZero(pt?.value ?? 0) })
+    return {
+      name: c.name,
+      length: c.sequence.length,
+      circular: c.circular,
+      molecule,
+      window: prof.window,
+      evaluated: folded.energies.length,
+      mean: prof.mean === null ? null : cleanZero(prof.mean),
+      lowest: at(prof.lowest),
+      highest: at(prof.highest),
+      bands: prof.bands.map((b) => ({ position: b.position, min: cleanZero(b.min), mean: cleanZero(b.mean), max: cleanZero(b.max) })),
+      ...(req.withWindows ? { energies: Array.from(folded.energies, cleanZero) } : {}),
+      elapsedMs,
+    }
+  },
+}

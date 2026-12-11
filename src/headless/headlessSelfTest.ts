@@ -213,6 +213,11 @@ export function makeSelfTestOperation(list: () => readonly HeadlessOperation[]):
         must(Math.abs(r.overall - exp.gc.overall) < 1e-9, `overall ${r.overall} expected ${exp.gc.overall}`)
         must(Math.abs(r.lowest.gc - exp.gc.window25Lowest) < 1e-9 && Math.abs(r.highest.gc - exp.gc.window25Highest) < 1e-9, 'the lowest or highest window')
       })
+      add('local-structure: sliding-window MFE covers all circular windows and orders lowest <= mean <= highest <= 0', async () => {
+        const r = await ask('local-structure', { construct: { file: a }, molecule: 'rna', window: 60, columns: 40 })
+        must(r.evaluated === 3200 && r.bands.length > 0 && r.bands.length <= 42, `evaluated ${r.evaluated}, bands ${r.bands.length}`)
+        must(r.mean !== null && r.lowest.mfe <= r.mean && r.mean <= r.highest.mfe && r.highest.mfe <= 0, `energies ${r.lowest.mfe}/${r.mean}/${r.highest.mfe}`)
+      })
       add('rna-folding: hairpin MFE and ensemble energy match ViennaRNA 2.7.2', async () => {
         const r = await ask('rna-folding', {
           sequence: 'GGGAGAUCGAGCCCAAAAGGGCUCGAUCUCCC',
@@ -261,6 +266,13 @@ export function makeSelfTestOperation(list: () => readonly HeadlessOperation[]):
       add('silent-mutations: BamHI is removed from a coding sequence with one base and the protein stays', async () => {
         const r = await ask('silent-mutations', { sequence: 'ATGGGATCCAAAGGTTAA', goal: 'remove', motif: 'BamHI' })
         must(r.proposals.length >= 1 && r.proposals[0].changedBases === 1 && r.proposals.every((p: any) => p.proteinUnchanged), 'the proposals')
+      })
+      add('random: seeded generation is reproducible, keeps exact GC and avoids forbidden sites on both strands', async () => {
+        const req = { length: 200, gcPercent: 50, seed: 42, avoid: ['EcoRI', 'BamHI', 'BsaI'], maxHomopolymer: 6 }
+        const r1 = await ask('random', req)
+        const r2 = await ask('random', req)
+        must(r1.sequence === r2.sequence && r1.length === 200 && r1.gcPercent === 50 && r1.unresolved.length === 0 && !r1.gaveUp, 'reproducibility or constraints')
+        for (const motif of ['GAATTC', 'GGATCC', 'GGTCTC', 'GAGACC']) must(!r1.sequence.includes(motif), `forbidden motif ${motif} present`)
       })
 
       // 8. cloning, libraries

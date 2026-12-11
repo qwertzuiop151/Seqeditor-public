@@ -10,9 +10,31 @@
 const { app, BrowserWindow, Menu, shell, dialog, ipcMain, net } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
-const { listFolder, readFileBytes } = require('./quickOpenFs.cjs')
-const { writeFileAtomic } = require('./atomicFileWrite.cjs')
-const { collectEnvironment } = require('./environmentSnapshot.cjs')
+
+// Lazy-load main-process helpers on first IPC call so startup and second-instance exits
+// avoid parsing modules that aren't needed to paint the first window.
+let _quickOpenFs = null
+function getQuickOpenFs() {
+  if (!_quickOpenFs) _quickOpenFs = require('./quickOpenFs.cjs')
+  return _quickOpenFs
+}
+let _atomicFileWrite = null
+function getAtomicFileWrite() {
+  if (!_atomicFileWrite) _atomicFileWrite = require('./atomicFileWrite.cjs')
+  return _atomicFileWrite
+}
+let _oligoTableWriter = null
+function getOligoTableWriter() {
+  if (!_oligoTableWriter) _oligoTableWriter = require('./oligoTableWriter.cjs')
+  return _oligoTableWriter
+}
+const oligoTableWriter = {
+  fileState: (...args) => getOligoTableWriter().fileState(...args),
+  writeFileSafely: (...args) => getOligoTableWriter().writeFileSafely(...args),
+  writeIntoOpenWorkbook: (...args) => getOligoTableWriter().writeIntoOpenWorkbook(...args),
+  readOpenWorkbook: (...args) => getOligoTableWriter().readOpenWorkbook(...args),
+  endRunningPowerShell: () => { if (_oligoTableWriter) _oligoTableWriter.endRunningPowerShell() },
+}
 
 const DEV_URL = process.env.ELECTRON_START_URL
 
@@ -117,7 +139,7 @@ ipcMain.handle('save:write', async (_e, filePath, text) => {
   // This channel carries TEXT. A `.sbd` is a binary SeqBuilder file and is written by `save:writeBytes` only: text in a `.sbd` is a file neither program can open.
   if (/\.sbd$/i.test(full)) throw new Error('Text is not written to a .sbd file')
   // Through a temp file and a rename: the file on disk is the old one or the new one, never an empty or half written one.
-  await writeFileAtomic(full, String(text), 'utf8')
+  await getAtomicFileWrite().writeFileAtomic(full, String(text), 'utf8')
   return true
 })
 
@@ -154,14 +176,13 @@ ipcMain.handle('save:writeBytes', async (_e, filePath, bytes) => {
   const full = path.resolve(String(filePath))
   if (!writablePaths.has(full)) throw new Error('Refusing to write to a path the user has not chosen')
   const backup = /\.sbd$/i.test(full) ? await backupOnce(full) : null
-  await writeFileAtomic(full, Buffer.from(bytes))
+  await getAtomicFileWrite().writeFileAtomic(full, Buffer.from(bytes))
   return { written: true, backup }
 })
 
 // Oligo tables (.xlsx): the oligos of a plan are written INTO the user's own list (03.11.2026). Same allowlist as the writes above, plus: only .xlsx, and the file
 // must be there. Three steps, the renderer drives them (src/io/oligoTableWriteNative.ts): look at the file, then either replace it safely (it is closed) or write into the
 // workbook the running Excel has open (it is locked by Excel). Details and reasons in oligoTableWriter.cjs.
-const oligoTableWriter = require('./oligoTableWriter.cjs')
 function oligoTablePath(p) {
   const full = path.resolve(String(p))
   if (!writablePaths.has(full)) throw new Error('Refusing to write to a path the user has not chosen')
@@ -214,7 +235,7 @@ ipcMain.handle('open:pickFiles', async (_e, opts) => {
     // appeared. A file that cannot be read comes back with its reason instead of its bytes: the
     // dialog did open, and what failed is the read.
     try {
-      const { name, data } = await readFileBytes(path.dirname(full), path.basename(full))
+      const { name, data } = await getQuickOpenFs().readFileBytes(path.dirname(full), path.basename(full))
       allowWrite(full)
       // A plain ArrayBuffer over IPC; the renderer wraps it in a File with the path attached.
       out.push({ name, path: full, data })
@@ -228,9 +249,9 @@ ipcMain.handle('open:pickFiles', async (_e, opts) => {
 // UI prototype c: with a scan id the walk reports its progress on 'quickopen:listProgress' (quickOpenFs.cjs listFolder), so the window shows
 // that it is reading and finds what was read already.
 ipcMain.handle('quickopen:listFolder', (e, dir, exts, scanId) =>
-  listFolder(dir, exts, scanId ? (p) => { if (!e.sender.isDestroyed()) e.sender.send('quickopen:listProgress', scanId, p) } : undefined))
+  getQuickOpenFs().listFolder(dir, exts, scanId ? (p) => { if (!e.sender.isDestroyed()) e.sender.send('quickopen:listProgress', scanId, p) } : undefined))
 ipcMain.handle('quickopen:readFile', async (_e, dir, name) => {
-  const res = await readFileBytes(dir, name)
+  const res = await getQuickOpenFs().readFileBytes(dir, name)
   // issue #33 — opening a file is what earns it plain-Save rights: the user pointed at this exact
   // path, and Save must write back to it with no prompt. readFileBytes has already rejected any
   // traversal outside `dir`, so `res.path` is a real file the user chose.
@@ -276,6 +297,32 @@ function createWindow() {
   win.maximize()
 
   mainWindow = win
+  rendererReady = false
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null
+      rendererReady = false
+    }
+  })
+  win.webContents.on('did-start-loading', () => {
+    rendererReady = false
+  })
+
+  // If the lightweight launcher asked us to cache this unpacked portable runtime locally,
+  // stage it quietly in the background AFTER the initial UI has loaded so launch #2+ is instant.
+  if (stageUnpackedTarget && !stageScheduled) {
+    stageScheduled = true
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(() => {
+        const { stageUnpackedApp } = require('./fastLaunch.cjs')
+        void stageUnpackedApp({
+          sourceDir: path.dirname(process.execPath),
+          targetDir: stageUnpackedTarget,
+          version: app.getVersion(),
+        })
+      }, 800)
+    })
+  }
 
   // FB-42 fix — show a NATIVE "unsaved changes" dialog when the renderer's beforeunload guard
   // tries to cancel a close. Electron does NOT surface a dialog for a cancelled beforeunload on
@@ -355,17 +402,21 @@ function filePathsFrom(argv) {
 
 /** Hand paths to the renderer, opening each as its own document window. Queued until it is ready. */
 let pendingPaths = []
+let rendererReady = false
+let stageUnpackedTarget = null
+let stageScheduled = false
 function openPathsInRenderer(paths) {
   if (!paths.length) return
   for (const p of paths) allowWrite(p) // opening a file is what earns it plain-Save rights (issue #33)
   const win = mainWindow
-  if (!win || win.webContents.isLoading()) {
+  if (!win || !rendererReady || win.webContents.isLoading()) {
     pendingPaths.push(...paths)
     return
   }
   win.webContents.send('app:open-paths', paths)
 }
 ipcMain.on('app:renderer-ready', () => {
+  rendererReady = true
   if (!pendingPaths.length) return
   const paths = pendingPaths
   pendingPaths = []
@@ -394,6 +445,13 @@ const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
 } else {
+  const {
+    resolveFastOpenPipePath,
+    startFastOpenPipeServer,
+    parseStageUnpackedDir,
+  } = require('./fastLaunch.cjs')
+  stageUnpackedTarget = parseStageUnpackedDir(process.argv)
+
   // issue #213: the quit trace, the exit guard and the start-up findings (electron/quitWitness.cjs). Only the instance that holds the
   // lock: a second copy bowing out above must not overwrite the running one's trace.
   const quitWitness = require('./quitWitness.cjs').installQuitWitness(app)
@@ -401,8 +459,20 @@ if (!gotTheLock) {
   // issue #234: the machine, for the environment block of an issue report (electron/environmentSnapshot.cjs); asked for when a report is written
   ipcMain.handle('diag:environment', () => {
     const { screen, powerMonitor } = require('electron')
+    const { collectEnvironment } = require('./environmentSnapshot.cjs')
     return collectEnvironment({ app, screen, powerMonitor, os: require('node:os'), env: process.env, proc: process })
   })
+
+  // Local Windows Named Pipe for instant double-click / focus handoff from SeqEditor.exe launcher.
+  const fastOpenPipe = startFastOpenPipeServer({
+    pipePath: resolveFastOpenPipePath(process.argv, process.env),
+    version: app.getVersion(),
+    onFocus: () => focusMainWindow(),
+    onOpenPaths: (paths) => openPathsInRenderer(filePathsFrom(['_', ...paths])),
+  })
+  if (fastOpenPipe) {
+    app.on('will-quit', () => fastOpenPipe.close())
+  }
 
   app.on('second-instance', (_event, argv) => {
     focusMainWindow()

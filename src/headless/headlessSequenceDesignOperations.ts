@@ -248,3 +248,83 @@ export const silentMutationsOperation: HeadlessOperation = {
     return { ...out, gc: out.gc as never }
   },
 }
+
+interface RandomRequest {
+  length?: number
+  gcPercent?: number
+  seed?: number
+  avoid?: string[]
+  maxHomopolymer?: number
+  minRepeat?: number
+}
+
+export const randomSequenceOperation: HeadlessOperation = {
+  name: 'random',
+  summary: 'Generates a reproducible seeded random DNA sequence at an exact GC percentage while avoiding specified restriction sites, IUPAC motifs, homopolymers and direct repeats.',
+  stable: true,
+  request: {
+    'length?': 'integer',
+    'gcPercent?': 'number',
+    'seed?': 'integer',
+    'avoid?': ['string'],
+    'maxHomopolymer?': 'integer',
+    'minRepeat?': 'integer',
+  },
+  response: {
+    sequence: 'string',
+    length: 'integer',
+    seed: 'integer',
+    gcPercent: 'number',
+    swaps: 'integer',
+    gaveUp: 'boolean',
+    unresolved: [{ kind: 'string', start: 'integer', end: 'integer', detail: 'string' }],
+    warnings: ['string'],
+  },
+  example: {
+    length: 200,
+    gcPercent: 50,
+    seed: 42,
+    avoid: ['EcoRI', 'BamHI', 'BsaI'],
+    maxHomopolymer: 6,
+  },
+  notes: [
+    'Deterministic in (options, seed): the same inputs always yield the exact same sequence. When "seed" is omitted, a fresh 32-bit seed is drawn and returned.',
+    '"length" defaults to 500 bases (1 to 50000). "gcPercent" defaults to 50 (0 to 100); repairs swap positions rather than redrawing bases, so the GC content stays exact up to rounding.',
+    '"avoid" lists enzyme names or IUPAC motifs (at least 4 specific bases) kept off both strands. "maxHomopolymer" defaults to 9 (0 disables); "minRepeat" defaults to 0 (0 disables direct-repeat constraint).',
+    'The finished sequence is re-scanned independently; any remaining violations are listed in "unresolved" (0-based start, end-exclusive) and "gaveUp" is true if the repair loop hit its limit.',
+  ],
+  async run(req: RandomRequest) {
+    const { DEFAULT_RANDOM_OPTIONS, MAX_RANDOM_BASES, generateRandomSequence, newSeed } = await import('../tools/random/randomSequence')
+    const { mergeAvoidMotifs, resolveAvoidToken } = await import('../tools/codon/avoidMotifs')
+    const { getKnownEnzyme } = await import('../enzymes/enzymeData')
+    const length = req.length ?? DEFAULT_RANDOM_OPTIONS.length
+    if (length < 1 || length > MAX_RANDOM_BASES) throw new BadRequestError(`"length" must be an integer from 1 to ${MAX_RANDOM_BASES}`)
+    const gcPercent = req.gcPercent ?? DEFAULT_RANDOM_OPTIONS.gcPercent
+    if (gcPercent < 0 || gcPercent > 100) throw new BadRequestError('"gcPercent" must lie between 0 and 100')
+    const maxHomopolymer = req.maxHomopolymer ?? DEFAULT_RANDOM_OPTIONS.maxHomopolymer
+    if (maxHomopolymer < 0) throw new BadRequestError('"maxHomopolymer" must be 0 or greater')
+    const minRepeat = req.minRepeat ?? DEFAULT_RANDOM_OPTIONS.minRepeat
+    if (minRepeat < 0) throw new BadRequestError('"minRepeat" must be 0 or greater')
+    const seed = (req.seed ?? newSeed()) >>> 0
+    const warnings: string[] = []
+    const avoid = mergeAvoidMotifs(
+      (req.avoid ?? []).map((token) => {
+        const hit = resolveAvoidToken(token, [getKnownEnzyme(token)].filter((e): e is NonNullable<typeof e> => !!e))
+        if (!hit) throw new BadRequestError(`"${token}" is neither an enzyme name nor an IUPAC motif of at least 4 specific bases`)
+        return hit
+      }),
+    )
+    const res = generateRandomSequence({ length, gcPercent, seed, avoid, maxHomopolymer, minRepeat })
+    if (res.gaveUp) warnings.push(`repair stopped with ${res.unresolved.length} unresolved violation(s)`)
+    return {
+      sequence: res.sequence,
+      length: res.sequence.length,
+      seed: res.seed,
+      gcPercent: res.gcPercent,
+      swaps: res.swaps,
+      gaveUp: res.gaveUp,
+      unresolved: res.unresolved.map((v) => ({ kind: v.kind, start: v.start, end: v.end, detail: v.detail })),
+      warnings,
+    }
+  },
+}

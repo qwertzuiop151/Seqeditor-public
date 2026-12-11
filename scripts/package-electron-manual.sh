@@ -32,6 +32,11 @@ mkdir -p "$OUT"
 
 echo "Copying Electron runtime..."
 cp -r node_modules/electron/dist/* "$OUT/"
+# Keep only English Chromium locales (en-US/en-GB): the app UI is English-only, so dropping the
+# other ~53 locale .pak files trims ~45 MB and 53 files from every portable unzip and Defender scan.
+if [ -d "$OUT/locales" ]; then
+  find "$OUT/locales" -maxdepth 1 -type f -name '*.pak' ! -name 'en-US.pak' ! -name 'en-GB.pak' -delete
+fi
 
 echo "Installing app into resources/app..."
 rm -f "$OUT/resources/default_app.asar"
@@ -90,5 +95,35 @@ if [ "${1:-}" != "--folder-only" ]; then
   # that a running SeqEditor-portable.exe never blocks the next build from being kept.
   cp "release/SeqEditor-portable.exe" "release/SeqEditor-${VERSION}-portable.exe"
   echo "Single-file portable at: release/SeqEditor-portable.exe (copy: release/SeqEditor-${VERSION}-portable.exe)"
+
+  # Fast-compression zip for SeqEditorLauncher.cs (one-pass parallel unzip + NTFS delta hard-links across updates).
+  if command -v powershell.exe >/dev/null 2>&1; then
+    ZIP_OUT="release/SeqEditor-${VERSION}-win.zip"
+    rm -f "$ZIP_OUT"
+    WIN_SRC="$(cygpath -w "$OUT" 2>/dev/null || printf '%s' "$OUT")"
+    WIN_ZIP="$(cygpath -w "$ZIP_OUT" 2>/dev/null || printf '%s' "$ZIP_OUT")"
+    echo "Building fast zip package (${ZIP_OUT})..."
+    powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${WIN_SRC}', '${WIN_ZIP}', [System.IO.Compression.CompressionLevel]::Fastest, \$false)"
+    echo "Fast zip package at: ${ZIP_OUT}"
+  fi
+fi
+
+# Compile the zero-console Windows launcher whenever .NET 4.x csc.exe is available.
+# Use `-flag` syntax (instead of `/flag`) so Git Bash / MSYS never mangles flags into POSIX paths.
+CSC="/c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+if [ -f "$CSC" ] && [ -f "scripts/SeqEditorLauncher.cs" ]; then
+  mkdir -p "release/SeqEditor-Network-Launcher"
+  MSYS_NO_PATHCONV=1 "$CSC" -target:winexe -optimize+ -nologo '-win32icon:build\icon.ico' \
+    -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll \
+    -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll \
+    '-out:release\SeqEditor-Network-Launcher\SeqEditor.exe' 'scripts\SeqEditorLauncher.cs'
+  echo "Network/fast launcher at: release/SeqEditor-Network-Launcher/SeqEditor.exe"
+  if command -v powershell.exe >/dev/null 2>&1; then
+    rm -f "release/SeqEditor-Network-Launcher.zip"
+    WIN_LSRC="$(cygpath -w "release/SeqEditor-Network-Launcher" 2>/dev/null || printf '%s' "release/SeqEditor-Network-Launcher")"
+    WIN_LZIP="$(cygpath -w "release/SeqEditor-Network-Launcher.zip" 2>/dev/null || printf '%s' "release/SeqEditor-Network-Launcher.zip")"
+    powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${WIN_LSRC}', '${WIN_LZIP}', [System.IO.Compression.CompressionLevel]::Optimal, \$false)"
+    echo "Launcher archive at: release/SeqEditor-Network-Launcher.zip"
+  fi
 fi
 echo "Done."

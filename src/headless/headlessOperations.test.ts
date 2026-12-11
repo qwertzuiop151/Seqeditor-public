@@ -24,13 +24,13 @@ const ask = (op: string, request: unknown) => withBaseDirectory(ROOT, () => api.
 describe('every operation answers its own example in the form it states', () => {
   it('lists the operations of the contract', () => {
     const names = api.operations.map((o) => o.name)
-    for (const must of ['info', 'selftest', 'read', 'write-genbank', 'enzymes', 'digest', 'compare-digests', 'gel', 'pcr', 'tm', 'gc-profile', 'rna-folding', 'plan-cloning', 'plan-family', 'align-reads', 'codon', 'silent-mutations', 'search-library', 'golden-gate', 'exports', 'call']) {
+    for (const must of ['info', 'selftest', 'read', 'write-genbank', 'enzymes', 'digest', 'compare-digests', 'gel', 'pcr', 'tm', 'gc-profile', 'local-structure', 'rna-folding', 'plan-cloning', 'plan-family', 'align-reads', 'codon', 'silent-mutations', 'random', 'search-library', 'golden-gate', 'exports', 'call']) {
       expect(names, must).toContain(must)
     }
     expect(new Set(names).size).toBe(names.length)
   })
 
-  for (const name of ['info', 'read', 'write-genbank', 'enzymes', 'digest', 'compare-digests', 'pcr', 'tm', 'gc-profile', 'rna-folding', 'plan-cloning', 'plan-family', 'align-reads', 'codon', 'silent-mutations', 'search-library', 'golden-gate', 'exports', 'call']) {
+  for (const name of ['info', 'read', 'write-genbank', 'enzymes', 'digest', 'compare-digests', 'pcr', 'tm', 'gc-profile', 'local-structure', 'rna-folding', 'plan-cloning', 'plan-family', 'align-reads', 'codon', 'silent-mutations', 'random', 'search-library', 'golden-gate', 'exports', 'call']) {
     it(`${name}`, async () => {
       const op = api.operations.find((o) => o.name === name)!
       const answer = await ask(name, op.example)
@@ -150,6 +150,24 @@ describe('what the harness refuses to do', () => {
     })
     expect(impossible).toMatchObject({ ok: false, error: { kind: 'no-plan' } })
     expect(api.exitCodeOf(impossible)).toBe(1)
+  })
+  it('local-structure refuses out-of-range window sizes and evaluates linear windows cleanly', async () => {
+    const bad = await ask('local-structure', { construct: { file: `${FIX}synthetic-plasmid-a.gb` }, window: 2 })
+    expect(bad).toMatchObject({ ok: false, error: { kind: 'bad-request' } })
+    expect(api.exitCodeOf(bad)).toBe(2)
+    const lin = await ask('local-structure', { construct: { file: `${FIX}synthetic-plasmid-a.gb`, circular: false }, window: 60, columns: 10, withWindows: true })
+    expect(lin).toMatchObject({ ok: true, result: { circular: false, evaluated: 3200 - 60 + 1 } })
+    expect((lin as { result: { energies: number[] } }).result.energies).toHaveLength(3200 - 60 + 1)
+  })
+  it('random refuses invalid length/GC/avoid tokens and reproduces seeded output', async () => {
+    const badLen = await ask('random', { length: 0 })
+    expect(badLen).toMatchObject({ ok: false, error: { kind: 'bad-request' } })
+    const badMotif = await ask('random', { length: 50, avoid: ['AT'] })
+    expect(badMotif).toMatchObject({ ok: false, error: { kind: 'bad-request' } })
+    const a = await ask('random', { length: 120, gcPercent: 40, seed: 7, avoid: ['EcoRI'] })
+    const b = await ask('random', { length: 120, gcPercent: 40, seed: 7, avoid: ['EcoRI'] })
+    expect(a).toEqual(b)
+    expect((a as { result: { sequence: string } }).result.sequence).not.toContain('GAATTC')
   })
 })
 

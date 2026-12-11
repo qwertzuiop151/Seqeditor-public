@@ -81,7 +81,10 @@ jobs:
             echo "Release v${VERSION} exists already, nothing published."
             exit 0
           fi
-          gh release create "v${VERSION}" "release/SeqEditor-${VERSION}-portable.exe" \
+          ASSETS=("release/SeqEditor-${VERSION}-portable.exe")
+          [ -f "release/SeqEditor-${VERSION}-win.zip" ] && ASSETS+=("release/SeqEditor-${VERSION}-win.zip")
+          [ -f "release/SeqEditor-Network-Launcher.zip" ] && ASSETS+=("release/SeqEditor-Network-Launcher.zip")
+          gh release create "v${VERSION}" "${ASSETS[@]}" \
             --target "$GITHUB_SHA" --title "SeqEditor ${VERSION}" --notes-file "$NOTES" --latest
           echo "published=true" >> "$GITHUB_OUTPUT"
 
@@ -103,9 +106,9 @@ jobs:
           KEY_FILE="${RUNNER_TEMP}/headless_sync_key"
           KH_FILE="${RUNNER_TEMP}/headless_sync_known_hosts"
           trap 'rm -f "$KEY_FILE" "$KH_FILE"' EXIT
-          printf '%s\n' "$SYNC_KEY" > "$KEY_FILE"
-          printf '%s\n' "$SYNC_KNOWN_HOST" > "$KH_FILE"
+          printf '%s\n' "$SYNC_KEY" | tr -d '\r' > "$KEY_FILE"
+          printf '%s\n' "$SYNC_KNOWN_HOST" | tr -d '\r' > "$KH_FILE"
           chmod 600 "$KEY_FILE"
-          ssh -i "$KEY_FILE" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH_FILE" \
+          ssh -T -i "$KEY_FILE" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH_FILE" \
             -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
             "${SYNC_USER}@${SYNC_HOST}"

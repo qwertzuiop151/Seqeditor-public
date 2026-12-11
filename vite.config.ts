@@ -3,8 +3,37 @@ import { configDefaults, defineConfig } from 'vitest/config'
 import { loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
+import type { Plugin } from 'vite'
 import { wheelWatchdog } from './dev/vite-plugin-wheel-watchdog.js'
 import { spikeFixtures } from './dev/vite-plugin-spike-fixtures.js'
+
+// OVE + @blueprintjs/icons emit identical inline @font-face blocks twice (Icons16 + Icons20) and
+// ship legacy IE8 .eot + redundant .ttf copies alongside .woff. Deduplicating @font-face blocks
+// and keeping only woff when woff is present trims ~2 MB from the startup CSS bundle without
+// changing any icon or monospace font in Electron/Chromium.
+function slimEmbeddedCssFonts(): Plugin {
+  return {
+    name: 'slim-embedded-css-fonts',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      for (const asset of Object.values(bundle)) {
+        if (asset.type !== 'asset' || !asset.fileName.endsWith('.css') || typeof asset.source !== 'string') continue
+        const seen = new Set<string>()
+        asset.source = asset.source.replace(/@font-face\s*\{[^}]+\}/g, (block) => {
+          const normalized = block.replace(/\s+/g, ' ').trim()
+          if (seen.has(normalized)) return ''
+          seen.add(normalized)
+          if (!block.includes('data:font/woff')) return block
+          // Drop legacy IE8 eot line and redundant ttf fallback when woff is present.
+          return block
+            .replace(/src:\s*url\("data:application\/vnd\.ms-fontobject[^"]*"\);\s*/g, '')
+            .replace(/url\("data:application\/vnd\.ms-fontobject[^"]*"\)[^,;]*,\s*/g, '')
+            .replace(/,\s*url\("data:font\/ttf[^"]*"\)\s*format\("truetype"\)/g, '')
+        })
+      }
+    },
+  }
+}
 
 // App version (from package.json) exposed to the client as __APP_VERSION__ — used in
 // FB-28 feedback issues for triage. Read via fs so the config stays plain ESM.
@@ -36,7 +65,7 @@ export default defineConfig(({ mode }) => ({
   base: './',
   // wheelWatchdog is dev-only (apply: 'serve') — records live wheel/zoom events
   // to .watchdog/events.log for diagnosing OVE circular-view behavior.
-  plugins: [react(), wheelWatchdog(), spikeFixtures()],
+  plugins: [react(), wheelWatchdog(), spikeFixtures(), slimEmbeddedCssFonts()],
   resolve: {
     // Belt-and-suspenders single-React-instance guard (VALID-01) — pairs with the
     // exact react/react-dom 18.3.1 pins + package.json "overrides" block.

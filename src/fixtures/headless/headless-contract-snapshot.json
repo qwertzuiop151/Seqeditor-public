@@ -825,6 +825,92 @@
     ]
    }
   },
+  "local-structure": {
+   "stable": true,
+   "request": {
+    "construct": {
+     "file?": "string",
+     "text?": "string",
+     "fileName?": "string",
+     "sequence?": "string",
+     "name?": "string",
+     "circular?": "boolean",
+     "features?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ],
+     "primers?": [
+      {
+       "name": "string",
+       "type?": "string",
+       "start": "integer",
+       "end": "integer",
+       "strand?": "integer",
+       "locations?": [
+        {
+         "start": "integer",
+         "end": "integer"
+        }
+       ],
+       "qualifiers?": {
+        "*": [
+         "string"
+        ]
+       }
+      }
+     ]
+    },
+    "molecule?": "enum:rna,dna",
+    "window?": "integer",
+    "columns?": "integer",
+    "withWindows?": "boolean"
+   },
+   "response": {
+    "name": "string",
+    "length": "integer",
+    "circular": "boolean",
+    "molecule": "enum:rna,dna",
+    "window": "integer",
+    "evaluated": "integer",
+    "mean": "number|null",
+    "lowest": {
+     "position": "integer",
+     "mfe": "number"
+    },
+    "highest": {
+     "position": "integer",
+     "mfe": "number"
+    },
+    "bands": [
+     {
+      "position": "integer",
+      "min": "number",
+      "mean": "number",
+      "max": "number"
+     }
+    ],
+    "energies?": [
+     "number"
+    ],
+    "elapsedMs": "integer"
+   }
+  },
   "rna-folding": {
    "stable": true,
    "request": {
@@ -1800,6 +1886,38 @@
      "short": "boolean",
      "resultingSequence": "string"
     }
+   }
+  },
+  "random": {
+   "stable": true,
+   "request": {
+    "length?": "integer",
+    "gcPercent?": "number",
+    "seed?": "integer",
+    "avoid?": [
+     "string"
+    ],
+    "maxHomopolymer?": "integer",
+    "minRepeat?": "integer"
+   },
+   "response": {
+    "sequence": "string",
+    "length": "integer",
+    "seed": "integer",
+    "gcPercent": "number",
+    "swaps": "integer",
+    "gaveUp": "boolean",
+    "unresolved": [
+     {
+      "kind": "string",
+      "start": "integer",
+      "end": "integer",
+      "detail": "string"
+     }
+    ],
+    "warnings": [
+     "string"
+    ]
    }
   },
   "search-library": {

@@ -63,12 +63,14 @@ Each operation is described in full by `info` (forms, example, notes). The examp
 | `pcr` | binding sites of primers and every product | `tools/pcr/inSilicoPcr.ts` |
 | `tm` | melting temperature of oligos | `seqview/primerTm.ts` |
 | `gc-profile` | GC content, whole and in a sliding window | `tools/gc/gcProfile.ts` |
+| `local-structure` | sliding-window MFE secondary-structure profile along a construct | `tools/structure/windowFold.ts`, `structureProfile.ts` |
 | `rna-folding` | MFE structure, partition function, centroid, MEA, pair probabilities and mountain plots | `tools/rnafold/rnaFoldAnalysis.ts` |
 | `plan-cloning` | Type IIS, Gibson or both: oligos, junctions, steps, simulation | `tools/cloning/planCloning.ts` |
 | `plan-family` | family of related constructs planned together to share constant-part oligos | `tools/cloning/familyPlan.ts` |
 | `align-reads` | reads aligned to a construct, every difference listed | `align/alignReads.ts`, `loadReads.ts` |
 | `codon` | codon optimization with constraint repair | `tools/codon/pipeline.ts` |
 | `silent-mutations` | smallest base changes that keep the protein: remove or introduce a site, move GC | `tools/silent/silentMutation.ts` |
+| `random` | reproducible seeded random DNA sequence at exact GC avoiding chosen sites/motifs | `tools/random/randomSequence.ts` |
 | `search-library` | features, bases or protein sequences in the construct files of folders | `search/librarySearch.ts` |
 | `golden-gate` | ring and product of plasmids cut with a one-enzyme Type IIS system | `tools/goldengate/assemblyState.ts`, `assemble.ts` |
 | `exports` | what a module of the repository exports (not stable) | |
@@ -147,6 +149,14 @@ Nearest-neighbour Tm in degrees Celsius (SantaLucia 1998 parameters, salt correc
 
 Result: `overall` (fraction 0 to 1), `window`, `evaluated`, `lowest` and `highest` (`position` of the window centre, `gc`), `bands` (`position`, `min`, `mean`, `max` per column, at most `columns`, default 100). A ring is walked over its origin.
 
+### local-structure
+
+```
+{ "construct": { "file": "src/fixtures/headless/synthetic-plasmid-a.gb" }, "molecule": "rna", "window": 60, "columns": 20 }
+```
+
+Sliding-window MFE at 37 C (RNA Turner 2004 default, or DNA Mathews 2004, dangles `-d2`, isolated pairs allowed). `window` defaults to 60 nt (5 to 500 nt). Result: `evaluated`, `mean`, `lowest` and `highest` (`position` of the 1-based window centre, `mfe` in kcal/mol), `bands` (`position`, `min`, `mean`, `max` per column, at most `columns`, default 100), and optional `energies` when `withWindows` is true.
+
 ### rna-folding
 
 ```
@@ -196,6 +206,14 @@ The coding sequence is `sequence` (bases in frame, or amino acids with `isProtei
 ```
 
 `goal` `remove` (needs `motif`, an enzyme name or a motif of at least 4 specific bases; `alsoAvoid` lists motifs the edit must not create), `introduce` (`motif`, `limit`), or `gc` (`target`, a fraction). The coding sequence is given as for `codon`; its first base is the first base of a codon. Result: `proposals` (cheapest first: `changedBases`, `edits` with 1-based `position`, `codonChanges`, `siteStart`, `siteEnd`, `proteinUnchanged` checked by translating), `blockedSites`, and `gc` (`before`, `after`, `short`, `resultingSequence`) for goal `gc`.
+
+### random
+
+```
+{ "length": 200, "gcPercent": 50, "seed": 42, "avoid": ["EcoRI", "BamHI", "BsaI"], "maxHomopolymer": 6 }
+```
+
+Generates a reproducible seeded random DNA sequence at exact `gcPercent` (0 to 100, default 50) and `length` (1 to 50000, default 500) using swap-only constraint repair so GC does not drift. `avoid` accepts enzyme names or IUPAC motifs (at least 4 specific bases, kept off both strands); `maxHomopolymer` defaults to 9 (0 disables); `minRepeat` defaults to 0. Result: `sequence`, `length`, `seed`, `gcPercent`, `swaps`, `gaveUp`, `unresolved` (independent final scan), `warnings`.
 
 ### search-library
 
