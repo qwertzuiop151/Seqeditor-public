@@ -1,12 +1,11 @@
-// The "Linear map" window: the construct's sequence and annotations in the real Sequence View (EmbeddedSequenceView, a project rule) on the
-// left, the list of annotations and the live slide on the right. A click on an annotation, in the view or in the list, puts it on the slide
-// or takes it off; a name and a colour class can be set per annotation; Save PowerPoint writes the one-slide .pptx. Built from the standalone
-// page approved on 2026-11-19 (the standalone tool linear-map-from-genbank), with its rules: the view is there for its LOOK only (no
-// dialog on double-click, no right-click menu), the sequence view takes the whole left side, list over slide on the right, the list sorts.
-// A shape per annotation (2026-11-23): chosen in the list, saved as a native PowerPoint shape (see linearMapCore.ts).
-// Loaded with React.lazy by linearMapTool.tsx: a static import would pull OVE's store and stylesheet into the module graph of the tool, which the
-// node tests cannot parse.
+// The "Slide map (PowerPoint)" window: the active construct's sequence and annotations in the real
+// Sequence View (EmbeddedSequenceView, a project rule) on the left, the annotation list over the live
+// slide preview on the right. Supports exact physical scaling (cm per kb, persisted across windows)
+// and stacking multiple constructs at one shared scale onto a single PowerPoint slide (both OGDRAW
+// linear and Boxes to scale), with each construct placed in its own editable PowerPoint group.
+// Loaded with React.lazy by linearMapTool.tsx so node tests do not pull OVE's stylesheet into the graph.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import EmbeddedSequenceView from '../../enzymes/EmbeddedSequenceView'
 import { downloadBytes } from '../../io/download'
 import { PPTX_MIME } from '../../io/saveBytesNatively'
@@ -16,18 +15,35 @@ import { useDragGesture } from '../../util/useDragGesture'
 import { formatNumber } from '../../util/formatNumber'
 import { toolRoot } from '../toolWindowStyles'
 import WipBadge from '../../ui/WipBadge'
+import DecimalInput from '../../ui/DecimalInput'
+import { segmentButtonClass } from '../../ui/segmentButton'
+import { useOutsideClose } from '../../workspace/useOutsideClose'
+import { useConfirm } from '../../workspace/confirmService'
+import { getSlice } from '../../ove/selectors'
+import { hasSelectionRange } from '../../ove/selectionShape'
+import FolderPlasmidSearch from '../digest/FolderPlasmidSearch'
+import type { PlasmidInput } from '../digest/comparator'
 import {
-  CLASS_LABELS, MAP_CLASSES, SHAPE_LABELS, SLIDE_W_IN, defaultClassOf, defaultSelection, defaultShapeOf, defaultTitle, makeLinearMap, outlineOf,
-  visibleFeatures, wrapLines,
+  CLASS_LABELS, MAP_CLASSES, SHAPE_LABELS, SLIDE_W_IN, defaultClassOf, defaultSelection, defaultShapeOf, defaultTitle,
+  makeLinearMap, makeMultiLinearMapPptx, mapInputFromSequenceData, outlineOf, sliceMapInput, visibleFeatures, wrapLines,
   type MapFeature, type MapInput, type MapResult,
 } from './linearMap'
 import { curveCircularLabels, drawCircularMap, ogdrawRecordFromMapInput, ogdrawToSvg, type OgdrawDrawing } from '../ogdraw/ogdraw'
 import { colourKey } from '../ogdraw/ogdrawClasses'
-import { ogdrawPptx, stackDrawings } from './ogdrawSlide'
-import { framedMapOfSelection } from './framedLinearMap'
+import { ogdrawPptx, ogdrawPptxMulti, stackDrawings, type OgdrawSlideEntry } from './ogdrawSlide'
+import { drawSharedScaleBar, framedMapOfSelection, FRAMED } from './framedLinearMap'
+import {
+  BOXES_MAX_USABLE_CM, MIN_SCALE_CM_PER_KB, OGDRAW_MAX_USABLE_CM, OGDRAW_PAGE_W, chooseScaleBarBp,
+  fitScaleCmPerKb, formatScaleBarLabel, formatScaleCmPerKb, loadStoredScale, mapWidthCm, mapWidthEmu,
+  roundNiceScale, saveStoredScale, usableOgdrawPt, type ScaleMode,
+} from './linearMapScale'
 import './linearMap.css'
-// R61: the chosen drawing is pressed, not blue.
-import { segmentButtonClass } from '../../ui/segmentButton'
+
+export interface OpenConstructRef {
+  editorName: string
+  title: string
+  length: number
+}
 
 export interface LinearMapPayload {
   editorName: string
@@ -39,6 +55,22 @@ export interface LinearMapPayload {
   region: { start: number; end: number; total: number } | null
   /** What the OGDRAW drawing needs beside the annotations (issue #216); absent in a window opened by an older build. */
   ogdraw?: { circular: boolean; definition: string; organism: string | null; locusName: string; originalLocations?: Record<string, string[]> }
+  /** Open sequence windows available to add onto the same slide. */
+  openConstructs?: OpenConstructRef[]
+}
+
+interface ConstructEntry {
+  id: string
+  docTitle: string
+  input: MapInput
+  region: { start: number; end: number; total: number } | null
+  ogdraw?: LinearMapPayload['ogdraw']
+  title: string
+  on: Set<number>
+  labels: Record<number, string>
+  klass: Record<number, string>
+  shapes: Record<number, string>
+  showPrimers: boolean
 }
 
 /** How the slide is drawn (24.11.2026: OGDRAW comes as a second choice, the box map stays). */
@@ -55,6 +87,8 @@ const readDrawing = (): Drawing => {
 
 const EXCLUDED_COLOR = '#d4d4d4'
 const SPLIT_KEY = 'seqeditor.linearMap.split.v1'
+const STACK_GAP_PT = 14
+const STACK_GAP_IN = 0.22
 type SortKey = 'position' | 'name' | 'type' | 'colour' | 'shape'
 
 function readSplit(): { left: number; top: number } {
@@ -64,99 +98,315 @@ function readSplit(): { left: number; top: number } {
   } catch { return { left: 0.55, top: 0.55 } }
 }
 
+let nextEntryNum = 1
+function makeEntry(
+  docTitle: string,
+  input: MapInput,
+  region: { start: number; end: number; total: number } | null,
+  ogdraw?: LinearMapPayload['ogdraw'],
+): ConstructEntry {
+  return {
+    id: `c${nextEntryNum++}`,
+    docTitle,
+    input,
+    region,
+    ogdraw,
+    title: defaultTitle(docTitle),
+    on: new Set(defaultSelection(input)),
+    labels: {},
+    klass: {},
+    shapes: {},
+    showPrimers: false,
+  }
+}
+
+const entryClassOf = (e: ConstructEntry, f: MapFeature) => e.klass[f.index] || defaultClassOf(f) || 'other'
+const entryLabelOf = (e: ConstructEntry, f: MapFeature) => (e.labels[f.index] ?? '').trim() || f.label
+const entryShapeOf = (e: ConstructEntry, f: MapFeature) => e.shapes[f.index] || defaultShapeOf(f)
+
 export default function LinearMapView({ payload }: { payload: LinearMapPayload }) {
-  const { input, region } = payload
-  const viewName = `${payload.editorName}-lmap`
-  const [on, setOn] = useState<Set<number>>(() => new Set(defaultSelection(input)))
-  const [labels, setLabels] = useState<Record<number, string>>({})
-  const [klass, setKlass] = useState<Record<number, string>>({})
-  const [shapes, setShapes] = useState<Record<number, string>>({})
-  // primers are left out unless asked for (2026-11-23); a primer chosen before stays chosen and comes back with the tick
-  const [showPrimers, setShowPrimers] = useState(false)
-  const visible = useMemo(() => visibleFeatures(input, showPrimers), [input, showPrimers])
-  const primerCount = useMemo(() => input.features.filter((f) => f.isPrimer).length, [input])
-  const [title, setTitle] = useState(() => defaultTitle(payload.docTitle))
+  const confirm = useConfirm()
+  const [entries, setEntries] = useState<ConstructEntry[]>(() => [
+    makeEntry(payload.docTitle, payload.input, payload.region, payload.ogdraw),
+  ])
+  const [activeId, setActiveId] = useState<string>(() => entries[0].id)
+  const active = useMemo(() => entries.find((e) => e.id === activeId) ?? entries[0], [entries, activeId])
+  const multi = entries.length > 1
+
+  const updateActive = useCallback((fn: (e: ConstructEntry) => ConstructEntry) => {
+    setEntries((list) => list.map((e) => (e.id === active.id ? fn(e) : e)))
+  }, [active.id])
+
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'position', dir: 1 })
   const [split, setSplit] = useState(readSplit)
   const [message, setMessage] = useState('')
   const [drawing, setDrawingState] = useState<Drawing>(readDrawing)
   const setDrawing = (d: Drawing) => { setDrawingState(d); try { localStorage.setItem(DRAWING_KEY, d) } catch { /* private window */ } }
-  // a selection is a stretch, so OGDRAW draws it linear (OGDRAW's own zoom region is a linear map too)
-  const circularBlocked = region ? 'A selected region is drawn as a linear map.' : null
+
+  // Scale mode (Fit slide vs Fixed scale in cm/kb), persisted across sessions and windows.
+  const [storedScale, setStoredScale] = useState(loadStoredScale)
+  const scaleMode: ScaleMode = storedScale.mode
+
+  const circularBlocked = multi
+    ? 'Circular mode supports one construct; remove extra constructs to switch to circular.'
+    : active.region
+    ? 'A selected region is drawn as a linear map.'
+    : null
   const engine: Drawing = drawing === 'ogdraw-circular' && circularBlocked ? 'ogdraw-linear' : drawing
+  const isLinear = engine !== 'ogdraw-circular'
+  const maxUsableCm = engine === 'boxes' ? BOXES_MAX_USABLE_CM : OGDRAW_MAX_USABLE_CM
+  const maxLengthBp = useMemo(() => Math.max(1, ...entries.map((e) => e.input.length)), [entries])
+  const fittedScale = useMemo(() => fitScaleCmPerKb(maxLengthBp, maxUsableCm), [maxLengthBp, maxUsableCm])
+  const effectiveScale = scaleMode === 'fixed' && storedScale.cmPerKb != null ? storedScale.cmPerKb : fittedScale
+  const maxWidthCm = mapWidthCm(maxLengthBp, effectiveScale)
+  const activeWidthCm = mapWidthCm(active.input.length, effectiveScale)
+  const exceedsSlide = isLinear && maxWidthCm > maxUsableCm + 0.05
 
-  const classOf = useCallback((f: MapFeature) => klass[f.index] || defaultClassOf(f) || 'other', [klass])
-  const labelOf = useCallback((f: MapFeature) => (labels[f.index] ?? '').trim() || f.label, [labels])
-  const shapeOf = useCallback((f: MapFeature) => shapes[f.index] || defaultShapeOf(f), [shapes])
+  const setScaleMode = (mode: ScaleMode) => {
+    const next = {
+      mode,
+      cmPerKb: mode === 'fixed' ? (storedScale.cmPerKb ?? roundNiceScale(fittedScale)) : storedScale.cmPerKb,
+    }
+    setStoredScale(next)
+    saveStoredScale(next)
+  }
+  const setFixedScale = (cmPerKb: number) => {
+    const next = { mode: 'fixed' as const, cmPerKb }
+    setStoredScale(next)
+    saveStoredScale(next)
+  }
 
-  const res: MapResult | { error: string } = useMemo(() => {
+  // Add-construct popover (portal onto document.body so .lmap-root overflow never clips it).
+  const [addOpen, setAddOpen] = useState(false)
+  const addBtnRef = useRef<HTMLButtonElement>(null)
+  const addPopRef = useRef<HTMLDivElement>(null)
+  const [addPos, setAddPos] = useState<{ left: number; top: number }>({ left: 12, top: 48 })
+  useOutsideClose(addPopRef, addOpen, () => setAddOpen(false))
+
+  const toggleAddPopover = () => {
+    if (!addOpen && addBtnRef.current) {
+      const r = addBtnRef.current.getBoundingClientRect()
+      setAddPos({ left: Math.max(8, Math.min(window.innerWidth - 356, r.left)), top: r.bottom + 4 })
+    }
+    setAddOpen((v) => !v)
+  }
+
+  const addEntry = (entry: ConstructEntry) => {
+    setEntries((list) => [...list, entry])
+    setActiveId(entry.id)
+    setAddOpen(false)
+    setMessage('')
+  }
+
+  const addFromOpenWindow = (ref: OpenConstructRef, useSelection: boolean) => {
+    const slice = getSlice(ref.editorName)
+    const sd = slice?.sequenceData as Parameters<typeof mapInputFromSequenceData>[0] | undefined
+    if (!sd?.sequence) {
+      window.toastr?.warning(`Could not read sequence from ${ref.title}.`, 'Slide map')
+      return
+    }
+    const full = mapInputFromSequenceData(sd)
+    if (!full.length) return
+    let input = full
+    let region: ConstructEntry['region'] = null
+    if (useSelection && hasSelectionRange(slice?.selectionLayer)) {
+      const sel = slice!.selectionLayer!
+      if (sel.start <= sel.end || sd.circular) {
+        region = { start: sel.start + 1, end: sel.end + 1, total: full.length }
+        input = sliceMapInput(full, region.start, region.end)
+      }
+    }
+    addEntry(makeEntry(ref.title, input, region))
+  }
+
+  const addFromFolder = (p: PlasmidInput) => {
+    const sd = (p.sequenceData ?? { sequence: p.sequence, circular: p.circular }) as Parameters<typeof mapInputFromSequenceData>[0]
+    const input = mapInputFromSequenceData(sd)
+    if (!input.length) {
+      window.toastr?.warning(`${p.title} contains no sequence.`, 'Slide map')
+      return
+    }
+    addEntry(makeEntry(p.title, input, null))
+  }
+
+  const moveConstruct = (idx: number, delta: -1 | 1) => {
+    const to = idx + delta
+    if (to < 0 || to >= entries.length) return
+    setEntries((list) => {
+      const next = [...list]
+      const [moved] = next.splice(idx, 1)
+      next.splice(to, 0, moved)
+      return next
+    })
+  }
+
+  const removeConstruct = async (entry: ConstructEntry) => {
+    if (entries.length <= 1) return
+    const ok = await confirm({
+      title: 'Remove construct from slide',
+      message: `Remove "${entry.title}" from this slide map?`,
+      confirmLabel: 'Remove',
+      danger: true,
+    })
+    if (!ok) return
+    setEntries((list) => {
+      const next = list.filter((e) => e.id !== entry.id)
+      if (activeId === entry.id && next.length > 0) setActiveId(next[0].id)
+      return next
+    })
+  }
+
+  // Active construct helpers
+  const visible = useMemo(() => visibleFeatures(active.input, active.showPrimers), [active.input, active.showPrimers])
+  const primerCount = useMemo(() => active.input.features.filter((f) => f.isPrimer).length, [active.input])
+  const classOf = useCallback((f: MapFeature) => entryClassOf(active, f), [active])
+  const labelOf = useCallback((f: MapFeature) => entryLabelOf(active, f), [active])
+  const shapeOf = useCallback((f: MapFeature) => entryShapeOf(active, f), [active])
+
+  // Compute Boxes-to-scale results for all constructs at the shared scale.
+  const boxesResults: { entries: { entry: ConstructEntry; res: MapResult }[]; activeRes: MapResult | null; error: string | null } = useMemo(() => {
+    if (engine !== 'boxes') return { entries: [], activeRes: null, error: null }
     try {
-      const classOverrides: Record<number, string> = {}
-      const shapeOverrides: Record<number, string> = {}
-      for (const f of input.features) { classOverrides[f.index] = classOf(f); shapeOverrides[f.index] = shapeOf(f) }
-      const selected = visible.filter((f) => on.has(f.index)).map((f) => f.index)
-      // constructRange: the notes and shape names of a selection state positions in the construct, as the list below does
-      return makeLinearMap(input, { fileName: payload.docTitle, title, selected, classOverrides, labelOverrides: labels, shapeOverrides, constructRange: region ?? undefined })
-    } catch (e) { return { error: e instanceof Error ? e.message : String(e) } }
-  }, [input, visible, payload.docTitle, title, on, labels, classOf, shapeOf, region])
-  const ok = 'bytes' in res ? res : null
+      const out: { entry: ConstructEntry; res: MapResult }[] = []
+      let activeRes: MapResult | null = null
+      for (const e of entries) {
+        const vis = visibleFeatures(e.input, e.showPrimers)
+        const classOverrides: Record<number, string> = {}
+        const shapeOverrides: Record<number, string> = {}
+        for (const f of e.input.features) {
+          classOverrides[f.index] = entryClassOf(e, f)
+          shapeOverrides[f.index] = entryShapeOf(e, f)
+        }
+        const selected = vis.filter((f) => e.on.has(f.index)).map((f) => f.index)
+        const displayTitle = multi
+          ? `${e.title.trim() || defaultTitle(e.docTitle)} (${formatNumber(e.input.length)} bp)`
+          : e.title
+        const res = makeLinearMap(e.input, {
+          fileName: e.docTitle,
+          title: displayTitle,
+          selected,
+          classOverrides,
+          labelOverrides: e.labels,
+          shapeOverrides,
+          constructRange: e.region ?? undefined,
+          scaleCmPerKb: effectiveScale,
+          compact: multi,
+          showLengthLine: !multi,
+          alignTitleLeft: multi,
+        })
+        out.push({ entry: e, res })
+        if (e.id === active.id) activeRes = res
+      }
+      return { entries: out, activeRes, error: null }
+    } catch (err) {
+      return { entries: [], activeRes: null, error: err instanceof Error ? err.message : String(err) }
+    }
+  }, [engine, entries, active.id, effectiveScale, multi])
 
-  // OGDRAW look. LINEAR: the framed map (framedLinearMap.ts), drawn from the chosen annotations with the rules of the box map (a larger one
-  // stays visible as a frame, the smaller lie on it; boxes exactly as wide as their bases; one length line instead of OGDRAW's 100 bp bar;
-  // no legend); it follows the Title field. Its own memo, so typing a title does not redraw the circular map (a large genome is costly, #43).
-  const ogLinear: { drawings: OgdrawDrawing[]; svg: string } | { error: string } | null = useMemo(() => {
+  // Compute OGDRAW linear drawings for all constructs at the shared cm/kb scale.
+  const ogLinear: { slideEntries: OgdrawSlideEntry[]; svg: string; barBp: number | null } | { error: string } | null = useMemo(() => {
     if (engine !== 'ogdraw-linear') return null
     try {
-      const drawings = [framedMapOfSelection(input, { selected: visible.filter((f) => on.has(f.index)), classOf, labelOf, title }).drawing]
-      return { drawings, svg: ogdrawToSvg(stackDrawings(drawings)) }
-    } catch (e) { return { error: e instanceof Error ? e.message : String(e) } }
-  }, [engine, visible, on, input, classOf, labelOf, title])
-  // CIRCULAR: the port of OGDRAW 1.1.1 (src/tools/ogdraw), which draws a name typed in the list in place of the file's
+      const maxUsablePt = usableOgdrawPt(maxLengthBp, effectiveScale)
+      const pageWidth = Math.max(OGDRAW_PAGE_W, maxUsablePt + 2 * FRAMED.MARGIN)
+      const slideEntries: OgdrawSlideEntry[] = []
+      for (const e of entries) {
+        const vis = visibleFeatures(e.input, e.showPrimers)
+        const chosen = vis.filter((f) => e.on.has(f.index))
+        const displayTitle = multi
+          ? `${e.title.trim() || defaultTitle(e.docTitle)} (${formatNumber(e.input.length)} bp)`
+          : e.title
+        const fr = framedMapOfSelection(e.input, {
+          selected: chosen,
+          classOf: (f) => entryClassOf(e, f),
+          labelOf: (f) => entryLabelOf(e, f),
+          title: displayTitle,
+          scaleCmPerKb: effectiveScale,
+          pageWidth,
+          alignTitleLeft: multi,
+          showLengthLine: !multi,
+        })
+        slideEntries.push({ name: `OGDRAW map: ${e.title.trim() || e.docTitle}`, drawing: fr.drawing })
+      }
+      let barBp: number | null = null
+      if (multi) {
+        barBp = chooseScaleBarBp(maxLengthBp)
+        slideEntries.push({
+          name: `Scale bar (${formatScaleBarLabel(barBp)})`,
+          drawing: drawSharedScaleBar({ barBp, scaleCmPerKb: effectiveScale, pageWidth }),
+        })
+      }
+      const stacked = stackDrawings(slideEntries.map((x) => x.drawing), multi ? STACK_GAP_PT : 0)
+      return { slideEntries, svg: ogdrawToSvg(stacked), barBp }
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) }
+    }
+  }, [engine, entries, maxLengthBp, effectiveScale, multi])
+
+  // Compute OGDRAW circular drawing (single construct only).
   const ogCircular: { drawings: OgdrawDrawing[]; svg: string } | { error: string } | null = useMemo(() => {
     if (engine !== 'ogdraw-circular') return null
     try {
-      // OGDRAW names each annotation by the name in the list (a typed one included), and the list's Colour column gives its colour and
-      // legend row (24.11.2026: the colour column for OGDRAW too); OGDRAW's own gene classes still win on an organelle genome
       const colourByName: Record<string, { color: [number, number, number]; text: string }> = {}
-      const chosen = visible.filter((f) => on.has(f.index)).map((f) => {
+      const chosen = visible.filter((f) => active.on.has(f.index)).map((f) => {
         const name = labelOf(f)
         const hex = MAP_CLASSES[classOf(f)][0]
-        colourByName[colourKey(f.type, name)] = { color: [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number], text: CLASS_LABELS[classOf(f)] }
+        colourByName[colourKey(f.type, name)] = {
+          color: [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number],
+          text: CLASS_LABELS[classOf(f)],
+        }
         return { ...f, label: name, qualifiers: { ...f.qualifiers, gene: [name] } }
       })
-      const h = payload.ogdraw ?? { circular: !region, definition: '', organism: null, locusName: payload.docTitle }
-      const record = ogdrawRecordFromMapInput({ ...input, features: chosen },
-        { circular: h.circular, definition: h.definition, organism: h.organism, locusName: h.locusName }, h.originalLocations)
-      // every chosen annotation is drawn (24.11.2026: draw every chosen one); the construct's name in the centre when no organism
-      // is known; the two grey direction arrows of OGDRAW 1.3.1 on the circular map (chosen the same evening)
-      const name = payload.docTitle.replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]+$/, '')
-      // labels along the ring, larger text (the look approved on 2026-10-05; the radial ones stuck out like antennas, 24.11.2026)
+      const h = active.ogdraw ?? { circular: !active.region, definition: '', organism: null, locusName: active.docTitle }
+      const record = ogdrawRecordFromMapInput(
+        { ...active.input, features: chosen },
+        { circular: h.circular, definition: h.definition, organism: h.organism, locusName: h.locusName },
+        h.originalLocations,
+      )
+      const name = active.docTitle.replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]+$/, '')
       const drawings = [curveCircularLabels(drawCircularMap(record, { drawAllChosen: true, directionArrows: true, title: name, colourByName }).drawing)]
       return { drawings, svg: ogdrawToSvg(stackDrawings(drawings)) }
-    } catch (e) { return { error: e instanceof Error ? e.message : String(e) } }
-  }, [engine, visible, on, input, payload.ogdraw, payload.docTitle, region, labelOf, classOf])
-  const og = engine === 'ogdraw-linear' ? ogLinear : engine === 'ogdraw-circular' ? ogCircular : null
-  const ogOk = og && 'drawings' in og ? og : null
-  const canSave = engine === 'boxes' ? !!ok : !!ogOk
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) }
+    }
+  }, [engine, visible, active, labelOf, classOf])
 
-  // what the sequence view shows: every annotation, in its slide colour when chosen, grey when not
+  const boxesOk = engine === 'boxes' && !boxesResults.error && boxesResults.entries.length > 0
+  const ogLinOk = ogLinear && 'slideEntries' in ogLinear ? ogLinear : null
+  const ogCircOk = ogCircular && 'drawings' in ogCircular ? ogCircular : null
+  const canSave = engine === 'boxes' ? boxesOk : engine === 'ogdraw-linear' ? !!ogLinOk : !!ogCircOk
+
+  // Embedded sequence view for the currently active construct.
+  const viewName = `${payload.editorName}-lmap`
   const sequenceData = useMemo(() => ({
-    name: payload.docTitle,
-    sequence: input.sequence,
+    name: active.docTitle,
+    sequence: active.input.sequence,
     circular: false,
     features: visible.map((f) => ({
-      id: f.id, name: labelOf(f), type: f.type, start: f.start - 1, end: f.end - 1, forward: f.strand !== -1,
-      color: on.has(f.index) ? '#' + MAP_CLASSES[classOf(f)][0] : EXCLUDED_COLOR,
+      id: f.id,
+      name: labelOf(f),
+      type: f.type,
+      start: f.start - 1,
+      end: f.end - 1,
+      forward: f.strand !== -1,
+      color: active.on.has(f.index) ? '#' + MAP_CLASSES[classOf(f)][0] : EXCLUDED_COLOR,
       ...(f.parts.length > 1 ? { locations: f.parts.map((p) => ({ start: p.start - 1, end: p.end - 1 })) } : {}),
     })),
-  }), [input, visible, payload.docTitle, on, classOf, labelOf])
+  }), [active.docTitle, active.input.sequence, active.on, visible, classOf, labelOf])
 
-  const toggle = useCallback((index: number) => setOn((s) => { const n = new Set(s); if (n.has(index)) n.delete(index); else n.add(index); return n }), [])
-  const byId = useMemo(() => new Map(input.features.map((f) => [f.id, f.index])), [input])
+  const toggle = useCallback((index: number) => {
+    updateActive((e) => {
+      const n = new Set(e.on)
+      if (n.has(index)) n.delete(index)
+      else n.add(index)
+      return { ...e, on: n }
+    })
+  }, [updateActive])
+  const byId = useMemo(() => new Map(active.input.features.map((f) => [f.id, f.index])), [active.input.features])
   const onFeatureClick = useCallback((id: string) => { const i = byId.get(id); if (i !== undefined) toggle(i) }, [byId, toggle])
 
-  // the view is there for its look: no dialog on a double-click, no menu on a right-click (capture phase, so the editor never sees them)
+  // Sequence view is for visual picking only (no double-click dialog, no right-click menu).
   const viewBox = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = viewBox.current
@@ -167,25 +417,56 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
     return () => { el.removeEventListener('dblclick', swallow, true); el.removeEventListener('contextmenu', swallow, true) }
   }, [])
 
-
   const save = async () => {
-    const stem = payload.docTitle.replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]+$/, '')
-    const file = engine === 'boxes'
-      ? (ok ? { bytes: ok.bytes, outName: ok.outName } : null)
-      : ogOk ? {
-        bytes: ogdrawPptx(ogOk.drawings, {
-          title, fileName: payload.docTitle,
-          notes: [engine === 'ogdraw-circular'
-            ? `Circular map of ${payload.docTitle}, drawn as OGDRAW 1.1.1 draws it (OrganellarGenomeDRAW, Lohse and Drechsel, MPI of Molecular Plant Physiology).`
-            : `Linear map of ${payload.docTitle} (${formatNumber(input.length)} bp) in the OGDRAW look. Every box is exactly as wide as its bases; where annotations overlap, the larger one is a frame and the smaller lie on it.`],
+    const stem = entries[0].docTitle.replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]+$/, '')
+    const scaleNote = `Scale: ${formatScaleCmPerKb(effectiveScale)} cm per kb (${entries.map((e) => `${e.title}: ${formatNumber(e.input.length)} bp`).join('; ')}).`
+    let file: { bytes: Uint8Array; outName: string } | null = null
+    if (engine === 'boxes' && boxesOk) {
+      if (!multi) {
+        const single = boxesResults.entries[0].res
+        file = { bytes: single.bytes, outName: single.outName }
+      } else {
+        const barBp = chooseScaleBarBp(maxLengthBp)
+        const barLabel = formatScaleBarLabel(barBp)
+        const bytes = makeMultiLinearMapPptx(
+          boxesResults.entries.map((x) => ({
+            layout: x.res.layout,
+            fileName: x.entry.docTitle,
+            title: `${x.entry.title.trim() || defaultTitle(x.entry.docTitle)} (${formatNumber(x.entry.input.length)} bp)`,
+            L: x.res.L,
+          })),
+          { barEmu: mapWidthEmu(barBp, effectiveScale), label: barLabel },
+          { title: `${stem} (${entries.length} constructs)`, fileName: entries[0].docTitle },
+          [scaleNote, ...boxesResults.entries.flatMap((x) => ['', `--- ${x.entry.docTitle} ---`, ...x.res.log])],
+        )
+        file = { bytes, outName: `${stem}_multi_linear-map.pptx` }
+      }
+    } else if (engine === 'ogdraw-linear' && ogLinOk) {
+      const notes = [
+        multi
+          ? `Multi-construct linear map (${entries.length} constructs) in the OGDRAW look. Every construct is drawn to the same physical scale in its own PowerPoint group.`
+          : `Linear map of ${entries[0].docTitle} (${formatNumber(entries[0].input.length)} bp) in the OGDRAW look. Every box is exactly as wide as its bases; where annotations overlap, the larger one is a frame and the smaller lie on it.`,
+        scaleNote,
+      ]
+      const bytes = ogdrawPptxMulti(
+        ogLinOk.slideEntries,
+        { title: multi ? `${stem} (${entries.length} constructs)` : active.title, fileName: entries[0].docTitle, notes },
+        { fixedScalePageW: OGDRAW_PAGE_W, gapPt: multi ? STACK_GAP_PT : 0 },
+      )
+      file = { bytes, outName: multi ? `${stem}_multi_ogdraw-linear.pptx` : `${stem}_ogdraw-linear.pptx` }
+    } else if (engine === 'ogdraw-circular' && ogCircOk) {
+      file = {
+        bytes: ogdrawPptx(ogCircOk.drawings, {
+          title: active.title,
+          fileName: active.docTitle,
+          notes: [`Circular map of ${active.docTitle}, drawn as OGDRAW 1.1.1 draws it (OrganellarGenomeDRAW, Lohse and Drechsel, MPI of Molecular Plant Physiology).`],
         }),
-        outName: `${stem}_${engine}.pptx`,
-      } : null
+        outName: `${stem}_ogdraw-circular.pptx`,
+      }
+    }
     if (!file) return
     const bridge = nativeSave()
     if (bridge?.writeFileBytes) {
-      // every outcome goes to the message bar, a failed write included (savePptxNatively.ts): the write rejects when the file is open in
-      // PowerPoint, and uncaught that left the "Saved" of the save before on screen
       const writeBytes = bridge.writeFileBytes.bind(bridge)
       await savePptxNatively({ saveDialog: (name, exts) => bridge.saveDialog(name, exts), writeFileBytes: writeBytes }, file.bytes, file.outName, setMessage)
       return
@@ -193,13 +474,13 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
     downloadBytes(file.bytes, file.outName, PPTX_MIME)
   }
 
-  // the list: filtered, sorted; the order is taken when sort, filter or choice of colour changes, NOT while a name is typed
+  // Filtered and sorted annotation table for the active construct.
   const labelRef = useRef(labelOf); labelRef.current = labelOf
   const shown = useMemo(() => {
     const label = labelRef.current
     const q = filter.trim().toLowerCase()
     const list = visible.filter((f) => !q || `${label(f)} ${f.type} ${f.label}`.toLowerCase().includes(q))
-    const at = (f: MapFeature) => f.source?.start ?? f.start // across the origin: where it starts, not base 1
+    const at = (f: MapFeature) => f.source?.start ?? f.start
     const byPos = (a: MapFeature, b: MapFeature) => at(a) - at(b) || b.length - a.length || a.index - b.index
     const cmp: Record<SortKey, (a: MapFeature, b: MapFeature) => number> = {
       position: byPos,
@@ -210,14 +491,15 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
     }
     return list.sort((a, b) => sort.dir * cmp[sort.key](a, b) || byPos(a, b))
   }, [visible, filter, sort, classOf, shapeOf])
-  const allShownOn = shown.length > 0 && shown.every((f) => on.has(f.index))
+
+  const allShownOn = shown.length > 0 && shown.every((f) => active.on.has(f.index))
   const why = useMemo(() => {
     const m = new Map<number, string>()
-    for (const h of ok?.notDrawn ?? []) if (h.reason !== 'not selected') m.set(h.f.index, h.reason)
+    for (const h of boxesResults.activeRes?.notDrawn ?? []) if (h.reason !== 'not selected') m.set(h.f.index, h.reason)
     return m
-  }, [ok])
+  }, [boxesResults.activeRes])
 
-  // the two borders are dragged; the split is remembered
+  // Resizable splitters, persisted in localStorage.
   const mainRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
   const drag = useDragGesture()
@@ -243,80 +525,306 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
     </th>
   )
 
-  const L = input.length
+  const L = active.input.length
+  const addBlocked = !isLinear ? 'Switch to OGDRAW linear or Boxes to scale to place multiple constructs on one slide.' : null
+  const openConstructs = payload.openConstructs ?? []
+
   return (
     <div style={toolRoot} className="lmap-root">
       <div className="lmap-bar">
         <WipBadge module="tool:linear-map" />
-        <label className="lmap-field">Title <input className="bp3-input" value={title} onChange={(e) => setTitle(e.target.value)} size={30} /></label>
+        <label className="lmap-field">
+          Title
+          <input
+            className="bp3-input"
+            value={active.title}
+            onChange={(e) => { const v = e.target.value; updateActive((x) => ({ ...x, title: v })) }}
+            size={24}
+          />
+        </label>
         <span className="lmap-field">
-          {region
-            ? `Selection ${formatNumber(region.start)}-${formatNumber(region.end)} (${formatNumber(L)} of ${formatNumber(region.total)} bp)`
+          {active.region
+            ? `Selection ${formatNumber(active.region.start)}-${formatNumber(active.region.end)} (${formatNumber(L)} of ${formatNumber(active.region.total)} bp)`
             : `Whole sequence (${formatNumber(L)} bp)`}
         </span>
         <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Drawing" data-tour="slide-style">
           {DRAWINGS.map((d) => {
             const blocked = d.key === 'ogdraw-circular' ? circularBlocked : null
             return (
-              <button key={d.key} type="button" role="radio" aria-checked={engine === d.key} disabled={!!blocked} title={blocked ?? undefined}
-                className={segmentButtonClass(engine === d.key)} onClick={() => setDrawing(d.key)}>
+              <button
+                key={d.key}
+                type="button"
+                role="radio"
+                aria-checked={engine === d.key}
+                disabled={!!blocked}
+                title={blocked ?? undefined}
+                className={segmentButtonClass(engine === d.key)}
+                onClick={() => setDrawing(d.key)}
+              >
                 {d.label}
               </button>
             )
           })}
         </div>
-        {/* R61: the one next step is the save; blue only while it can act (a grey blue read as "press me" with nothing to save). */}
-        <button type="button" className={canSave ? 'bp3-button bp3-intent-primary bp3-icon-export' : 'bp3-button bp3-icon-export'} data-tour="slide-save" onClick={save} disabled={!canSave}>Save PowerPoint</button>
+
+        {isLinear && (
+          <div className="lmap-scale" aria-label="Physical scale">
+            <div className="bp3-button-group bp3-small" role="radiogroup" aria-label="Scale mode">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={scaleMode === 'fit'}
+                className={segmentButtonClass(scaleMode === 'fit')}
+                title="Fit the longest construct to the usable PowerPoint slide width"
+                onClick={() => setScaleMode('fit')}
+              >
+                Fit slide
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={scaleMode === 'fixed'}
+                className={segmentButtonClass(scaleMode === 'fixed')}
+                title="Use an exact physical scale (cm per kb), remembered across windows"
+                onClick={() => setScaleMode('fixed')}
+              >
+                Fixed scale
+              </button>
+            </div>
+            {scaleMode === 'fixed' && (
+              <label className="lmap-field" title="Physical width on the PowerPoint slide per 1,000 bp">
+                <DecimalInput
+                  className="bp3-input bp3-small lmap-scale-input"
+                  aria-label="Scale in cm per kb"
+                  value={storedScale.cmPerKb ?? roundNiceScale(fittedScale)}
+                  min={MIN_SCALE_CM_PER_KB}
+                  onCommit={setFixedScale}
+                />
+                <span>cm/kb</span>
+              </label>
+            )}
+            <span className="lmap-scale-readout">
+              {scaleMode === 'fit' ? `${formatScaleCmPerKb(effectiveScale)} cm/kb · ` : ''}
+              {multi ? `max ${maxWidthCm.toFixed(1)} cm` : `${activeWidthCm.toFixed(1)} cm`}
+            </span>
+            {exceedsSlide && (
+              <span className="lmap-scale-warn" title={`Usable 16:9 slide width is ${maxUsableCm.toFixed(1)} cm. Reduce cm/kb or switch to Fit slide.`}>
+                Exceeds {maxUsableCm.toFixed(1)} cm slide width
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="lmap-add-wrap">
+          <button
+            ref={addBtnRef}
+            type="button"
+            className="bp3-button bp3-small bp3-icon-plus"
+            disabled={!!addBlocked}
+            title={addBlocked ?? 'Add another construct onto this same slide at the shared cm/kb scale'}
+            aria-expanded={addOpen}
+            onClick={toggleAddPopover}
+          >
+            Add construct
+          </button>
+        </div>
+
+        {/* R61: the one next step is the save; blue only while it can act. */}
+        <button
+          type="button"
+          className={canSave ? 'bp3-button bp3-intent-primary bp3-icon-export' : 'bp3-button bp3-icon-export'}
+          data-tour="slide-save"
+          onClick={save}
+          disabled={!canSave}
+          title={!canSave ? 'Fix the map error before saving PowerPoint.' : undefined}
+        >
+          Save PowerPoint
+        </button>
         {message && <span className="lmap-message">{message}</span>}
-        {engine === 'boxes' && 'error' in res && <span className="lmap-message">{res.error}</span>}
-        {og && 'error' in og && <span className="lmap-message">{og.error}</span>}
+        {engine === 'boxes' && boxesResults.error && <span className="lmap-message">{boxesResults.error}</span>}
+        {engine === 'ogdraw-linear' && ogLinear && 'error' in ogLinear && <span className="lmap-message">{ogLinear.error}</span>}
+        {engine === 'ogdraw-circular' && ogCircular && 'error' in ogCircular && <span className="lmap-message">{ogCircular.error}</span>}
       </div>
+
+      {addOpen && createPortal(
+        <div
+          ref={addPopRef}
+          className="lmap-add-popover bp3-dark"
+          style={{ left: addPos.left, top: addPos.top }}
+          role="dialog"
+          aria-label="Add construct to slide"
+        >
+          {openConstructs.length > 0 && (
+            <div className="lmap-add-section">
+              <div className="lmap-add-heading">Open constructs</div>
+              {openConstructs.map((ref) => {
+                const slice = getSlice(ref.editorName)
+                const sel = hasSelectionRange(slice?.selectionLayer) ? slice!.selectionLayer! : null
+                const liveLen = (slice?.sequenceData as { sequence?: string } | undefined)?.sequence?.length ?? ref.length
+                return (
+                  <div key={ref.editorName} className="lmap-add-row">
+                    <span className="lmap-add-row-name" title={ref.title}>{ref.title}</span>
+                    <span className="lmap-add-row-len">{formatNumber(liveLen)} bp</span>
+                    <button
+                      type="button"
+                      className="bp3-button bp3-small"
+                      onClick={() => addFromOpenWindow(ref, false)}
+                    >
+                      Add
+                    </button>
+                    {sel && (
+                      <button
+                        type="button"
+                        className="bp3-button bp3-small"
+                        title={`Add current selection ${formatNumber(sel.start + 1)}-${formatNumber(sel.end + 1)}`}
+                        onClick={() => addFromOpenWindow(ref, true)}
+                      >
+                        Selection
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          <div className="lmap-add-section">
+            <div className="lmap-add-heading">From plasmid folder</div>
+            <FolderPlasmidSearch onAdd={addFromFolder} />
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {multi && (
+        <div className="lmap-constructs" role="tablist" aria-label="Constructs on this slide">
+          {entries.map((entry, i) => {
+            const isActive = entry.id === active.id
+            const canLeft = i > 0
+            const canRight = i < entries.length - 1
+            return (
+              <div key={entry.id} className={`lmap-construct-tab${isActive ? ' is-active' : ''}`}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className="lmap-construct-tab-btn"
+                  onClick={() => setActiveId(entry.id)}
+                >
+                  <span>{entry.title.trim() || entry.docTitle}</span>
+                  <span className="lmap-add-row-len">{formatNumber(entry.input.length)} bp</span>
+                </button>
+                <button
+                  type="button"
+                  className="bp3-button bp3-small bp3-icon-chevron-left"
+                  disabled={!canLeft}
+                  title={canLeft ? 'Move earlier on slide' : 'Already first on slide'}
+                  aria-label={`Move ${entry.title} earlier`}
+                  onClick={() => moveConstruct(i, -1)}
+                />
+                <button
+                  type="button"
+                  className="bp3-button bp3-small bp3-icon-chevron-right"
+                  disabled={!canRight}
+                  title={canRight ? 'Move later on slide' : 'Already last on slide'}
+                  aria-label={`Move ${entry.title} later`}
+                  onClick={() => moveConstruct(i, 1)}
+                />
+                <button
+                  type="button"
+                  className="bp3-button bp3-small bp3-icon-small-cross"
+                  title={`Remove ${entry.title} from slide`}
+                  aria-label={`Remove ${entry.title}`}
+                  onClick={() => { void removeConstruct(entry) }}
+                />
+              </div>
+            )
+          })}
+        </div>
+      )}
+
       <div className="lmap-main" ref={mainRef}>
         <div className="lmap-view" ref={viewBox} style={{ width: `${split.left * 100}%` }}>
-          <EmbeddedSequenceView viewName={viewName} sequenceData={sequenceData as unknown as Record<string, unknown>} enzymeNames={[]}
-            height="fill" onFeatureClick={onFeatureClick} releaseOnUnmount />
+          <EmbeddedSequenceView
+            key={active.id}
+            viewName={viewName}
+            sequenceData={sequenceData as unknown as Record<string, unknown>}
+            enzymeNames={[]}
+            height="fill"
+            onFeatureClick={onFeatureClick}
+            releaseOnUnmount
+          />
         </div>
         <div className="lmap-divider lmap-divider--col" onMouseDown={(e) => startDrag(e, 'left')} />
         <div className="lmap-right" ref={rightRef}>
           <div className="lmap-list" data-tour="slide-features" style={{ height: `${split.top * 100}%` }}>
             <div className="lmap-list-head">
               <input className="bp3-input lmap-search" placeholder="Filter annotations" value={filter} onChange={(e) => setFilter(e.target.value)} />
-              <label className="lmap-check"><input type="checkbox" checked={showPrimers} onChange={(e) => setShowPrimers(e.target.checked)} /> Show primers ({primerCount})</label>
-              <span>{visible.filter((f) => on.has(f.index)).length} of {visible.length} chosen</span>
+              <label className="lmap-check">
+                <input
+                  type="checkbox"
+                  checked={active.showPrimers}
+                  onChange={(e) => { const v = e.target.checked; updateActive((x) => ({ ...x, showPrimers: v })) }}
+                />{' '}
+                Show primers ({primerCount})
+              </label>
+              <span>{visible.filter((f) => active.on.has(f.index)).length} of {visible.length} chosen</span>
             </div>
             <div className="lmap-table-wrap">
               <table className="lmap-table">
                 <thead>
                   <tr>
-                    <th><input type="checkbox" aria-label="All listed" checked={allShownOn}
-                      onChange={() => setOn((s) => { const n = new Set(s); for (const f of shown) { if (allShownOn) n.delete(f.index); else n.add(f.index) } return n })} /></th>
+                    <th>
+                      <input
+                        type="checkbox"
+                        aria-label="All listed"
+                        checked={allShownOn}
+                        onChange={() => updateActive((e) => {
+                          const n = new Set(e.on)
+                          for (const f of shown) { if (allShownOn) n.delete(f.index); else n.add(f.index) }
+                          return { ...e, on: n }
+                        })}
+                      />
+                    </th>
                     <SortTh k="name">Name on the slide</SortTh><SortTh k="type">Type</SortTh><SortTh k="position">Position</SortTh>
                     <SortTh k="colour">Colour</SortTh>{engine === 'boxes' && <SortTh k="shape">Shape</SortTh>}
                   </tr>
                 </thead>
                 <tbody>
                   {shown.map((f) => (
-                    <tr key={f.index} className={on.has(f.index) ? 'is-on' : ''}>
-                      <td><input type="checkbox" aria-label={`Draw ${labelOf(f)}`} checked={on.has(f.index)} onChange={() => toggle(f.index)} /></td>
+                    <tr key={f.index} className={active.on.has(f.index) ? 'is-on' : ''}>
+                      <td><input type="checkbox" aria-label={`Draw ${labelOf(f)}`} checked={active.on.has(f.index)} onChange={() => toggle(f.index)} /></td>
                       <td>
-                        <input className="bp3-input lmap-name" value={labels[f.index] ?? f.label} onChange={(e) => setLabels((l) => ({ ...l, [f.index]: e.target.value }))} />
-                        {on.has(f.index) && why.has(f.index) && <div className="lmap-why">Not drawn: {why.get(f.index)}</div>}
+                        <input
+                          className="bp3-input lmap-name"
+                          value={active.labels[f.index] ?? f.label}
+                          onChange={(e) => { const v = e.target.value; updateActive((x) => ({ ...x, labels: { ...x.labels, [f.index]: v } })) }}
+                        />
+                        {active.on.has(f.index) && why.has(f.index) && <div className="lmap-why">Not drawn: {why.get(f.index)}</div>}
                       </td>
                       <td className="lmap-dim">{f.type}</td>
                       <td className="lmap-dim lmap-num">
                         {formatNumber(f.source?.start ?? f.start)}-{formatNumber(f.source?.end ?? f.end)} ({formatNumber(f.length)} bp{f.source?.partial ? ' in the selection' : ''})
                       </td>
                       <td>
-                        <select value={classOf(f)} onChange={(e) => setKlass((k) => ({ ...k, [f.index]: e.target.value }))}>
+                        <select
+                          value={classOf(f)}
+                          onChange={(e) => { const v = e.target.value; updateActive((x) => ({ ...x, klass: { ...x.klass, [f.index]: v } })) }}
+                        >
                           {Object.keys(CLASS_LABELS).map((c) => <option key={c} value={c}>{CLASS_LABELS[c]}</option>)}
                         </select>
                         <span className="lmap-swatch" style={{ background: '#' + MAP_CLASSES[classOf(f)][0] }} />
                       </td>
-                      {engine === 'boxes' && <td>
-                        <select aria-label={`Shape of ${labelOf(f)}`} value={shapeOf(f)} onChange={(e) => setShapes((m) => ({ ...m, [f.index]: e.target.value }))}>
-                          {Object.keys(SHAPE_LABELS).map((k) => <option key={k} value={k}>{SHAPE_LABELS[k]}</option>)}
-                        </select>
-                      </td>}
+                      {engine === 'boxes' && (
+                        <td>
+                          <select
+                            aria-label={`Shape of ${labelOf(f)}`}
+                            value={shapeOf(f)}
+                            onChange={(e) => { const v = e.target.value; updateActive((x) => ({ ...x, shapes: { ...x.shapes, [f.index]: v } })) }}
+                          >
+                            {Object.keys(SHAPE_LABELS).map((k) => <option key={k} value={k}>{SHAPE_LABELS[k]}</option>)}
+                          </select>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -325,10 +833,32 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
           </div>
           <div className="lmap-divider lmap-divider--row" onMouseDown={(e) => startDrag(e, 'top')} />
           <div className="lmap-preview" data-tour="slide-preview">
-            {engine === 'boxes'
-              ? (ok ? <SlidePreview res={ok} title={title} /> : null)
-              : ogOk ? <img className="lmap-slide lmap-ogdraw" alt={`${engine === 'ogdraw-circular' ? 'Circular' : 'Linear'} OGDRAW map`}
-                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(ogOk.svg)}`} /> : null}
+            {engine === 'boxes' && boxesOk && (
+              multi
+                ? <MultiBoxesPreview
+                    items={boxesResults.entries.map((x) => ({
+                      res: x.res,
+                      title: `${x.entry.title.trim() || defaultTitle(x.entry.docTitle)} (${formatNumber(x.entry.input.length)} bp)`,
+                    }))}
+                    barBp={chooseScaleBarBp(maxLengthBp)}
+                    scaleCmPerKb={effectiveScale}
+                  />
+                : <SlidePreview res={boxesResults.entries[0].res} title={entries[0].title} />
+            )}
+            {engine === 'ogdraw-linear' && ogLinOk && (
+              <img
+                className="lmap-slide lmap-ogdraw"
+                alt="Linear OGDRAW map"
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(ogLinOk.svg)}`}
+              />
+            )}
+            {engine === 'ogdraw-circular' && ogCircOk && (
+              <img
+                className="lmap-slide lmap-ogdraw"
+                alt="Circular OGDRAW map"
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(ogCircOk.svg)}`}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -336,18 +866,21 @@ export default function LinearMapView({ payload }: { payload: LinearMapPayload }
   )
 }
 
-/** The slide, drawn from the generator's own layout (inches), so the preview and the file cannot disagree on where a box stands. */
-function SlidePreview({ res, title }: { res: MapResult; title: string }) {
-  const lay = res.layout, W = SLIDE_W_IN, H = lay.slideH, x0 = lay.x0E / 914400, mw = lay.mapE / 914400
+/** One construct layer inside the Boxes-to-scale SVG preview (shared by single and multi-construct previews). */
+function BoxesLayer({ res, title, yOff = 0 }: { res: MapResult; title: string; yOff?: number }) {
+  const lay = res.layout
+  const W = lay.pageW ?? SLIDE_W_IN
+  const x0 = lay.x0E / 914400
+  const mw = lay.mapE / 914400
   const pt = (p: number) => p / 72
-  const txt = (lines: string[], cx: number, top: number, size: number, color: string, bold?: boolean) => lines.map((t, i) => (
-    <text key={i} x={cx} y={top + (i + 0.8) * size * 1.2} fontSize={size} fill={color} fontWeight={bold ? 700 : 400} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif">{t}</text>
+  const txt = (lines: string[], x: number, top: number, size: number, color: string, bold?: boolean, align: 'middle' | 'start' = 'middle') => lines.map((t, i) => (
+    <text key={i} x={x} y={top + (i + 0.8) * size * 1.2} fontSize={size} fill={color} fontWeight={bold ? 700 : 400} textAnchor={align} fontFamily="Arial, Helvetica, sans-serif">{t}</text>
   ))
   const fs = pt(lay.pt)
+  const titleX = lay.alignTitleLeft ? x0 : Math.max(0.45, Math.min(W - 0.45, x0 + mw / 2))
   return (
-    <svg className="lmap-slide" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet">
-      <rect x="0" y="0" width={W} height={H} fill="#fff" />
-      {lay.hasTitle && txt([title], W / 2, lay.TITLE_TOP + 0.05, pt(24), '#1a1a1a', true)}
+    <g transform={yOff ? `translate(0, ${yOff})` : undefined}>
+      {lay.hasTitle && txt([title], titleX, lay.TITLE_TOP + 0.05, pt(lay.alignTitleLeft ? 18 : 24), '#1a1a1a', true, lay.alignTitleLeft ? 'start' : 'middle')}
       <line x1={x0 - 0.4} x2={x0 + mw + 0.4} y1={lay.cy} y2={lay.cy} stroke="#1a1a1a" strokeWidth={pt(3)} />
       {lay.boxes.map((b, i) => {
         const sw = Math.max(pt(0.25), Math.min(pt(1), (b.r - b.l) / 2))
@@ -370,10 +903,55 @@ function SlidePreview({ res, title }: { res: MapResult; title: string }) {
           </g>
         )
       })}
-      <line x1={x0} x2={x0 + mw} y1={lay.scaleY} y2={lay.scaleY} stroke="#1a1a1a" strokeWidth={pt(3)} />
-      <circle cx={x0} cy={lay.scaleY} r={0.06} fill="#1a1a1a" />
-      <circle cx={x0 + mw} cy={lay.scaleY} r={0.06} fill="#1a1a1a" />
-      {txt([`${res.L} bp`], x0 + mw / 2, lay.scaleTextTop + 0.02, pt(18), '#1a1a1a')}
+      {lay.showLengthLine !== false && (
+        <>
+          <line x1={x0} x2={x0 + mw} y1={lay.scaleY} y2={lay.scaleY} stroke="#1a1a1a" strokeWidth={pt(3)} />
+          <circle cx={x0} cy={lay.scaleY} r={0.06} fill="#1a1a1a" />
+          <circle cx={x0 + mw} cy={lay.scaleY} r={0.06} fill="#1a1a1a" />
+          {txt([`${res.L} bp`], x0 + mw / 2, lay.scaleTextTop + 0.02, pt(18), '#1a1a1a')}
+        </>
+      )}
+    </g>
+  )
+}
+
+/** Single-construct slide preview drawn from the generator's own layout (inches). */
+function SlidePreview({ res, title }: { res: MapResult; title: string }) {
+  const lay = res.layout
+  const W = lay.pageW ?? SLIDE_W_IN
+  const H = lay.slideH
+  return (
+    <svg className="lmap-slide" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet">
+      <rect x="0" y="0" width={W} height={H} fill="#fff" />
+      <BoxesLayer res={res} title={title} />
+    </svg>
+  )
+}
+
+/** Multi-construct slide preview (Boxes to scale): all constructs stacked at one shared cm/kb scale + shared scale bar. */
+function MultiBoxesPreview({ items, barBp, scaleCmPerKb }: { items: { res: MapResult; title: string }[]; barBp: number; scaleCmPerKb: number }) {
+  const W = Math.max(SLIDE_W_IN, ...items.map((x) => x.res.layout.pageW ?? SLIDE_W_IN))
+  let y = 0.25
+  const offsets: number[] = []
+  for (const it of items) {
+    offsets.push(y)
+    y += it.res.layout.slideH + STACK_GAP_IN
+  }
+  const x0 = 0.85
+  const barIn = mapWidthEmu(barBp, scaleCmPerKb) / 914400
+  const barY = y + 0.15
+  const H = Math.max(7.5, y + 1.0)
+  const pt = (p: number) => p / 72
+  return (
+    <svg className="lmap-slide" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet">
+      <rect x="0" y="0" width={W} height={H} fill="#fff" />
+      {items.map((it, i) => <BoxesLayer key={i} res={it.res} title={it.title} yOff={offsets[i]} />)}
+      <line x1={x0} x2={x0 + barIn} y1={barY} y2={barY} stroke="#1a1a1a" strokeWidth={pt(3)} />
+      <circle cx={x0} cy={barY} r={0.06} fill="#1a1a1a" />
+      <circle cx={x0 + barIn} cy={barY} r={0.06} fill="#1a1a1a" />
+      <text x={x0 + barIn / 2} y={barY + 0.34} fontSize={pt(18)} fill="#1a1a1a" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif">
+        {formatScaleBarLabel(barBp)}
+      </text>
     </svg>
   )
 }

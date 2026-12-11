@@ -109,7 +109,12 @@ describe('linear map: changeable shapes', () => {
       expect(b.mode).toBe('out') // the promoter is too short for its name
       expect(b.edgeDy).toBeCloseTo(shape === 'rightArrow' ? (b.bottom - b.top) / 4 : 0, 6) // a block arrow's shaft, not the air above it
       const xml = slideOf(res)
-      const g = xml.slice(xml.indexOf('<p:grpSp>'), xml.indexOf('</p:grpSp>'))
+      // Whole map is wrapped in an outer group ("Linear map: x"), and the outside-labelled feature has its own inner group "(box, line, name)".
+      expect(xml).toContain('name="Linear map: x"')
+      const innerNameAt = xml.indexOf('name="NtPrrnLT7g10-DB (box, line, name)"')
+      expect(innerNameAt).toBeGreaterThan(0)
+      const innerStart = xml.lastIndexOf('<p:grpSp>', innerNameAt)
+      const g = xml.slice(innerStart, xml.indexOf('</p:grpSp>', innerStart))
       expect(g).toContain('name="NtPrrnLT7g10-DB (box, line, name)"')
       expect(g.match(/<p:sp>/g)!.length).toBe(2)
       expect(g.match(/<p:cxnSp>/g)!.length).toBe(1)

@@ -45,6 +45,7 @@ export const linearMapTool: ToolDef = {
         locusName: String(header?.name ?? ctx.docTitle),
         originalLocations: header?.originalLocations,
       },
+      openConstructs: ctx.openSequences.map((s) => ({ editorName: s.editorName, title: s.title, length: s.sequence.length })),
     }
     return { title: `Slide map: ${ctx.docTitle}`, payload }
   },

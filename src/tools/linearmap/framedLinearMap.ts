@@ -13,6 +13,7 @@
 import { helveticaWidth } from '../ogdraw/ogdrawSvg'
 import { usFormatNumber, type OgdrawDrawing, type OgdrawPrim, type Rgb } from '../ogdraw/ogdrawModel'
 import { MAP_CLASSES, stackOverlaps, type MapFeature, type MapInput, type Stackable } from './linearMap'
+import { formatScaleBarLabel, usableOgdrawPt } from './linearMapScale'
 
 /** The page: the same 1,200 pt wide page OGDRAW's linear map uses; the slide scales it to its width. */
 export const FRAMED = {
@@ -53,6 +54,12 @@ export interface FramedOptions {
   features: FramedFeature[]
   colours: Record<string, FramedColours>
   width?: number
+  /** Physical scale on the PowerPoint slide (cm per kb). When set, box width is exact to this scale and the map starts at MARGIN. */
+  scaleCmPerKb?: number
+  /** Left-align the construct title above the backbone (used when stacking multiple constructs on one slide). */
+  alignTitleLeft?: boolean
+  /** Draw the dot-ended length line under the map (default true; set false on multi-construct slides that share one scale bar). */
+  showLengthLine?: boolean
 }
 export interface FramedResult {
   drawing: OgdrawDrawing
@@ -284,9 +291,10 @@ function arrange(items: Item[], S: number, W: number): Arranged {
 
 // ---------------------------------------------------------------- the drawing
 export function drawFramedLinearMap(o: FramedOptions): FramedResult {
-  const W = o.width ?? PAGE_W
   const L = Math.max(1, o.length)
-  const usable = W - 2 * MARGIN
+  const scaled = typeof o.scaleCmPerKb === 'number' && Number.isFinite(o.scaleCmPerKb) && o.scaleCmPerKb > 0
+  const usable = scaled ? Math.max(24, usableOgdrawPt(L, o.scaleCmPerKb!)) : (o.width ?? PAGE_W) - 2 * MARGIN
+  const W = o.width ?? (scaled ? Math.max(PAGE_W, usable + 2 * MARGIN) : PAGE_W)
   const Xb = (b: number) => MARGIN + ((b - 1) / L) * usable // where base b begins
   const { drawn } = stackOverlaps(o.features, 1, L)
   const items: Item[] = drawn.map((s) => {
@@ -314,16 +322,28 @@ export function drawFramedLinearMap(o: FramedOptions): FramedResult {
   const arr = a as Arranged
 
   const hasTitle = o.title.trim() !== ''
-  const contentTop = hasTitle ? 90 : 36
+  const titlePt = o.alignTitleLeft ? 22 : TITLE_PT
+  const contentTop = hasTitle ? (o.alignTitleLeft ? 68 : 90) : 36
   const offset = contentTop - arr.top // page y (downwards) of the axis' centre line
-  const lengthY = offset + arr.bottom + 44
-  const H = lengthY + 52
+  const showLength = o.showLengthLine !== false
+  const lengthY = offset + arr.bottom + (showLength ? 44 : 18)
+  const H = showLength ? lengthY + 52 : lengthY + 12
   const Y = (rel: number) => H - (offset + rel) // PostScript y (upwards) of a position below (+) or above (-) the axis
   const prims: OgdrawPrim[] = []
   const colourOf = (klass: string): FramedColours => o.colours[klass] ?? o.colours.other ?? { fill: [217, 217, 217], text: [26, 26, 26] }
   const BLACK: Rgb = [0, 0, 0], INK: Rgb = [17, 17, 17]
 
-  if (hasTitle) prims.push({ kind: 'text', x: W / 2, y: H - 42, text: o.title.trim(), rotate: 0, align: 'center', font: 'Helvetica-BoldOblique', size: TITLE_PT, color: BLACK, role: 'title' })
+  const mapMidX = MARGIN + usable / 2
+  if (hasTitle) {
+    const titleText = o.title.trim()
+    if (o.alignTitleLeft) {
+      prims.push({ kind: 'text', x: MARGIN, y: H - 36, text: titleText, rotate: 0, align: 'left', font: 'Helvetica-BoldOblique', size: titlePt, color: BLACK, role: 'title' })
+    } else {
+      const tw = helveticaWidth(titleText, titlePt) * BOLD
+      const tx = scaled ? Math.min(W - MARGIN - tw / 2, Math.max(MARGIN + tw / 2, mapMidX)) : W / 2
+      prims.push({ kind: 'text', x: tx, y: H - 42, text: titleText, rotate: 0, align: 'center', font: 'Helvetica-BoldOblique', size: titlePt, color: BLACK, role: 'title' })
+    }
+  }
   // frames first (lowest first), then the axis, then the boxes lying on them: the smaller on the larger
   for (const r of arr.rects) {
     if (r.kind !== 'frame') continue
@@ -359,11 +379,32 @@ export function drawFramedLinearMap(o: FramedOptions): FramedResult {
     const l = lineOf.get(q.item)
     if (l) prims.push({ kind: 'polyline', points: [[l.ax, Y(l.ay)], [l.bx, Y(l.by)]], lineWidth: LEADER_LINE, color: BLACK, role: 'label-line', name: it.f.label })
   }
-  // the scale: one length line over the whole map, a dot at each end, the length under it
-  prims.push({ kind: 'polyline', points: [[Xb(1), H - lengthY], [Xb(L + 1), H - lengthY]], lineWidth: 3, color: BLACK, role: 'scale' })
-  for (const x of [Xb(1), Xb(L + 1)]) prims.push({ kind: 'circle', cx: x, cy: H - lengthY, r: 5, lineWidth: 1, fill: true, color: BLACK, role: 'scale' })
-  prims.push({ kind: 'text', x: W / 2, y: H - (lengthY + 30), text: `${usFormatNumber(L)} bp`, rotate: 0, align: 'center', font: 'Helvetica', size: LENGTH_PT, color: BLACK, role: 'scale' })
+  if (showLength) {
+    // the scale: one length line over the whole map, a dot at each end, the length under it
+    prims.push({ kind: 'polyline', points: [[Xb(1), H - lengthY], [Xb(L + 1), H - lengthY]], lineWidth: 3, color: BLACK, role: 'scale' })
+    for (const x of [Xb(1), Xb(L + 1)]) prims.push({ kind: 'circle', cx: x, cy: H - lengthY, r: 5, lineWidth: 1, fill: true, color: BLACK, role: 'scale' })
+    prims.push({ kind: 'text', x: scaled ? mapMidX : W / 2, y: H - (lengthY + 30), text: `${usFormatNumber(L)} bp`, rotate: 0, align: 'center', font: 'Helvetica', size: LENGTH_PT, color: BLACK, role: 'scale' })
+  }
   return { drawing: { width: W, height: H, primitives: prims }, size, forced: arr.forced }
+}
+
+/** One shared scale bar at the bottom of a multi-construct OGDRAW linear slide, drawn to the exact same cm/kb scale. */
+export function drawSharedScaleBar(o: { barBp: number; scaleCmPerKb: number; pageWidth?: number }): OgdrawDrawing {
+  const barW = Math.max(12, usableOgdrawPt(o.barBp, o.scaleCmPerKb))
+  const W = o.pageWidth ?? Math.max(PAGE_W, barW + 2 * MARGIN)
+  const H = 72
+  const y = 44
+  const x0 = MARGIN
+  const x1 = MARGIN + barW
+  const BLACK: Rgb = [0, 0, 0]
+  const label = formatScaleBarLabel(o.barBp)
+  const prims: OgdrawPrim[] = [
+    { kind: 'polyline', points: [[x0, y], [x1, y]], lineWidth: 3, color: BLACK, role: 'scale' },
+    { kind: 'circle', cx: x0, cy: y, r: 5, lineWidth: 1, fill: true, color: BLACK, role: 'scale' },
+    { kind: 'circle', cx: x1, cy: y, r: 5, lineWidth: 1, fill: true, color: BLACK, role: 'scale' },
+    { kind: 'text', x: (x0 + x1) / 2, y: y - 28, text: label, rotate: 0, align: 'center', font: 'Helvetica', size: LENGTH_PT, color: BLACK, role: 'scale' },
+  ]
+  return { width: W, height: H, primitives: prims }
 }
 
 const hexRgb = (hex: string): Rgb => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb
@@ -374,10 +415,28 @@ const hexRgb = (hex: string): Rgb => [0, 2, 4].map((i) => parseInt(hex.slice(i, 
  */
 export function framedMapOfSelection(
   input: MapInput,
-  o: { selected: readonly MapFeature[]; classOf: (f: MapFeature) => string; labelOf: (f: MapFeature) => string; title: string },
+  o: {
+    selected: readonly MapFeature[]
+    classOf: (f: MapFeature) => string
+    labelOf: (f: MapFeature) => string
+    title: string
+    scaleCmPerKb?: number
+    pageWidth?: number
+    alignTitleLeft?: boolean
+    showLengthLine?: boolean
+  },
 ): FramedResult {
   const colours: Record<string, FramedColours> = {}
   for (const [k, [fill, text]] of Object.entries(MAP_CLASSES)) colours[k] = { fill: hexRgb(fill), text: hexRgb(text) }
   const features: FramedFeature[] = o.selected.map((f) => ({ index: f.index, label: o.labelOf(f), type: f.type, strand: f.strand, parts: f.parts, klass: o.classOf(f) }))
-  return drawFramedLinearMap({ length: input.length, title: o.title, features, colours })
+  return drawFramedLinearMap({
+    length: input.length,
+    title: o.title,
+    features,
+    colours,
+    scaleCmPerKb: o.scaleCmPerKb,
+    width: o.pageWidth,
+    alignTitleLeft: o.alignTitleLeft,
+    showLengthLine: o.showLengthLine,
+  })
 }

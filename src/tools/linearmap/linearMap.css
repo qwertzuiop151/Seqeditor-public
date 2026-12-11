@@ -1,8 +1,24 @@
 /* The "Linear map" window: a bar on top, the sequence view on the whole left side, the annotation list over the slide on the right.
    Both borders are dragged. Scoped to .lmap-root: nothing here reaches another window. */
 .lmap-root { overflow: hidden; }
-.lmap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.lmap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }
 .lmap-field { display: inline-flex; align-items: center; gap: 6px; }
+.lmap-scale { display: inline-flex; align-items: center; gap: 6px; }
+.lmap-scale-input { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.lmap-scale-readout { font-size: 12px; opacity: .78; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lmap-scale-warn { font-size: 12px; color: #ffcf8a; white-space: nowrap; }
+.lmap-add-wrap { position: relative; display: inline-flex; }
+.lmap-add-popover { position: fixed; z-index: 1200; width: 356px; max-height: 440px; overflow-y: auto; padding: 10px 12px; background: #1e242d; color: #f5f8fa; border: 1px solid rgba(255,255,255,0.18); border-radius: 4px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 10px; }
+.lmap-add-section { display: flex; flex-direction: column; gap: 5px; }
+.lmap-add-heading { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; opacity: .65; }
+.lmap-add-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.lmap-add-row-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.lmap-add-row-len { font-size: 11px; opacity: .68; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lmap-constructs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; background: #161b22; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.lmap-construct-tab { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 3px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); }
+.lmap-construct-tab.is-active { background: rgba(45,114,210,0.18); border-color: #4f9bea; box-shadow: inset 3px 0 0 #2d72d2; }
+.lmap-construct-tab-btn { background: none; border: none; color: inherit; cursor: pointer; padding: 2px 4px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
+.lmap-construct-tab.is-active .lmap-construct-tab-btn { font-weight: 600; }
 .lmap-message { color: #ffcf8a; }
 .lmap-main { flex: 1 1 0; min-height: 0; display: flex; }
 .lmap-view { position: relative; min-width: 0; height: 100%; display: flex; flex-direction: column; background: #fff; }

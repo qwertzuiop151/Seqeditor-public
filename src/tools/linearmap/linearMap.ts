@@ -197,6 +197,14 @@ export interface MapOptions {
   labelOverrides: Record<number, string>
   /** A key of SHAPE_LABELS per feature index; a feature without one is a rectangle. */
   shapeOverrides?: Record<number, string>
+  /** Physical scale on the PowerPoint slide (cm per kb). */
+  scaleCmPerKb?: number
+  /** Compact vertical padding (used when stacking multiple constructs on one slide). */
+  compact?: boolean
+  /** Draw the dot-ended length line under the map (default true; set false when stacked with a shared scale bar). */
+  showLengthLine?: boolean
+  /** Left-align the construct title above the backbone (used on multi-construct slides). */
+  alignTitleLeft?: boolean
 }
 
 /** One box of the slide as the window's preview draws it (inches). */
@@ -223,8 +231,9 @@ export interface MapResult {
   log: string[]
   L: number
   layout: {
-    boxes: LayoutBox[]; cy: number; slideH: number; x0E: number; mapE: number; hasTitle: boolean
-    TITLE_TOP: number; scaleY: number; scaleTextTop: number; pt: number
+    boxes: LayoutBox[]; cy: number; slideH: number; pageW?: number; x0E: number; mapE: number; hasTitle: boolean
+    alignTitleLeft?: boolean; showLengthLine?: boolean
+    TITLE_TOP: number; TITLE_H?: number; scaleY: number; scaleTextTop: number; pt: number
   }
   drawn: { f: MapFeature; coveredBy: MapFeature | null }[]
   notDrawn: { f: MapFeature; reason: string }[]
@@ -236,4 +245,14 @@ export const outlineOf = (b: LayoutBox): { points?: [number, number][]; rx?: num
 /** The slide for the current choice: the PowerPoint bytes, the layout for the preview, and the notes. */
 export function makeLinearMap(input: MapInput, o: MapOptions): MapResult {
   return LinearMapCore.makeFromParsed(input, o) as unknown as MapResult
+}
+
+/** Stack multiple Boxes-to-scale construct layouts on ONE PowerPoint slide, each in its own group, with one shared scale bar. */
+export function makeMultiLinearMapPptx(
+  entries: readonly { layout: MapResult['layout']; fileName: string; title: string; L: number }[],
+  sharedBar: { barEmu: number; label: string } | null,
+  ctx: { title: string; fileName: string; now?: Date },
+  notes: string[],
+): Uint8Array {
+  return LinearMapCore.buildMultiPptx(entries, sharedBar, ctx, notes) as unknown as Uint8Array
 }

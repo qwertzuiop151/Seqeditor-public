@@ -62,11 +62,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SeqEditor-${{ steps.ver.outputs.version }}-portable
-          path: release/SeqEditor-portable.exe
+          path: release/SeqEditor-${{ steps.ver.outputs.version }}-portable.exe
           if-no-files-found: error
           retention-days: 3
 
       - name: Publish release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.ver.outputs.version }}
@@ -80,5 +81,31 @@ jobs:
             echo "Release v${VERSION} exists already, nothing published."
             exit 0
           fi
-          gh release create "v${VERSION}" release/SeqEditor-portable.exe \
+          gh release create "v${VERSION}" "release/SeqEditor-${VERSION}-portable.exe" \
             --target "$GITHUB_SHA" --title "SeqEditor ${VERSION}" --notes-file "$NOTES" --latest
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      # Optional post-release sync of a headless server checkout via a forced-command SSH deploy key
+      # (skipped automatically when the repository secrets are not configured, e.g. in public forks).
+      - name: Sync remote headless copy
+        if: steps.publish.outputs.published == 'true'
+        continue-on-error: true
+        env:
+          SYNC_HOST: ${{ secrets.HEADLESS_SYNC_HOST }}
+          SYNC_USER: ${{ secrets.HEADLESS_SYNC_USER }}
+          SYNC_KEY: ${{ secrets.HEADLESS_SYNC_KEY }}
+          SYNC_KNOWN_HOST: ${{ secrets.HEADLESS_SYNC_KNOWN_HOST }}
+        run: |
+          if [ -z "$SYNC_HOST" ] || [ -z "$SYNC_USER" ] || [ -z "$SYNC_KEY" ] || [ -z "$SYNC_KNOWN_HOST" ]; then
+            echo "Headless sync secrets not configured; skipping."
+            exit 0
+          fi
+          KEY_FILE="${RUNNER_TEMP}/headless_sync_key"
+          KH_FILE="${RUNNER_TEMP}/headless_sync_known_hosts"
+          trap 'rm -f "$KEY_FILE" "$KH_FILE"' EXIT
+          printf '%s\n' "$SYNC_KEY" > "$KEY_FILE"
+          printf '%s\n' "$SYNC_KNOWN_HOST" > "$KH_FILE"
+          chmod 600 "$KEY_FILE"
+          ssh -i "$KEY_FILE" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH_FILE" \
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
+            "${SYNC_USER}@${SYNC_HOST}"

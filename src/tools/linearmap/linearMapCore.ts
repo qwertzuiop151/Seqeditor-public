@@ -323,7 +323,10 @@ export const LinearMapCore = (function (root) {
   // ---------------------------------------------------------------- layout (inches in, shapes out)
   function computeLayout(drawn, ctx) {
     const pt = ctx.fontPt, lineH = pt * 1.2 / 72;
-    const x0E = E(MARGIN + STUB), mapE = SLIDE_W_EMU - 2 * x0E, L = ctx.L;
+    const x0E = E(MARGIN + STUB), fullMapE = SLIDE_W_EMU - 2 * x0E, L = ctx.L;
+    const scaled = typeof ctx.scaleCmPerKb === "number" && Number.isFinite(ctx.scaleCmPerKb) && ctx.scaleCmPerKb > 0;
+    const mapE = scaled ? Math.max(E(0.5), Math.round((L / 1000) * ctx.scaleCmPerKb * 360000)) : fullMapE;
+    const pageW = scaled ? Math.max(SLIDE_W, (x0E + mapE) / EMU_PER_IN + MARGIN + STUB) : SLIDE_W;
     const edgeE = (edge) => Math.round(x0E + edge / L * mapE);          // exact: every box edge comes from its base number
     const inch = (emu) => emu / EMU_PER_IN;
 
@@ -375,7 +378,7 @@ export const LinearMapCore = (function (root) {
     // lines never cross each other, and no label ever covers another.
     const outs = boxes.filter((b) => b.mode === "out").sort((a, b) => (a.l + a.r) - (b.l + b.r));
     const unplaced = [];
-    const GAP = 0.08, LO = 0.15, HI = SLIDE_W - 0.15;
+    const GAP = 0.08, LO = 0.15, HI = pageW - 0.15;
     let gap0 = 0.30;                                         // distance between the boxes and the label rows (grows when lines must lean a lot)
     const prepare = (list, maxW) => {
       for (const b of list) {
@@ -441,12 +444,17 @@ export const LinearMapCore = (function (root) {
       if (b.side < 0) aboveExt = Math.max(aboveExt, ext); else belowExt = Math.max(belowExt, ext);
     }
     const hasTitle = !!ctx.title;
-    const TITLE_TOP = 0.35, TITLE_H = 0.55;
-    const topNeeded = (hasTitle ? TITLE_TOP + TITLE_H + 0.25 : 0.45) + aboveExt;
-    const cy = Math.max(3.4, topNeeded);
-    const scaleY = Math.max(cy + 1.02, cy + belowExt + 0.35);
+    const compact = !!ctx.compact;
+    const showLengthLine = ctx.showLengthLine !== false;
+    const alignTitleLeft = !!ctx.alignTitleLeft;
+    const TITLE_TOP = compact ? 0.15 : 0.35, TITLE_H = compact ? 0.42 : 0.55;
+    const topNeeded = (hasTitle ? TITLE_TOP + TITLE_H + (compact ? 0.12 : 0.25) : (compact ? 0.18 : 0.45)) + aboveExt;
+    const cy = compact ? topNeeded : Math.max(3.4, topNeeded);
+    const scaleY = showLengthLine ? Math.max(cy + 1.02, cy + belowExt + 0.35) : cy + belowExt + 0.20;
     const scaleTextTop = scaleY + 0.10, scaleTextH = 0.45;
-    const slideH = Math.max(7.5, scaleTextTop + scaleTextH + 0.4);
+    const slideH = compact
+      ? (showLengthLine ? scaleTextTop + scaleTextH + 0.20 : cy + belowExt + 0.25)
+      : Math.max(7.5, showLengthLine ? scaleTextTop + scaleTextH + 0.4 : cy + belowExt + 0.6);
     for (const b of boxes) { b.top = cy - b.h / 2; b.bottom = cy + b.h / 2; }
     for (const b of labelled) {
       if (b.side < 0) { b.lb = cy - BOX_H / 2 - gap0; b.lt = b.lb - b.lh; }
@@ -456,7 +464,7 @@ export const LinearMapCore = (function (root) {
       if (!Number.isFinite(v)) throw new Error("internal error: a label position could not be computed");
     }
     boxes.sort((a, b) => a.z - b.z);               // drawing order: the smaller box lies on top
-    return { boxes, outs: labelled, unplaced, cy, slideH, x0E, mapE, edgeE, hasTitle, TITLE_TOP, TITLE_H, scaleY, scaleTextTop, scaleTextH, lineH, pt };
+    return { boxes, outs: labelled, unplaced, cy, slideH, pageW, x0E, mapE, edgeE, hasTitle, alignTitleLeft, showLengthLine, TITLE_TOP, TITLE_H, scaleY, scaleTextTop, scaleTextH, lineH, pt };
   }
 
   // ---------------------------------------------------------------- PowerPoint parts (XML as strings)
@@ -466,8 +474,9 @@ export const LinearMapCore = (function (root) {
   }
   function textBody(text, pt, rgb, anchor, opts) {
     const o = opts || {};
+    const algn = o.algn || "ctr";
     return `<p:txBody><a:bodyPr wrap="square" lIns="${o.lIns ?? 27432}" tIns="9144" rIns="${o.rIns ?? 27432}" bIns="9144" rtlCol="0" anchor="${anchor}">` +
-      `${o.autofit ? "<a:spAutoFit/>" : ""}</a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r>${rPr(pt, rgb, o.bold)}` +
+      `${o.autofit ? "<a:spAutoFit/>" : ""}</a:bodyPr><a:lstStyle/><a:p><a:pPr algn="${algn}"/><a:r>${rPr(pt, rgb, o.bold)}` +
       `<a:t>${esc(text)}</a:t></a:r></a:p></p:txBody>`;
   }
   const lineXml = (w, rgb, ends) =>
@@ -480,10 +489,10 @@ export const LinearMapCore = (function (root) {
       `${lineXml(E(BACKBONE_PT / 72), "000000", ends)}<a:effectLst/></p:spPr></p:cxnSp>`;
   }
 
-  function textBox(id, name, x, y, w, h, text, pt, bold) {
+  function textBox(id, name, x, y, w, h, text, pt, bold, algn) {
     return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>` +
       `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` +
-      `${textBody(text, pt, INK, "ctr", { autofit: true, bold })}</p:sp>`;
+      `${textBody(text, pt, INK, "ctr", { autofit: true, bold, algn })}</p:sp>`;
   }
 
   // WHERE A FEATURE LIES, AS TEXT (SeqEditor, whole-app review 22.11.2026). For a map of a SELECTION the features arrive in the selected
@@ -497,13 +506,14 @@ export const LinearMapCore = (function (root) {
   // ONE BOX: a native PowerPoint shape (Insert > Shapes), so "Change Shape", the yellow handle and resizing work on it in PowerPoint
   // (requested 2026-11-23). A name that fits stands in the box as the box's own text; a name outside is its own text box with its own
   // line, and box, line and name are one group, so the three move together and each stays editable on its own.
-  function boxShape(nextId, b, fileName, lay) {
+  function boxShape(nextId, b, fileName, lay, yOffE) {
+    const dy = yOffE || 0;
     const f = b.f, name = `${f.type} ${whereOf(f)} ${f.label}` + (b.pieceCount > 1 ? ` part ${b.pieceNo} of ${b.pieceCount}` : "");
     const descr = `${f.label} | ${fileName} | ${f.type} ${whereOf(f)} (${lengthOf(f)})`;
     // the outline is 1 pt, but on a box only a few bases wide it would be wider than the box itself, so it thins down to 0.25 pt there
     const lnW = clamp(Math.round((b.eR - b.eL) / 2), 3175, 12700);
     const fillLn = `<a:solidFill><a:srgbClr val="${b.fill}"/></a:solidFill><a:ln w="${lnW}"><a:solidFill><a:srgbClr val="${INK}"/></a:solidFill></a:ln><a:effectLst/>`;
-    const yTop = E(b.top), hE = E(b.bottom) - E(b.top), wE = b.eR - b.eL;
+    const yTop = E(b.top) + dy, hE = E(b.bottom) - E(b.top), wE = b.eR - b.eL;
     let tx = "";
     if (b.mode === "in") {
       // the text area of the preset, narrowed to the free stretch by insets (a smaller box may lie on part of this one)
@@ -517,15 +527,15 @@ export const LinearMapCore = (function (root) {
     const box = `<p:sp><p:nvSpPr><p:cNvPr id="${nextId()}" name="${esc(name)}" descr="${esc(descr)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
       `<p:spPr><a:xfrm${b.flip ? ' flipH="1"' : ""}><a:off x="${b.eL}" y="${yTop}"/><a:ext cx="${wE}" cy="${hE}"/></a:xfrm>` +
       `<a:prstGeom prst="${SHAPES[b.shape]}"><a:avLst/></a:prstGeom>${fillLn}</p:spPr>${tx}</p:sp>`;
-    if (b.mode !== "out") return box;
+    if (b.mode !== "out") return { xml: box, x0: b.eL, y0: yTop, x1: b.eR, y1: yTop + hE };
 
     // the thin line from the box's edge to the name: a straight line from (x0, y0) to (x1, y1), written as PowerPoint writes one
-    const x0 = E(b.cx), y0 = b.side < 0 ? yTop + E(b.edgeDy) : yTop + hE - E(b.edgeDy), x1 = E(b.ax), y1 = b.side < 0 ? E(b.lb) : E(b.lt);
+    const x0 = E(b.cx), y0 = b.side < 0 ? yTop + E(b.edgeDy) : yTop + hE - E(b.edgeDy), x1 = E(b.ax), y1 = (b.side < 0 ? E(b.lb) : E(b.lt)) + dy;
     const flipH = (x1 < x0) !== (y1 < y0), lx = Math.min(x0, x1), ly = Math.min(y0, y1);
     const line = `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${nextId()}" name="${esc(`Line to the name of ${f.label}`)}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` +
       `<p:spPr><a:xfrm${flipH ? ' flipH="1"' : ""}><a:off x="${lx}" y="${ly}"/><a:ext cx="${Math.abs(x1 - x0)}" cy="${Math.abs(y1 - y0)}"/></a:xfrm>` +
       `<a:prstGeom prst="line"><a:avLst/></a:prstGeom>${lineXml(lnW, INK, false)}<a:effectLst/></p:spPr></p:cxnSp>`;
-    const nx = E(b.ll), ny = E(b.lt), nw = E(b.lr) - nx, nh = E(b.lb) - ny;
+    const nx = E(b.ll), ny = E(b.lt) + dy, nw = E(b.lr) - nx, nh = E(b.lb) - E(b.lt);
     const label = `<p:sp><p:nvSpPr><p:cNvPr id="${nextId()}" name="${esc(`Name of ${f.label}`)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
       `<p:spPr><a:xfrm><a:off x="${nx}" y="${ny}"/><a:ext cx="${nw}" cy="${nh}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` +
       `<p:txBody><a:bodyPr wrap="square" lIns="27432" tIns="9144" rIns="27432" bIns="9144" rtlCol="0" anchor="${b.side < 0 ? "b" : "t"}"><a:noAutofit/></a:bodyPr>` +
@@ -533,26 +543,107 @@ export const LinearMapCore = (function (root) {
     const gx = Math.min(b.eL, nx, lx), gy = Math.min(yTop, ny, ly);
     const gr = Math.max(b.eR, nx + nw, lx + Math.abs(x1 - x0)), gb = Math.max(yTop + hE, ny + nh, ly + Math.abs(y1 - y0));
     const ext = `<a:off x="${gx}" y="${gy}"/><a:ext cx="${gr - gx}" cy="${gb - gy}"/><a:chOff x="${gx}" y="${gy}"/><a:chExt cx="${gr - gx}" cy="${gb - gy}"/>`;
-    return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${nextId()}" name="${esc(`${f.label} (box, line, name)`)}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+    const xml = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${nextId()}" name="${esc(`${f.label} (box, line, name)`)}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
       `<p:grpSpPr><a:xfrm>${ext}</a:xfrm></p:grpSpPr>${box}${line}${label}</p:grpSp>`;
+    return { xml, x0: gx, y0: gy, x1: gr, y1: gb };
   }
 
-  function slideXml(lay, ctx) {
-    let id = 2; const shapes = [];
-    const lineY = E(lay.cy);
-    shapes.push(connector(id++, "Black line (the sequence)", lay.x0E - E(STUB), lineY, lay.mapE + 2 * E(STUB), false));
-    for (const b of lay.boxes) shapes.push(boxShape(() => id++, b, ctx.fileName, lay));
-    if (lay.hasTitle) {
-      const tw = E(10), th = E(lay.TITLE_H);
-      shapes.push(textBox(id++, "Title", Math.round((SLIDE_W_EMU - tw) / 2), E(lay.TITLE_TOP), tw, th, ctx.title, TITLE_PT, true));
+  function mapGroupXml(lay, ctx, nextId, yOffIn) {
+    const dy = E(yOffIn || 0);
+    const shapes = [];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const track = (x0, y0, x1, y1) => {
+      if (x0 < minX) minX = x0;
+      if (y0 < minY) minY = y0;
+      if (x1 > maxX) maxX = x1;
+      if (y1 > maxY) maxY = y1;
+    };
+    const gid = nextId();
+    const lineX = lay.x0E - E(STUB), lineW = lay.mapE + 2 * E(STUB), lineY = E(lay.cy) + dy;
+    shapes.push(connector(nextId(), "Black line (the sequence)", lineX, lineY, lineW, false));
+    track(lineX, lineY, lineX + lineW, lineY + 1);
+    for (const b of lay.boxes) {
+      const part = boxShape(nextId, b, ctx.fileName, lay, dy);
+      shapes.push(part.xml);
+      track(part.x0, part.y0, part.x1, part.y1);
     }
-    shapes.push(connector(id++, "Length line (the whole map, to scale)", lay.x0E, E(lay.scaleY), lay.mapE, true));
-    const sw = E(3);
-    shapes.push(textBox(id++, "Length", Math.round(lay.x0E + lay.mapE / 2 - sw / 2), E(lay.scaleTextTop), sw, E(lay.scaleTextH), `${ctx.L} bp`, SCALE_PT, false));
+    if (lay.hasTitle) {
+      const titlePt = lay.alignTitleLeft ? 18 : TITLE_PT;
+      const th = E(lay.TITLE_H), ty = E(lay.TITLE_TOP) + dy;
+      if (lay.alignTitleLeft) {
+        const tw = E(Math.min(10, Math.max(4, (lay.pageW || SLIDE_W) - MARGIN * 2)));
+        const tx = lay.x0E;
+        shapes.push(textBox(nextId(), "Title", tx, ty, tw, th, ctx.title, titlePt, true, "l"));
+        track(tx, ty, tx + tw, ty + th);
+      } else {
+        const tw = E(10);
+        const mapCenter = lay.x0E + Math.round(lay.mapE / 2);
+        const tx = Math.max(E(MARGIN), Math.min(E((lay.pageW || SLIDE_W) - MARGIN) - tw, Math.round(mapCenter - tw / 2)));
+        shapes.push(textBox(nextId(), "Title", tx, ty, tw, th, ctx.title, titlePt, true, "ctr"));
+        track(tx, ty, tx + tw, ty + th);
+      }
+    }
+    if (lay.showLengthLine !== false) {
+      const sy = E(lay.scaleY) + dy;
+      shapes.push(connector(nextId(), "Length line (the whole map, to scale)", lay.x0E, sy, lay.mapE, true));
+      track(lay.x0E, sy, lay.x0E + lay.mapE, sy + 1);
+      const sw = E(3), stx = Math.round(lay.x0E + lay.mapE / 2 - sw / 2), sty = E(lay.scaleTextTop) + dy, sth = E(lay.scaleTextH);
+      shapes.push(textBox(nextId(), "Length", stx, sty, sw, sth, `${ctx.L} bp`, SCALE_PT, false, "ctr"));
+      track(stx, sty, stx + sw, sty + sth);
+    }
+    const gx = Math.round(minX), gy = Math.round(minY);
+    const gw = Math.max(1, Math.round(maxX - minX)), gh = Math.max(1, Math.round(maxY - minY));
+    const groupName = ctx.title ? `Linear map: ${ctx.title}` : `Linear map: ${ctx.fileName}`;
+    return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${gid}" name="${esc(groupName)}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+      `<p:grpSpPr><a:xfrm><a:off x="${gx}" y="${gy}"/><a:ext cx="${gw}" cy="${gh}"/><a:chOff x="${gx}" y="${gy}"/><a:chExt cx="${gw}" cy="${gh}"/></a:xfrm></p:grpSpPr>` +
+      shapes.join("") + `</p:grpSp>`;
+  }
+
+  function wrapSlide(bodyXml) {
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
       `<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">` +
       `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>` +
-      shapes.join("") + `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+      bodyXml + `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+  }
+
+  function slideXml(lay, ctx) {
+    let id = 2;
+    return wrapSlide(mapGroupXml(lay, ctx, () => id++, 0));
+  }
+
+  function buildMultiPptx(entries, sharedBar, ctx, noteLines) {
+    let id = 2;
+    const nextId = () => id++;
+    const groups = [];
+    let yOffIn = 0.25;
+    const GAP_IN = 0.22;
+    for (const en of entries) {
+      groups.push(mapGroupXml(en.layout, { fileName: en.fileName, title: en.title, L: en.L }, nextId, yOffIn));
+      yOffIn += en.layout.slideH + GAP_IN;
+    }
+    if (sharedBar && sharedBar.barEmu > 0) {
+      const gid = nextId();
+      const x0 = E(MARGIN + STUB);
+      const barY = E(yOffIn + 0.15);
+      const sw = Math.max(E(2.2), sharedBar.barEmu);
+      const tx = Math.round(x0 + sharedBar.barEmu / 2 - sw / 2);
+      const ty = barY + E(0.10), th = E(0.42);
+      const shapes = [
+        connector(nextId(), `Scale bar (${sharedBar.label})`, x0, barY, sharedBar.barEmu, true),
+        textBox(nextId(), "Scale bar label", tx, ty, sw, th, sharedBar.label, SCALE_PT, false, "ctr"),
+      ];
+      const gx = Math.min(x0, tx), gy = barY;
+      const gw = Math.max(1, Math.max(x0 + sharedBar.barEmu, tx + sw) - gx);
+      const gh = Math.max(1, ty + th - gy);
+      groups.push(
+        `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${gid}" name="${esc(`Scale bar (${sharedBar.label})`)}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+        `<p:grpSpPr><a:xfrm><a:off x="${gx}" y="${gy}"/><a:ext cx="${gw}" cy="${gh}"/><a:chOff x="${gx}" y="${gy}"/><a:chExt cx="${gw}" cy="${gh}"/></a:xfrm></p:grpSpPr>` +
+        shapes.join("") + `</p:grpSp>`,
+      );
+      yOffIn += 0.75;
+    }
+    const totalH = Math.max(7.5, yOffIn + 0.25);
+    return packPptx(wrapSlide(groups.join("")), E(totalH), ctx, noteLines);
   }
 
   function notesXml(lines) {
@@ -671,14 +762,23 @@ export const LinearMapCore = (function (root) {
     const { drawn, hidden } = stackOverlaps(selected, rs, re);
     for (const d of drawn) if (d.coveredBy) hidden.push({ f: d.f, reason: `lies exactly under ${d.coveredBy.label} (${d.coveredBy.type} ${whereOf(d.coveredBy)}), which is drawn on top` });
     const allHidden = notDrawn.concat(hidden).sort((a, b) => a.f.start - b.f.start || a.f.end - b.f.end);
-    const lay = computeLayout(drawn, { fontPt: o.fontPt || FONT_PT, L, rs, title });
+    const lay = computeLayout(drawn, {
+      fontPt: o.fontPt || FONT_PT,
+      L,
+      rs,
+      title,
+      scaleCmPerKb: o.scaleCmPerKb,
+      compact: o.compact,
+      showLengthLine: o.showLengthLine,
+      alignTitleLeft: o.alignTitleLeft,
+    });
 
-    const scale = (1000 / L * lay.mapE / EMU_PER_IN).toFixed(2);
+    const scaleCm = ((1000 / L) * (lay.mapE / 360000)).toFixed(2);
     const log = [];
     // a map of a selection: the stretch by its place in the construct (o.constructRange, 1-based inclusive; start after end = across the origin)
     const stretch = o.constructRange ? `${o.constructRange.start}..${o.constructRange.end}` : `${rs}..${re}`;
     log.push(`Linear map of ${fileName}, bases ${stretch} (${L} bp). The black line is the sequence and every box is centred on it.`);
-    log.push(`Scale: ${scale} inches per 1000 bp. Every box is exactly as wide as its bases, nothing is widened.`);
+    log.push(`Scale: ${scaleCm} cm per kb. Every box is exactly as wide as its bases, nothing is widened.`);
     log.push(`Made by linear-map-from-genbank ${VERSION}.`);
     for (const w of parsed.warnings) log.push(`Note: ${w}`);
     log.push("", `Boxes (${drawn.filter((x) => !x.coveredBy).length}): type, coordinates in the .gb, length`);
@@ -698,6 +798,6 @@ export const LinearMapCore = (function (root) {
   }
 
   return { VERSION, parseGenBank, parseLocation, listFeatures, defaultClassOf, stackOverlaps, defaultSelection, computeLayout, makeFromText,
-           makeFromParsed, defaultTitle, textWidthIn, wrapLines, CLASSES, DEFAULT_TYPE_CLASSES, SLIDE_W_EMU, BOX_H, zipStore, packPptx,
+           makeFromParsed, buildMultiPptx, defaultTitle, textWidthIn, wrapLines, CLASSES, DEFAULT_TYPE_CLASSES, SLIDE_W_EMU, BOX_H, zipStore, packPptx,
            SHAPES, DEFAULT_TYPE_SHAPES, defaultShapeOf, presetTextRectE, outlineOf };
 })({ LM_ARIAL_WIDTHS: ARIAL_WIDTHS, LM_TEMPLATE: PPTX_TEMPLATE });
