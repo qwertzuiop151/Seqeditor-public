@@ -109,6 +109,29 @@ export function followFolderSet(onChange: (folders: QuickOpenFolder[]) => void |
 }
 
 /**
+ * Issue #218 — add a folder path directly to a shared folder set from outside any `useFolderSet`
+ * hook (e.g. drag-and-dropping a folder onto the workspace). Updates all mounted consumers
+ * (Quick-open, Search library, Digest) and persists to storage.
+ */
+export async function addFolderPathToSet(
+  path: string,
+  storeKey: string = FOLDERS_KEY,
+): Promise<{ added: boolean; folder: QuickOpenFolder }> {
+  const h = nativeFolderRef(path)
+  const live = liveSets.get(storeKey)
+  const current = live?.folders ?? (await getStoredPlasmidFolders(storeKey))
+  if (current.some((f) => folderKey(f) === folderKey(h))) {
+    return { added: false, folder: h }
+  }
+  const next = [...current, h]
+  if (live) live.folders = next
+  for (const consumer of live?.consumers ?? []) consumer.show(next)
+  await savePlasmidFolders(next, storeKey)
+  for (const consumer of live?.consumers ?? []) void consumer.changed(next)
+  return { added: true, folder: h }
+}
+
+/**
  * Manage the persisted folder set.
  *
  * `onChange` fires after the set changes (add/remove) AND after the initial restore, with the

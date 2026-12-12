@@ -29,6 +29,13 @@ export function sourcePathOf(file: File): string | undefined {
   return bridge?.getPathForFile?.(file) || undefined
 }
 
+/** Issue #218 — absolute path of a drag-dropped folder in Electron, or null for regular files / web. */
+export function droppedFolderPathOf(file: File): string | null {
+  if (typeof window === 'undefined') return null
+  const bridge = (window as unknown as { seqEditorNative?: { getDroppedFolderPath?: (f: File) => string | null } }).seqEditorNative
+  return bridge?.getDroppedFolderPath?.(file) || null
+}
+
 /** Compare-ready form of a Windows path: separators unified and case folded, because
  *  `C:\Plasmids\pDC131.gb` and `c:/plasmids/pDC131.gb` are the same file. */
 export function normalizePath(path: string): string {

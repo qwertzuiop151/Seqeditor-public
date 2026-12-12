@@ -69,6 +69,16 @@ contextBridge.exposeInMainWorld('seqEditorNative', {
       return null
     }
   },
+  // Issue #218: recover the OS path of a drag-dropped folder without granting write access to it.
+  getDroppedFolderPath: (file) => {
+    try {
+      const p = webUtils.getPathForFile(file) || null
+      if (!p) return null
+      return ipcRenderer.sendSync('drop:is-directory', p) === true ? p : null
+    } catch {
+      return null
+    }
+  },
   // issue #67 — files handed to the app from OUTSIDE: double-clicked in Explorer, or opened from
   // SeqBuilder with SeqEditor set as the .gb handler. The main process holds a single-instance
   // lock, so these arrive in the ALREADY RUNNING app and each becomes a document window here.

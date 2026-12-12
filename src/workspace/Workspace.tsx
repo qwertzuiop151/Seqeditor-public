@@ -29,7 +29,15 @@ import FastqReadsView, { FASTQ_READS_KIND, type FastqReadsPayload } from '../rea
 import { sbdSaveBytes, sbdStateFrom, suggestedSbdName, isSbdPath, sbdBytesFromSeed, loadSbdSeed, type SbdDocState } from '../io/sbdSave'
 import { nativeSave, saveBytesNative, saveTextAs } from '../io/saveTextAs'
 import { pickFilesNatively, pickViaInput } from '../io/pickFiles'
-import { setDialogFailureListener, describeDialogPurpose } from '../io/dialogWatch'
+import {
+  setDialogFailureListener,
+  describeDialogPurpose,
+  subscribePendingDialog,
+  waitingDialogMessage,
+  type DialogPurpose,
+} from '../io/dialogWatch'
+import { droppedFolderPathOf } from '../io/openIdentity'
+import { addFolderPathToSet } from '../io/useFolderSet'
 import { showSequenceMapFirst } from '../editor/panels'
 import { resetTranslationsToDefault, setCharWidth } from '../seqview/oveTranslation'
 import { effectiveCharWidth } from '../seqview/fontSize'
@@ -999,6 +1007,11 @@ export default function Workspace() {
   // It stops at OFFERING. The report is filed by the user's own click and their own token — an app
   // that opened issues by itself would file them for every stray timing, and from a machine whose
   // owner never saw them.
+  // Issue #218: show a subtle status pill whenever Windows takes > 600 ms to display a native
+  // file/folder/save dialog (common on institute PCs with slow or disconnected network drives).
+  const [pendingDialog, setPendingDialog] = useState<DialogPurpose | null>(null)
+  useEffect(() => subscribePendingDialog(setPendingDialog), [])
+
   useEffect(() => {
     setDialogFailureListener(({ purpose, reason }) => {
       const what = describeDialogPurpose(purpose)
@@ -1690,7 +1703,20 @@ export default function Workspace() {
       e.preventDefault()
       e.stopPropagation()
       const files = e.dataTransfer?.files
-      if (files) Array.from(files).forEach(openAnyFile)
+      if (!files) return
+      for (const f of Array.from(files)) {
+        // Issue #218: dropping a folder directly onto the window adds it as a plasmid folder
+        // immediately, without waiting for Windows' native folder picker.
+        const folderPath = droppedFolderPathOf(f)
+        if (folderPath) {
+          void addFolderPathToSet(folderPath).then(({ added, folder }) => {
+            if (added) window.toastr?.success(`Added plasmid folder "${folder.name}".`, 'Folder added')
+            else window.toastr?.info(`Folder "${folder.name}" is already in the list.`, 'Folder already added')
+          })
+          continue
+        }
+        openAnyFile(f)
+      }
     }
     el.addEventListener('dragenter', suppress, true)
     el.addEventListener('dragover', suppress, true)
@@ -1958,6 +1984,29 @@ export default function Workspace() {
         ]}
         onCancel={() => setClosing(null)}
       />
+      {pendingDialog && (
+        <div
+          role="status"
+          data-testid="pending-dialog-pill"
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: 20,
+            transform: 'translateX(-50%)',
+            zIndex: 100000,
+            padding: '7px 14px',
+            borderRadius: 999,
+            background: '#1c2432',
+            border: '1px solid #3c4d66',
+            color: '#e5edf7',
+            fontSize: 12.5,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+            pointerEvents: 'none',
+          }}
+        >
+          {waitingDialogMessage(pendingDialog)}
+        </div>
+      )}
     </div>
     </QuickOpenProvider>
   )

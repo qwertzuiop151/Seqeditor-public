@@ -10,6 +10,7 @@
 const { app, BrowserWindow, Menu, shell, dialog, ipcMain, net } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
+const os = require('node:os')
 
 // Lazy-load main-process helpers on first IPC call so startup and second-instance exits
 // avoid parsing modules that aren't needed to paint the first window.
@@ -69,6 +70,15 @@ ipcMain.on('save:allow-path', (e, p) => {
   allowWrite(p)
   e.returnValue = true
 })
+// Issue #218: drag-and-dropping a folder onto the window bypasses Windows' slow IFileOpenDialog
+// completely. Only called from preload's getDroppedFolderPath(file) on a genuine dropped File.
+ipcMain.on('drop:is-directory', (e, p) => {
+  try {
+    e.returnValue = typeof p === 'string' && p.length > 0 && fs.statSync(p).isDirectory()
+  } catch {
+    e.returnValue = false
+  }
+})
 
 // The tours (src/tour/) start by themselves only in the real app. Every review harness and gate of this repository runs the app under a remote-debugging
 // port, and a tour is a modal layer that would stop each of them at its first click: under such a port there is no tour, unless the run asks for it
@@ -93,7 +103,11 @@ ipcMain.handle('save:dialog', async (_e, suggestedName, extensions) => {
         { name: 'All files', extensions: ['*'] },
       ]
     : undefined
-  const res = await dialog.showSaveDialog(mainWindow, { defaultPath: suggestedName || undefined, filters })
+  const res = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: suggestedName || undefined,
+    filters,
+    properties: ['dontAddToRecent'],
+  })
   return res.canceled || !res.filePath ? null : allowWrite(res.filePath)
 })
 
@@ -202,12 +216,31 @@ ipcMain.handle('oligotable:readOpen', (_e, p) => oligoTableWriter.readOpenWorkbo
 // a PowerShell still talking to Excel when the app ends is ended with it (it would keep Excel alive in the background, see oligoTableWriter.cjs)
 app.on('will-quit', () => oligoTableWriter.endRunningPowerShell())
 
-// FB-27 — native Quick-open backend. The renderer (via preload's `seqEditorNative`)
+// FB-27 + Issue #218 — native Quick-open backend. The renderer (via preload's `seqEditorNative`)
 // asks the main process to pick a folder and read files, sidestepping the browser
 // File System Access API's block on well-known / network folders. Read-only.
+// On a new PC (first pick in the process), start at the local user home folder rather than
+// Quick Access / redirected Desktop and pass `dontAddToRecent` (FOS_DONTADDTORECENT) so Windows
+// avoids probing roaming/recent network links before showing the dialog.
+let hasPickedFolder = false
+function safeLocalDefaultPath() {
+  try {
+    const home = os.homedir()
+    return home && fs.existsSync(home) ? home : undefined
+  } catch {
+    return undefined
+  }
+}
 ipcMain.handle('quickopen:pickFolder', async () => {
-  const res = await dialog.showOpenDialog({ title: 'Select folder', properties: ['openDirectory'] })
-  return res.canceled || !res.filePaths[0] ? null : res.filePaths[0]
+  const opts = {
+    title: 'Select folder',
+    properties: ['openDirectory', 'dontAddToRecent'],
+    ...(!hasPickedFolder ? { defaultPath: safeLocalDefaultPath() } : {}),
+  }
+  const res = await dialog.showOpenDialog(mainWindow, opts)
+  if (res.canceled || !res.filePaths[0]) return null
+  hasPickedFolder = true
+  return res.filePaths[0]
 })
 // issue #101 (and #91 before it, same fault, same machine): on the institute PC the hidden
 // `<input type="file">` behind "Add table…" opened no picker at all — the button did nothing, with
@@ -224,7 +257,7 @@ ipcMain.handle('open:pickFiles', async (_e, opts) => {
   const res = await dialog.showOpenDialog(mainWindow, {
     title: opts?.title || 'Open',
     filters,
-    properties: opts?.multi === false ? ['openFile'] : ['openFile', 'multiSelections'],
+    properties: opts?.multi === false ? ['openFile', 'dontAddToRecent'] : ['openFile', 'multiSelections', 'dontAddToRecent'],
   })
   if (res.canceled || !res.filePaths.length) return []
   const out = []

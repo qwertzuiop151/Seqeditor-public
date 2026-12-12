@@ -63,6 +63,8 @@ const KEEP_MS = 3 * 24 * 60 * 60 * 1000
 export const RESOLVE_FLOOR = 250
 /** Focus has not left by now and nothing has settled → the attempt is recorded as `slow`. */
 export const NO_DIALOG_AFTER = 1500
+/** Delay before showing a subtle "Waiting for Windows dialog..." pill when the OS dialog is slow (issue #218). */
+export const PENDING_DIALOG_AFTER = 600
 /** Focus has not left by now and nothing has settled → there is no dialog (see (b)), and the app
  *  offers a report. The watch still records a dialog that appears even later. */
 export const NO_DIALOG_GIVE_UP = 30_000
@@ -76,6 +78,40 @@ let loaded = false
 
 /** Native dialogs asked for and not yet answered, counted per button. */
 const onItsWay = new Map<DialogPurpose, number>()
+
+/** Currently visible "waiting for OS dialog" state (issue #218), keyed by active attempt token. */
+const waitingDialogs = new Map<symbol, DialogPurpose>()
+const pendingListeners = new Set<(purpose: DialogPurpose | null) => void>()
+function currentPendingDialog(): DialogPurpose | null {
+  let last: DialogPurpose | null = null
+  for (const p of waitingDialogs.values()) last = p
+  return last
+}
+function notifyPendingDialog(): void {
+  const cur = currentPendingDialog()
+  for (const fn of pendingListeners) fn(cur)
+}
+
+/** Active slow-opening native dialog purpose (after PENDING_DIALOG_AFTER ms), or null. */
+export function getPendingDialog(): DialogPurpose | null {
+  return currentPendingDialog()
+}
+
+/** Subscribe to slow-opening native dialog state so the UI can show a live waiting indicator. */
+export function subscribePendingDialog(fn: (purpose: DialogPurpose | null) => void): () => void {
+  pendingListeners.add(fn)
+  fn(currentPendingDialog())
+  return () => {
+    pendingListeners.delete(fn)
+  }
+}
+
+/** Concise status text while waiting for a slow Windows file/folder dialog. */
+export function waitingDialogMessage(purpose: DialogPurpose): string {
+  if (purpose === 'folder') return 'Waiting for Windows folder dialog...'
+  if (purpose === 'save-as') return 'Waiting for Windows save dialog...'
+  return 'Waiting for Windows file dialog...'
+}
 
 /**
  * Is the native dialog of this button already on its way: asked for, and neither picked, cancelled nor failed?
@@ -224,9 +260,15 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
   record({ ms: 0, purpose, route, step: 'requested' })
   if (route === 'native') onItsWay.set(purpose, (onItsWay.get(purpose) ?? 0) + 1)
 
+  const token = Symbol(purpose)
+  const clearWaiting = () => {
+    if (waitingDialogs.delete(token)) notifyPendingDialog()
+  }
+
   const onBlur = () => {
     if (focusLeft || done) return
     focusLeft = true
+    clearWaiting()
     const ms = since()
     record({ ms, purpose, route, step: 'focus-left', ...(slow ? { detail: `${LATE_PREFIX}${ms} ms` } : {}) })
   }
@@ -248,6 +290,14 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
   // does not hold focus: something else has it (a dialog after all, or a window that never had focus
   // and so cannot lose it), and that is no evidence in either direction.
   const nothingYet = () => !done && !focusLeft && pageHasFocus() !== false
+  const pendingTimer =
+    route === 'native'
+      ? setTimeout(() => {
+          if (!nothingYet()) return
+          waitingDialogs.set(token, purpose)
+          notifyPendingDialog()
+        }, PENDING_DIALOG_AFTER)
+      : null
   const slowTimer = setTimeout(() => {
     if (!nothingYet()) return
     slow = true
@@ -261,7 +311,9 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
   const end = () => {
     if (!done && route === 'native') onItsWay.set(purpose, Math.max(0, (onItsWay.get(purpose) ?? 0) - 1))
     done = true
+    clearWaiting()
     win?.removeEventListener('blur', onBlur)
+    if (pendingTimer) clearTimeout(pendingTimer)
     clearTimeout(slowTimer)
     clearTimeout(giveUpTimer)
   }
@@ -297,6 +349,10 @@ export function watchDialog(purpose: DialogPurpose, route: DialogRoute): DialogA
 export function clearDialogSteps(): void {
   log = []
   onItsWay.clear()
+  if (waitingDialogs.size) {
+    waitingDialogs.clear()
+    notifyPendingDialog()
+  }
   loaded = true
   writeJSON(KEY, log)
 }
