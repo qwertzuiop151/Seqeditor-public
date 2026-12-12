@@ -43,6 +43,9 @@ export interface ModuleInfo {
   tile?: boolean
   /** Released, not finished: the Tools menu, the start screen and the module's own window carry "Work in progress" (2026-10-29). */
   wip?: boolean
+  /** Not a module of its own (already permanently in the top bar, e.g. Display options gear, Open construct field):
+   *  hidden from the Tools menu browsing columns, F1 modules table, and pin controls, but still findable in the Tools search. */
+  searchOnly?: boolean
 }
 
 export const MODULE_INFO: Record<string, ModuleInfo> = {
@@ -64,12 +67,16 @@ export const MODULE_INFO: Record<string, ModuleInfo> = {
     what: 'Finds a DNA sequence, a feature name or a note in the active construct (Ctrl+F).',
   },
   // UI prototype N6 (28.11.2026): not modules, but looked for in the module search.
+  // Search-only (12.12.2026): both already live permanently in the top bar, so they stay out of the
+  // Tools menu browsing columns and cannot be pinned a second time.
   'open-construct': {
     group: 'find',
+    searchOnly: true,
     what: 'Opens a construct from the plasmid folder by name, or any sequence file.',
   },
   'display-options': {
     group: 'view',
+    searchOnly: true,
     what: 'Shows or hides annotation tracks, translations and ORFs, and sets the letter size.',
   },
   'enzymes-here': {

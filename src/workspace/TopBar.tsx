@@ -58,9 +58,10 @@ export interface TopBarProps extends BarItemCtx {
 
 export default function TopBar(props: TopBarProps) {
   const items = props.items
-  // Every item is a module: listed in the Tools menu, pinned to the bar or not.
+  // Every item is a module except search-only entries (already permanently in the top bar:
+  // Display options gear, Open construct field), which cannot be pinned a second time.
   const modules = items
-  const pin = usePinnedBarItems(modules.map((i) => i.id))
+  const pin = usePinnedBarItems(modules.filter((i) => !i.info?.searchOnly).map((i) => i.id))
 
   const ctx: BarItemCtx = props
   const sequenceFocused = !!props.focusedId && props.focusedKind === 'sequence'
@@ -368,14 +369,16 @@ function LibraryMenu({
             pin without one (look "A", chosen on 2026-11-19 from five rendered side by
             side; the button with the word Pin / Unpin of 2.16.79 was rejected as far too large).
             No word on it, so the name is in aria-label and the tooltip. */}
-        <button
-          type="button"
-          className={`bp3-button bp3-icon-pin app-bar-library__pin${pinned ? ' is-pinned' : ''}`}
-          aria-label={pinned ? `Unpin ${item.label}` : `Pin ${item.label}`}
-          title={pinned ? `Remove ${item.label} from the toolbar` : `Keep ${item.label} in the toolbar`}
-          aria-pressed={pinned}
-          onClick={() => pin.toggle(item.id)}
-        />
+        {!item.info?.searchOnly && (
+          <button
+            type="button"
+            className={`bp3-button bp3-icon-pin app-bar-library__pin${pinned ? ' is-pinned' : ''}`}
+            aria-label={pinned ? `Unpin ${item.label}` : `Pin ${item.label}`}
+            title={pinned ? `Remove ${item.label} from the toolbar` : `Keep ${item.label} in the toolbar`}
+            aria-pressed={pinned}
+            onClick={() => pin.toggle(item.id)}
+          />
+        )}
       </div>
     )
   }
@@ -466,7 +469,7 @@ function LibraryMenu({
               the sequence behind it. */}
           {query.trim() === '' ? (
             <div className="app-bar-library__groups">
-              {MODULE_GROUPS.map((g) => ({ label: g.label, rows: hits.filter((h) => h.item.info?.group === g.id) }))
+              {MODULE_GROUPS.map((g) => ({ label: g.label, rows: hits.filter((h) => h.item.info?.group === g.id && !h.item.info?.searchOnly) }))
                 .filter((g) => g.rows.length > 0)
                 .map((g) => (
                   <div key={g.label} className="app-bar-library__group">

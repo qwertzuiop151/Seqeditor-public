@@ -27,11 +27,17 @@ describe('module search beyond modules (N6)', () => {
   ])('"%s" finds %s', (q, label) => {
     expect(filterBarItems(items, q)[0]?.item.label).toBe(label)
   })
-  it('both rows are in the catalogue and ring the existing ways', () => {
+  it('both rows are marked searchOnly so they stay out of the browsing columns and pin controls, while still ringing the existing ways', () => {
     expect(MODULE_INFO['display-options']?.group).toBe('view')
+    expect(MODULE_INFO['display-options']?.searchOnly).toBe(true)
     expect(MODULE_INFO['open-construct']?.group).toBe('find')
+    expect(MODULE_INFO['open-construct']?.searchOnly).toBe(true)
     expect(src).toContain('OPEN_DISPLAY_OPTIONS_EVENT')
     expect(src).toContain('(c) => c.openConstruct()')
     expect(fs.readFileSync(path.join(__dirname, 'DisplayOptions.tsx'), 'utf8')).toContain('OPEN_DISPLAY_OPTIONS_EVENT')
+    const topBar = fs.readFileSync(path.join(__dirname, 'TopBar.tsx'), 'utf8')
+    expect(topBar).toContain('!h.item.info?.searchOnly')
+    expect(topBar).toContain('!item.info?.searchOnly')
+    expect(topBar).toContain('!i.info?.searchOnly')
   })
 })

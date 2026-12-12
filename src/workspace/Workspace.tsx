@@ -70,6 +70,7 @@ import TourHost from '../tour/TourHost'
 import TourScope from '../tour/TourScope'
 import AnnotatePrimersDialog from './AnnotatePrimersDialog'
 import TopBar from './TopBar'
+import { docKindIconClass } from './moduleIcons'
 import { toolByResultKind, TOOL_REGISTRY } from '../tools/registry'
 import WorkspaceEmptyState from './WorkspaceEmptyState'
 import { QuickOpenProvider } from './QuickOpen'
@@ -1817,7 +1818,7 @@ export default function Workspace() {
             <button
               key={d.id}
               type="button"
-              className={`app-window-pill ${DOC_KIND_ICON[d.kind] ?? DOC_KIND_ICON.tool}${focusedId === d.id ? ' is-active' : ''}${d.minimized ? ' is-min' : ''}`}
+              className={`app-window-pill ${docKindIconClass(d.kind, toolByResultKind(d.kind)?.id)}${focusedId === d.id ? ' is-active' : ''}${d.minimized ? ' is-min' : ''}`}
               title={`${d.title}${dirtyIds.has(d.id) ? ' (unsaved changes)' : ''}${d.minimized ? ' (minimized)' : ''}. Click to bring to the front, double-click to maximize, middle-click to close`}
               onClick={() => focus(d.id)}
               // Middle-click closes, as on a browser tab. Through requestClose: unsaved edits still ask first.
@@ -2012,13 +2013,6 @@ export default function Workspace() {
   )
 }
 
-// --- issue #55 window bar --------------------------------------------------------------------------
-// Blueprint icon per document kind, so a pill says WHAT it is before you read the name. Tool
-// windows share one icon (the registry can grow without touching this map). The pill's own look
-// lives in index.css (.app-window-bar / .app-window-pill).
-const DOC_KIND_ICON: Record<string, string> = {
-  sequence: 'bp3-icon-document',
-  design: 'bp3-icon-add-to-artifact',
-  tool: 'bp3-icon-derive-column',
-}
+// Window-tab icons live in `src/workspace/moduleIcons.ts` (`docKindIconClass`), shared with the
+// toolbar, Tools menu and start screen so every open module window tab carries its own symbol.
 

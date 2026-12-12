@@ -191,6 +191,7 @@ export default function WorkspaceEmptyState({ items, ctx, onOpenFile, onNewSeque
                           title={now ? `Start ${item.label}` : `${item.label} starts once a construct is opened`}
                         >
                           <span className="app-start__name">
+                            <span className={`app-start__icon ${item.icon}`} aria-hidden="true" />
                             {item.label}
                             <WipBadge module={item.id} />
                           </span>

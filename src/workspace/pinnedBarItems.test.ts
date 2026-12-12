@@ -81,7 +81,7 @@ describe('what is in the bar', () => {
     expect(code('./TopBar.tsx')).not.toMatch(/fixedItems|moduleItems|app-chrome__fixed/)
     expect(read('../index.css')).not.toMatch(/\.app-chrome__fixed/)
     expect(bar).toMatch(/const modules = items/)
-    expect(bar).toMatch(/usePinnedBarItems\(modules\.map\(\(i\) => i\.id\)\)/)
+    expect(bar).toMatch(/usePinnedBarItems\(modules\.filter\(\(i\) => !i\.info\?\.searchOnly\)\.map\(\(i\) => i\.id\)\)/)
     expect(items).toMatch(/launcher\(\s*'enzymes',\s*'Enzymes',/)
   })
 

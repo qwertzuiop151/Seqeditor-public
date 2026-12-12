@@ -81,7 +81,7 @@ export default function HelpDialog({
                 module menu follows, from the same declaration (tools/moduleNeeds.ts). */}
             <table className="app-help__table">
               <tbody>
-                {items.map((item) => {
+                {items.filter((i) => !i.info?.searchOnly).map((item) => {
                   const reason = itemUnavailableReason(item, ctx)
                   return (
                     <tr key={item.id}>

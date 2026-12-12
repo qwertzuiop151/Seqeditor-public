@@ -23,9 +23,7 @@ import { OPEN_ENZYMES_HERE_EVENT } from '../enzymes/enzymeEvents'
 import { OPEN_FIND_EVENT } from '../editor/toolbar'
 import { OPEN_DISPLAY_OPTIONS_EVENT } from './topBarEvents'
 import { moduleInfoOf, type ModuleInfo } from './moduleCatalog'
-
-/** The modules that assemble plasmids; they carry the plasmid icon (`app-icon-plasmid`, issue #183). */
-const CLONING_TOOL_IDS = new Set(['golden-gate', 'custom-cloning'])
+import { moduleIconOf } from './moduleIcons'
 
 export interface BarItemCtx {
   focusedId: string | null
@@ -131,7 +129,7 @@ export function buildBarItems(): BarItem[] {
       ...launcher(
         'blast',
         'BLAST',
-        'bp3-icon-globe-network',
+        moduleIconOf('blast'),
         'BLAST the selection at NCBI (opens in the browser)',
         { target: 'a selection', gate: 'selection' },
         (c) => c.blastSelection(),
@@ -142,7 +140,7 @@ export function buildBarItems(): BarItem[] {
     launcher(
       'enzymes',
       'Enzymes',
-      'bp3-icon-cut',
+      moduleIconOf('enzymes'),
       'Select the enzymes whose cut sites are shown',
       { target: 'the cut sites drawn on the maps', gate: 'construct' },
       (c) => c.openEnzymes(),
@@ -154,7 +152,7 @@ export function buildBarItems(): BarItem[] {
     launcher(
       'find',
       'Find in construct',
-      'bp3-icon-search',
+      moduleIconOf('find'),
       'Find a sequence, a feature name or a note in the active construct (Ctrl+F)',
       { target: 'the active construct', gate: 'construct' },
       (c) => c.withConstruct(() => window.dispatchEvent(new Event(OPEN_FIND_EVENT))),
@@ -166,7 +164,7 @@ export function buildBarItems(): BarItem[] {
     launcher(
       'display-options',
       'Display options',
-      'bp3-icon-cog',
+      moduleIconOf('display-options'),
       'Show or hide annotation tracks, translations and ORFs, and set the letter size',
       { target: 'the active construct', gate: 'construct' },
       (c) => c.withConstruct(() => window.dispatchEvent(new Event(OPEN_DISPLAY_OPTIONS_EVENT))),
@@ -175,7 +173,7 @@ export function buildBarItems(): BarItem[] {
     launcher(
       'open-construct',
       'Open a construct',
-      'bp3-icon-document-open',
+      moduleIconOf('open-construct'),
       'Open a construct from the plasmid folder by name, or any sequence file',
       { target: 'none', gate: 'none' },
       (c) => c.openConstruct(),
@@ -186,7 +184,7 @@ export function buildBarItems(): BarItem[] {
     launcher(
       'enzymes-here',
       'Enzymes cutting here',
-      'bp3-icon-cut',
+      moduleIconOf('enzymes-here'),
       'List the enzymes that cut within the selection',
       { target: 'a selection', gate: 'selection' },
       () => window.dispatchEvent(new Event(OPEN_ENZYMES_HERE_EVENT)),
@@ -195,7 +193,7 @@ export function buildBarItems(): BarItem[] {
     launcher(
       'annotate-primers',
       'Annotate primers',
-      'bp3-icon-flow-linear',
+      moduleIconOf('annotate-primers'),
       'Annotate primers from an oligo table (.xlsx, .csv)',
       { target: 'a construct or a selected region', gate: 'construct' },
       (c) => c.openAnnotatePrimers(),
@@ -206,7 +204,7 @@ export function buildBarItems(): BarItem[] {
     launcher(
       'design',
       'Designer',
-      'bp3-icon-layout-grid',
+      moduleIconOf('design'),
       'Sketch a construct as named blocks',
       { target: 'none', gate: 'none' },
       (c) => c.newDesign(),
@@ -224,17 +222,7 @@ export function buildBarItems(): BarItem[] {
       launcher(
         `tool:${t.id}`,
         t.label,
-        // Only the library search gets the search icon and sentence. Every tool that needs no
-        // document used to, so "Random sequence" was described as a library search (UX review
-        // 09.10.2026).
-        // The cloning modules carry a plasmid (issue #183); the crossed arrows belong to Random sequence.
-        t.id === 'library-search'
-          ? 'bp3-icon-search-template'
-          : CLONING_TOOL_IDS.has(t.id)
-            ? 'app-icon-plasmid'
-            : needsSequence
-              ? 'bp3-icon-derive-column'
-              : 'bp3-icon-random',
+        moduleIconOf(`tool:${t.id}`),
         t.id === 'library-search' ? 'Search all constructs in the selected folders' : t.label,
         // The tool's OWN declaration travels with it, exactly as its keywords do: a module states
         // what it acts on once, in its ToolDef, and the bar and the menu read it from there.

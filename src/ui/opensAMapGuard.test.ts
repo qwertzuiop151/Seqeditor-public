@@ -7,11 +7,10 @@ import { OPENS_A_MAP_CLASS, opensAMap } from './opensAMap'
 const src = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 
 describe('the sign that a button opens a map', () => {
-  it('is the plasmid that the cloning modules carry in the Tools menu, added to the class list of the button', () => {
+  it('is the plasmid mask defined in index.css and added to the class list of buttons that open a map', () => {
     expect(OPENS_A_MAP_CLASS).toBe('app-icon-plasmid')
     expect(opensAMap('bp3-button bp3-small')).toBe('bp3-button bp3-small app-icon-plasmid')
     expect(src('../index.css')).toMatch(/\.app-icon-plasmid::before \{/)
-    expect(src('../workspace/barItems.tsx')).toContain("'app-icon-plasmid'") // the menu rows of the cloning modules: the same sign
   })
 
   const BUTTONS: [file: string, buttons: string, count: number][] = [
