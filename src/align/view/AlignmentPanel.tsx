@@ -1,4 +1,5 @@
 import React, { memo, useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import type { AlignmentRow, Feature } from './types'
 import { formatNumber } from '../../util/formatNumber'
 import { useStore } from './alignmentStore'
@@ -6,6 +7,19 @@ import './tailwind-subset.css'
 import AlignedChromatogram, { chromatogramWillRender } from './AlignedChromatogram'
 import MiniMap, { MINIMAP_MIN_SVG_H } from './MiniMap'
 import FeatureTooltip from './FeatureTooltip'
+import { useOutsideClose } from '../../workspace/useOutsideClose'
+import NumberInput from '../../ui/NumberInput'
+import { CHROME_BG, CHROME_BORDER, CHROME_MUTED, CHROME_TEXT } from '../../ui/chromeColors'
+import {
+  detectDoublePeaks,
+  formatDoublePeakLabel,
+  loadDoublePeakSettings,
+  saveDoublePeakSettings,
+  MIN_DOUBLE_PEAK_THRESHOLD_PCT,
+  MAX_DOUBLE_PEAK_THRESHOLD_PCT,
+  type DoublePeakHit,
+  type DoublePeakSettings,
+} from './doublePeaks'
 import {
   CHROM_H, CHROM_BG, COV_H, MINIMAP_DEFAULT_H, PANEL_BG,
   RULER_H, FEAT_LANE_H, FEAT_HEADER_H,
@@ -343,6 +357,24 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
   const [minimapHeight, setMinimapHeight] = useState(MINIMAP_DEFAULT_H)
   const [activeClusterKey, setActiveClusterKey] = useState<string | null>(null)
   const [expandedChromIds, setExpandedChromIds] = useState<Set<string>>(new Set())
+  // Issue #172: chromatogram double-peak flagging (enabled + % threshold, persisted across sessions).
+  const [dpSettings, setDpSettings] = useState<DoublePeakSettings>(loadDoublePeakSettings)
+  const updateDpSettings = useCallback((next: DoublePeakSettings) => {
+    setDpSettings(next)
+    saveDoublePeakSettings(next)
+  }, [])
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsBtnRef = useRef<HTMLButtonElement>(null)
+  const settingsPopRef = useRef<HTMLDivElement>(null)
+  const [settingsPos, setSettingsPos] = useState<{ left: number; top: number }>({ left: 16, top: 48 })
+  useOutsideClose(settingsPopRef, settingsOpen, () => setSettingsOpen(false))
+  const toggleSettingsPopover = () => {
+    if (!settingsOpen && settingsBtnRef.current) {
+      const r = settingsBtnRef.current.getBoundingClientRect()
+      setSettingsPos({ left: Math.max(8, Math.min(window.innerWidth - 310, r.right - 296)), top: r.bottom + 6 })
+    }
+    setSettingsOpen((v) => !v)
+  }
   const toggleChrom = (id: string) =>
     setExpandedChromIds(prev => {
       const next = new Set(prev)
@@ -800,12 +832,35 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
     return g ? { cluster: g.clusterData[0], refFeatures: g.refFeatures } : null
   }, [activeClusterKey, groupData, activeAlignmentId])
 
+  // Issue #172: detect chromatogram double peaks once per alignment/threshold change (never per scroll frame).
+  const doublePeaksByCluster = useMemo(() => {
+    const byCluster = new Map<string, DoublePeakHit[][]>()
+    for (const g of clusteringData) for (const c of g.clusterData) {
+      byCluster.set(c.collapseKey, c.members.map((m, mi): DoublePeakHit[] => {
+        if (!dpSettings.enabled || m.isRef) return []
+        const trace = traceMap.get(m.id)
+        const baseIndices = (m as { baseIndices?: number[] }).baseIndices
+        if (!chromatogramWillRender(trace, baseIndices)) return []
+        const seq = c.filteredMemberSeqs[mi]
+        const seam = seamOf(seq, (m as { originSplitAfterBase?: number }).originSplitAfterBase)
+        return detectDoublePeaks({
+          trace,
+          alignedSeq: seq,
+          baseIndices,
+          isReversed: (m as { isReversed?: boolean }).isReversed ?? false,
+          thresholdPct: dpSettings.thresholdPct,
+          seam,
+        })
+      }))
+    }
+    return byCluster
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clusteringData, traceMap, dpSettings])
+
   const mc = activeCluster?.cluster
   const mmReference = mc ? mc.filteredReference : ''
-  // Each read WITH its origin seam: the Overview used to get the rows alone and marked the unread
-  // middle of every origin-cut read as deletions, 2100 marks for one 900 bp read (review 2026-11-03).
-  // Memoised on the cluster: built per render it was a new array every scroll frame, and the
-  // Overview recomputed every mark from it (overviewMarks) on each one.
+  // Each read WITH its origin seam and chromatogram double peaks: the Overview shows every deviation
+  // (substitutions, deletions, insertions, and potential double peaks) at a glance.
   const mmMembers = useMemo(() => mc
     ? mc.members
         .map((m, i) => ({
@@ -815,11 +870,12 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
             const cols = columnsOfBases(mc.filteredMemberSeqs[i], sg.fromBase, sg.toBase)
             return cols ? [{ from: cols[0], to: cols[1], kind: sg.kind, refFrom: sg.refFrom, refTo: sg.refTo, strand: sg.strand }] : []
           }),
+          doublePeaks: doublePeaksByCluster.get(mc.collapseKey)?.[i] ?? [],
         }))
         .filter(m => !m.isRef)
     : []
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  , [mc])
+  , [mc, doublePeaksByCluster])
 
   // What each drawn row needs that does not depend on the view: its extent, its origin seam and its
   // structural stretches. Computed per scroll frame before, each an O(row length) walk.
@@ -936,7 +992,9 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                 row was briefly a selector too and its only observable effect was resetting
                 the horizontal scroll (the effect on activeClusterKey), since the cluster it
                 picked was already the shown one. */}
-            {cluster.members.map((m) => (
+            {cluster.members.map((m, mi) => {
+              const dpCount = doublePeaksByCluster.get(cluster.collapseKey)?.[mi]?.length ?? 0
+              return (
               <div key={m.id} style={readGroupStyle(m.isRef)}>
                 {/* The chromatogram sits ABOVE its read (as in SeqMan and every trace viewer);
                     the arrow says so by pointing up while it is open. */}
@@ -1018,6 +1076,14 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                         {m.mismatches != null
                           ? `${m.identity != null ? ' · ' : ''}${m.mismatches} mismatch${m.mismatches === 1 ? '' : 'es'} · ${m.gaps} gap${m.gaps === 1 ? '' : 's'}`
                           : null}
+                        {dpCount > 0 && (
+                          <span
+                            style={{ color: '#F0E442', fontWeight: 600 }}
+                            title={`${dpCount} potential double peak${dpCount === 1 ? '' : 's'} at >= ${dpSettings.thresholdPct}% secondary peak height`}
+                          >
+                            {` · ${dpCount} double peak${dpCount === 1 ? '' : 's'}`}
+                          </span>
+                        )}
                       </span>
                     )}
                   </div>
@@ -1042,13 +1108,14 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                   })()}
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [clusteringData, trackHeightsKey, activeAlignmentId, activeClusterKey, showFeatures, expandedChromIds, trimShownIds, traceMap])
+  ), [clusteringData, trackHeightsKey, activeAlignmentId, activeClusterKey, showFeatures, expandedChromIds, trimShownIds, traceMap, doublePeaksByCluster, dpSettings.thresholdPct])
 
   // The empty case, AFTER the last hook (see above).
   if (alignments.length === 0 || !activeAlignment) return null
@@ -1194,6 +1261,15 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
           <button type="button" onClick={() => zoomStep(1)}
             className="bp3-button bp3-icon-zoom-in" aria-label="Zoom in" title="Zoom in (Ctrl+Scroll)" />
         </div>
+        <button
+          ref={settingsBtnRef}
+          type="button"
+          className="bp3-button bp3-small bp3-icon-cog"
+          aria-label="Alignment settings"
+          aria-expanded={settingsOpen}
+          title={`Alignment settings (double-peak flagging: ${dpSettings.enabled ? `on, ${dpSettings.thresholdPct}%` : 'off'})`}
+          onClick={toggleSettingsPopover}
+        />
         {/* No "x" here: it called a no-op (the window holds one alignment and closes with its own
             title-bar button), so it was a close button that did nothing (UX review 09.10.2026). */}
         </div>
@@ -1313,7 +1389,9 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                     )}
 
                     {/* Member rows */}
-                    {cluster.members.map((m, mi) => (
+                    {cluster.members.map((m, mi) => {
+                      const rowDps = doublePeaksByCluster.get(cluster.collapseKey)?.[mi] ?? []
+                      return (
                       <div key={m.id} data-aln-row={mi} data-aln-key={cluster.collapseKey} style={{
                         ...readGroupStyle(m.isRef),
                         // As wide as the sequence, not the viewport: a block inside the scroller is only
@@ -1328,6 +1406,7 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                             baseIndices={(m as { baseIndices?: number[] }).baseIndices ?? []}
                             isReversed={(m as { isReversed?: boolean }).isReversed ?? false}
                             showTrimmed={trimShownIds.has(m.id)}
+                            doublePeaks={rowDps}
                           />
                         )}
                         <div onMouseDown={(e) => onRowMouseDown(e, cluster.collapseKey, mi)}
@@ -1344,6 +1423,24 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                           }}>
                           {renderRowCells(cluster.filteredMemberSeqs[mi], m.isRef, cluster.filteredReference, cluster.qualityMaps[mi],
                             rowGeometry.get(cluster.collapseKey)![mi])}
+                          {rowDps.length > 0 && rowDps.filter((h) => h.col >= view.start && h.col <= view.end).map((hit) => (
+                            <span
+                              key={`dp${hit.col}`}
+                              data-aln-double-peak={hit.col}
+                              title={`Double peak: ${formatDoublePeakLabel(hit)}`}
+                              style={{
+                                position: 'absolute',
+                                left: hit.col * CH_PX,
+                                width: Math.max(2, CH_PX),
+                                top: 0,
+                                height: ROW_H,
+                                borderTop: '2.5px solid #F0E442',
+                                borderBottom: '2.5px solid #F0E442',
+                                background: 'rgba(240,228,66,0.14)',
+                                boxSizing: 'border-box',
+                              }}
+                            />
+                          ))}
                           {sel && sel.key === cluster.collapseKey && mi >= sel.r0 && mi <= sel.r1 && (
                             <div aria-hidden style={{
                               position: 'absolute', top: 0, height: ROW_H, left: sel.c0 * CH_PX, width: (sel.c1 - sel.c0 + 1) * CH_PX,
@@ -1352,7 +1449,8 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
                           )}
                         </div>
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               )
@@ -1399,6 +1497,76 @@ export default function AlignmentPanel({ headerLeft, onBasesSelected, exportIsNe
       {/* Feature tooltip */}
       {tooltip && (
         <FeatureTooltip feat={tooltip.feat} clientX={tooltip.x} clientY={tooltip.y} ref={tooltipRef} />
+      )}
+
+      {/* Alignment settings popover (Issue #172: chromatogram double-peak flagging) */}
+      {settingsOpen && createPortal(
+        <div
+          ref={settingsPopRef}
+          className="bp3-dark"
+          role="dialog"
+          aria-label="Alignment settings"
+          style={{
+            position: 'fixed',
+            left: settingsPos.left,
+            top: settingsPos.top,
+            width: 296,
+            padding: 12,
+            borderRadius: 6,
+            background: CHROME_BG,
+            border: `1px solid ${CHROME_BORDER}`,
+            boxShadow: '0 10px 28px rgba(0,0,0,0.55)',
+            color: CHROME_TEXT,
+            fontSize: 12,
+            zIndex: 100000,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ fontWeight: 600, fontSize: 12.5 }}>Chromatogram double peaks</div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={dpSettings.enabled}
+              onChange={(e) => updateDpSettings({ ...dpSettings, enabled: e.target.checked })}
+            />
+            <span>Flag double peaks in Overview and reads</span>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: dpSettings.enabled ? 1 : 0.55 }}>
+            <span>Secondary peak threshold</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <NumberInput
+                className="bp3-input bp3-small"
+                aria-label="Secondary peak threshold (%)"
+                style={{ width: 64, textAlign: 'right' }}
+                disabled={!dpSettings.enabled}
+                value={dpSettings.thresholdPct}
+                min={MIN_DOUBLE_PEAK_THRESHOLD_PCT}
+                max={MAX_DOUBLE_PEAK_THRESHOLD_PCT}
+                onCommit={(v) => updateDpSettings({ ...dpSettings, thresholdPct: Math.round(v) })}
+              />
+              <span>%</span>
+            </span>
+          </label>
+          <div style={{ color: CHROME_MUTED, fontSize: 11, lineHeight: 1.4 }}>
+            Flags peaks where the second-highest dye channel reaches at least {dpSettings.thresholdPct}% of the primary peak inside trimmed Sanger reads (.ab1).
+          </div>
+          {(() => {
+            const totalDp = mc ? (doublePeaksByCluster.get(mc.collapseKey) ?? []).reduce((s, arr) => s + arr.length, 0) : 0
+            const hasAnyTrace = mc ? mc.members.some((m) => !m.isRef && hasChromatogram(m)) : false
+            return (
+              <div style={{ fontSize: 11, color: totalDp > 0 ? '#F0E442' : CHROME_MUTED }}>
+                {!hasAnyTrace
+                  ? 'No chromatogram traces (.ab1) in this alignment.'
+                  : dpSettings.enabled
+                    ? `${formatNumber(totalDp)} double peak${totalDp === 1 ? '' : 's'} flagged in this alignment.`
+                    : 'Double-peak flagging is off.'}
+              </div>
+            )
+          })()}
+        </div>,
+        document.body,
       )}
     </div>
   )

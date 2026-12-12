@@ -3,6 +3,7 @@ import type { TraceData } from './types'
 import { CHROM_H, CHROM_BG } from './alignment-utils'
 import { BASE_COLORS, BASES, type Base } from './base-colors'
 import { displayedChannels, localEndSlopes } from './chromatogramMath'
+import { formatDoublePeakLabel, type DoublePeakHit } from './doublePeaks'
 
 interface Props {
   trace: TraceData
@@ -19,6 +20,8 @@ interface Props {
   // Draw the low-quality ends that were trimmed off before alignment, IN PLACE: continuing the trace
   // past the read's first and last aligned base at the same bases-per-pixel (see below).
   showTrimmed: boolean
+  /** Flagged chromatogram double peaks on this read (Issue #172). */
+  doublePeaks?: readonly DoublePeakHit[]
 }
 
 
@@ -52,7 +55,7 @@ function sideSlope(cp: Array<{ s: number; x: number; run: number }>, j: number, 
 }
 
 function AlignedChromatogram({
-  trace, alignedSeq, chPx, baseIndices, isReversed, showTrimmed,
+  trace, alignedSeq, chPx, baseIndices, isReversed, showTrimmed, doublePeaks,
 }: Props) {
   const peaks = trace.peaks
   if (!peaks.length) return null
@@ -240,6 +243,18 @@ function AlignedChromatogram({
                 ))}
                 <path d={sp.peaks.map((pk) => `M${sp.xOf(pk).toFixed(1)} ${traceH - 6}V${traceH}`).join('')}
                   stroke="#78350f" strokeWidth="1" fill="none" />
+              </g>
+            )
+          })}
+          {/* Double-peak column highlight bands + top triangle caps (Issue #172) */}
+          {doublePeaks && doublePeaks.length > 0 && doublePeaks.map((hit) => {
+            const x = hit.col * chPx
+            const cx = x + chPx / 2
+            return (
+              <g key={`dp${hit.col}`}>
+                <rect x={x} y={0} width={Math.max(2, chPx)} height={traceH} fill="rgba(240,228,66,0.18)" />
+                <polygon points={`${(cx - 3.5).toFixed(1)},0 ${(cx + 3.5).toFixed(1)},0 ${cx.toFixed(1)},5`} fill="#F0E442" />
+                <title>{`Double peak: ${formatDoublePeakLabel(hit)}`}</title>
               </g>
             )
           })}

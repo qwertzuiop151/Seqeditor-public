@@ -27,7 +27,7 @@ export const MINIMAP_MIN_SVG_H = (() => {
 export type VariantTip = {
   x: number; y: number
   refPos: number
-  items: Array<{ name: string; ref: string; alt: string; kind: 'substitution' | 'deletion' | 'insertion' }>
+  items: Array<{ name: string; ref: string; alt: string; kind: 'substitution' | 'deletion' | 'insertion' | 'double-peak'; ratio?: number }>
 }
 
 function VariantTooltip({ tip }: { tip: VariantTip }) {
@@ -63,6 +63,13 @@ function VariantTooltip({ tip }: { tip: VariantTip }) {
             <span>
               <span className="font-mono font-bold text-white">{it.alt}</span>
               <span className="text-slate-400 ml-1.5">insertion</span>
+            </span>
+          ) : it.kind === 'double-peak' ? (
+            <span>
+              <span className="font-mono font-bold" style={{ color: '#F0E442' }}>{it.ref}/{it.alt}</span>
+              <span className="text-slate-400 ml-1.5">
+                double peak{it.ratio != null ? ` (${Math.round(it.ratio * 100)}%)` : ''}
+              </span>
             </span>
           ) : (
             <span>
@@ -148,7 +155,7 @@ function MiniMap({ seqLen, CH_PX, scrollRef, clusterReference, clusterMembers, r
   const contentPx = seqLen * CH_PX
   const scale = svgWidth > 0 && contentPx > 0 ? svgWidth / contentPx : 0
 
-  const { mismatches, gaps, insertions, variantDetails, alignedToRefPos } = useMemo(() => {
+  const { mismatches, gaps, insertions, doublePeaks, variantDetails, alignedToRefPos } = useMemo(() => {
     let refPos = 0
     const a2r = [...clusterReference].map(ch => ch === '-' ? -1 : ++refPos)
     return { ...overviewMarks(clusterReference, clusterMembers), alignedToRefPos: a2r }
@@ -310,6 +317,23 @@ function MiniMap({ seqLen, CH_PX, scrollRef, clusterReference, clusterMembers, r
             >
               <line x1={cx} x2={cx} y1={MIS_Y} y2={MIS_Y + MIS_H} stroke="#2DD4BF" strokeWidth={1.5} opacity={0.9} />
               <rect x={cx - 3} y={MIS_Y} width={6} height={MIS_H} fill="transparent" style={{ cursor: 'crosshair' }} />
+            </g>
+          )
+        })}
+        {/* Double-peak marks (Issue #172): Okabe-Ito yellow + top triangle cap (shape + colour, colorblind-safe) */}
+        {scale > 0 && doublePeaks.map(i => {
+          const cx = i * CH_PX * scale
+          return (
+            <g key={`dp${i}`} data-minimap-double-peak={i}
+              onMouseEnter={e => {
+                const items = variantDetails.get(i) ?? []
+                setVariantTip({ x: e.clientX, y: e.clientY, refPos: alignedToRefPos[i] ?? -1, items })
+              }}
+              onMouseLeave={() => setVariantTip(null)}
+            >
+              <line x1={cx} x2={cx} y1={MIS_Y + 3} y2={MIS_Y + MIS_H} stroke="#F0E442" strokeWidth={1.6} opacity={0.95} />
+              <polygon points={`${cx - 3.5},${MIS_Y} ${cx + 3.5},${MIS_Y} ${cx},${MIS_Y + 4.5}`} fill="#F0E442" />
+              <rect x={cx - 4} y={MIS_Y} width={8} height={MIS_H} fill="transparent" style={{ cursor: 'crosshair' }} />
             </g>
           )
         })}
